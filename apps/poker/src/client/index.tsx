@@ -1,6 +1,6 @@
 import { render } from "@solidjs/web";
 import { createRouter, useParams } from "@solidjs/router";
-import { createSignal, onCleanup, Show, For } from "solid-js";
+import { createSignal, onCleanup, onSettled, Show, For, type Element } from "solid-js";
 import { AppSettings, AppAppearance } from "@repo/shared/settings";
 import { createAppStorage } from "@repo/shared/storage";
 import {
@@ -8,13 +8,13 @@ import {
   deck,
   roomInfoSchema,
   roomSnapshotSchema,
-  type RoomSnapshot,
   type RoomInfo,
   type Vote,
 } from "../contracts/index.ts";
 import "@repo/shared/styles";
 import "./poker.css";
 import { AttentionProvider, AttentionSettings, AttentionFrame } from "./attention.tsx";
+import { createRoundAlerts, RoundAlertSettings } from "./round-alerts.tsx";
 
 const storage = createAppStorage("poker", localStorage);
 
@@ -126,7 +126,7 @@ function Home() {
   }
 
   return (
-    <main>
+    <PokerLayout>
       <section>
         <h1>A shared estimate starts here.</h1>
         <p>{appDefinition.description}</p>
@@ -167,15 +167,24 @@ function Home() {
         Already invited? Open your team's room link to join. Anyone in the room can reveal votes or
         start a new round.
       </p>
-    </main>
+    </PokerLayout>
   );
 }
 
 function Room(props: { id: string }) {
   const id = props.id;
 
-  const [room, setRoom] = createSignal<RoomSnapshot | null>(null),
-    [info, setInfo] = createSignal<RoomInfo | null>(null);
+  const alerts = createRoundAlerts((change, signal) =>
+    request(`/rooms/${id}/round-alerts`, change, signal),
+  );
+
+  const room = () => {
+    const model = alerts.model();
+
+    return model.status === "joined" ? model.room : null;
+  };
+
+  const [info, setInfo] = createSignal<RoomInfo | null>(null);
 
   const [joining, setJoining] = createSignal(false),
     [busy, setBusy] = createSignal(false),
@@ -188,12 +197,11 @@ function Room(props: { id: string }) {
   let events: EventSource | undefined;
 
   const apply = (data: unknown) => {
-    const next = roomSnapshotSchema.parse(data);
-
-    if (!room() || next.version >= room()!.version) setRoom(next);
+    if (!controller.signal.aborted) alerts.snapshot(roomSnapshotSchema.parse(data));
   };
 
   const connect = () => {
+    if (controller.signal.aborted) return;
     events?.close();
     events = new EventSource(`/api/poker/rooms/${id}/events`);
     events.addEventListener("snapshot", (event) => {
@@ -209,7 +217,7 @@ function Room(props: { id: string }) {
     });
     events.addEventListener("expired", () => {
       events?.close();
-      setRoom(null);
+      alerts.expire();
       setJoining(false);
       setError("This room has expired.");
       setConnection("Room expired");
@@ -226,14 +234,17 @@ function Room(props: { id: string }) {
   };
 
   const resume = () => {
-    if (!document.hidden && room()) void refresh();
+    if (!document.hidden && alerts.currentRoom()) void refresh();
   };
 
-  document.addEventListener("visibilitychange", resume);
-  onCleanup(() => {
-    controller.abort();
-    events?.close();
-    document.removeEventListener("visibilitychange", resume);
+  onSettled(() => {
+    document.addEventListener("visibilitychange", resume);
+
+    return () => {
+      controller.abort();
+      events?.close();
+      document.removeEventListener("visibilitychange", resume);
+    };
   });
   void (async () => {
     try {
@@ -254,7 +265,7 @@ function Room(props: { id: string }) {
   })();
 
   const command = async (kind: "vote" | "reveal" | "reset", vote?: Vote | null) => {
-    const current = room();
+    const current = alerts.currentRoom();
 
     if (!current || busy()) return;
     setBusy(true);
@@ -306,7 +317,7 @@ function Room(props: { id: string }) {
   }
 
   return (
-    <main>
+    <PokerLayout roomSettings={<RoundAlertSettings alerts={alerts} />}>
       <section>
         <a href="/poker/">All poker rooms</a>
         <h1>{room()?.title ?? info()?.title ?? "Your room"}</h1>
@@ -434,7 +445,7 @@ function Room(props: { id: string }) {
           </small>
         </section>
       </Show>
-    </main>
+    </PokerLayout>
   );
 }
 
@@ -450,10 +461,10 @@ function RoomRoute() {
 
 function NotFound() {
   return (
-    <main>
+    <PokerLayout>
       <h1>Page not found</h1>
       <a href="/poker/">Back to Scrum poker</a>
-    </main>
+    </PokerLayout>
   );
 }
 
@@ -470,30 +481,33 @@ const Router = createRouter({
   ],
 });
 
-function App() {
+function PokerLayout(props: { roomSettings?: Element; children: Element }) {
   return (
-    <AttentionProvider>
+    <>
       <header>
         <strong>Scrum poker</strong>
         <nav aria-label="App navigation">
           <a href="/">All apps</a>
           <AppSettings appId={appDefinition.id}>
             <AttentionSettings />
+            {props.roomSettings}
           </AppSettings>
         </nav>
       </header>
-      <Router />
+      <main>{props.children}</main>
       <footer>
         <small>Droch apps · Scrum poker</small>
       </footer>
-    </AttentionProvider>
+    </>
   );
 }
 
 render(
   () => (
     <AppAppearance appId={appDefinition.id} defaults={appDefinition.themes}>
-      <App />
+      <AttentionProvider>
+        <Router />
+      </AttentionProvider>
     </AppAppearance>
   ),
   element,

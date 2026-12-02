@@ -1,5 +1,15 @@
 import { test, expect } from "./fixtures.ts";
 
+declare global {
+  interface Window {
+    pokerAlertsTest: {
+      setHidden: (hidden: boolean) => void;
+      notifications: string[];
+      sounds: number;
+    };
+  }
+}
+
 test("two anonymous players vote privately, reveal, reset, and reconnect", async ({
   browser,
   baseURL,
@@ -83,6 +93,141 @@ test("room creation errors explain recovery and allow a retry", async ({ page })
   await page.unroute("**/api/poker/rooms");
   await page.getByRole("button", { name: "Create room" }).click();
   await expect(page.getByText("Live updates connected")).toBeVisible();
+});
+
+test("background rounds show alerts once and respect the room's saved choices", async ({
+  page: host,
+  browser,
+  baseURL,
+}) => {
+  if (!baseURL) throw new Error("Missing test origin");
+  const guestContext = await browser.newContext({ baseURL });
+
+  try {
+    const guest = await guestContext.newPage();
+    await guest.addInitScript(() => {
+      // Headless Chromium can keep both pages visible. Drive the same visibility event as a tab switch.
+      let hidden = false;
+      Object.defineProperty(document, "hidden", { get: () => hidden });
+      window.pokerAlertsTest = {
+        setHidden(value) {
+          hidden = value;
+          document.dispatchEvent(new Event("visibilitychange"));
+        },
+        notifications: [],
+        sounds: 0,
+      };
+
+      class TestNotification {
+        static permission = "default";
+        static async requestPermission() {
+          return (this.permission = "granted");
+        }
+        constructor(title: string) {
+          window.pokerAlertsTest.notifications.push(title);
+        }
+        close() {}
+      }
+
+      Object.defineProperty(window, "Notification", { value: TestNotification });
+
+      class TestAudioContext extends AudioContext {
+        override createBufferSource() {
+          const source = super.createBufferSource();
+          const start = source.start.bind(source);
+          source.start = (...args) => {
+            start(...args);
+            window.pokerAlertsTest.sounds++;
+          };
+
+          return source;
+        }
+      }
+
+      Object.defineProperty(window, "AudioContext", { value: TestAudioContext });
+    });
+
+    await host.goto("/poker/");
+    await host.getByLabel("Your name").fill("Alice");
+    await host.getByRole("button", { name: "Create room" }).click();
+    await expect(host.getByText("Live updates connected")).toBeVisible();
+    await guest.goto(host.url());
+    await guest.getByLabel("Your name").fill("Bob");
+    await guest.getByRole("button", { name: "Join room" }).click();
+    await expect(guest.getByText("Live updates connected")).toBeVisible();
+
+    const settings = guest.getByRole("button", { name: "Settings", exact: true });
+    const desktop = guest.getByLabel("Desktop notifications", { exact: true });
+    const sound = guest.getByLabel("Card shuffle sound");
+    const preview = guest.getByRole("button", { name: "Preview sound" });
+    const allow = guest.getByRole("button", { name: "Allow desktop notifications" });
+    const nextRound = host.getByRole("button", { name: "Start next round" });
+
+    const visibility = (hidden: boolean) =>
+      guest.evaluate((value) => window.pokerAlertsTest.setHidden(value), hidden);
+
+    const alerts = () =>
+      guest.evaluate(() => ({
+        notifications: window.pokerAlertsTest.notifications,
+        sounds: window.pokerAlertsTest.sounds,
+      }));
+
+    await settings.click();
+    await expect(desktop).toBeChecked();
+    await expect(sound).toBeChecked();
+    await allow.click();
+    await expect(allow).toBeHidden();
+    await preview.click();
+    await expect.poll(alerts).toEqual({ notifications: [], sounds: 1 });
+    await guest.keyboard.press("Escape");
+
+    await visibility(true);
+    await nextRound.click();
+    await expect(guest).toHaveTitle(/^Round 2 started/);
+    await expect.poll(alerts).toEqual({ notifications: ["Round 2 started"], sounds: 2 });
+    await host.getByRole("button", { name: "Vote 8", exact: true }).click();
+    await expect(guest.getByRole("row", { name: /Alice/ })).toContainText("Ready");
+    expect(await alerts()).toEqual({ notifications: ["Round 2 started"], sounds: 2 });
+    await visibility(false);
+    await expect(guest).toHaveTitle("Scrum poker · Droch apps");
+
+    await settings.click();
+    await guest.route("**/api/poker/rooms/*/round-alerts", (route) => route.abort("failed"));
+    await sound.uncheck();
+    await expect(guest.getByRole("alert")).toHaveText(
+      "Could not save your round alert setting. Try changing it again.",
+    );
+    await expect(sound).toBeChecked();
+
+    await guest.unroute("**/api/poker/rooms/*/round-alerts");
+    await sound.uncheck();
+    await expect(guest.getByRole("alert")).toBeHidden();
+    await expect(sound).toBeEnabled();
+    await guest.keyboard.press("Escape");
+    await visibility(true);
+    await nextRound.click();
+    await expect(guest).toHaveTitle(/^Round 3 started/);
+    await expect.poll(alerts).toEqual({
+      notifications: ["Round 2 started", "Round 3 started"],
+      sounds: 2,
+    });
+    await guest.reload();
+    await expect(guest.getByText("Live updates connected")).toBeVisible();
+    expect(await alerts()).toEqual({ notifications: [], sounds: 0 });
+    await settings.click();
+    await expect(sound).not.toBeChecked();
+    await expect(desktop).toBeChecked();
+
+    await guest.route("**/api/poker/rooms/*/events", (route) =>
+      route.fulfill({ contentType: "text/event-stream", body: "event: expired\ndata: {}\n\n" }),
+    );
+    await guest.reload();
+    await expect(guest.getByRole("alert")).toHaveText("This room has expired.");
+    await settings.click();
+    await expect(guest.getByRole("group", { name: "New round alerts" })).toHaveCount(0);
+  } finally {
+    await guestContext.close();
+  }
 });
 
 test("settings contain the theme and the room title clears only its initial default", async ({

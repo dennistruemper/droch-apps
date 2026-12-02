@@ -25,6 +25,21 @@ export const voteCommandSchema = z.object({
 });
 
 export const roundCommandSchema = z.object({ round: z.number().int().positive() });
+
+export const roundAlertPreferencesSchema = z.object({
+  desktopNotifications: z.boolean(),
+  shuffleSound: z.boolean(),
+});
+
+export const roundAlertChangeSchema = z.strictObject({
+  preference: z.enum(["desktopNotifications", "shuffleSound"]),
+  enabled: z.boolean(),
+});
+
+export type RoundAlertPreferences = z.infer<typeof roundAlertPreferencesSchema>;
+
+export type RoundAlertChange = z.infer<typeof roundAlertChangeSchema>;
+
 export const statusSchema = z.object({ app: z.literal("poker"), stage: z.literal("foundation") });
 
 export const roomInfoSchema = z.object({
@@ -48,7 +63,12 @@ export const roomSnapshotSchema = z.object({
       vote: voteSchema.nullable(),
     }),
   ),
-  you: z.object({ id: z.string(), isCreator: z.boolean(), vote: voteSchema.nullable() }),
+  you: z.object({
+    id: z.string(),
+    isCreator: z.boolean(),
+    vote: voteSchema.nullable(),
+    roundAlerts: roundAlertPreferencesSchema,
+  }),
 });
 
 export type Vote = z.infer<typeof voteSchema>;

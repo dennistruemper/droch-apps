@@ -22,6 +22,10 @@ export const participants = sqliteTable(
     name: text("name").notNull(),
     vote: text("vote").$type<Vote>(),
     joinedAt: integer("joined_at").notNull(),
+    desktopNotifications: integer("desktop_notifications", { mode: "boolean" })
+      .notNull()
+      .default(true),
+    shuffleSound: integer("shuffle_sound", { mode: "boolean" }).notNull().default(true),
   },
   (table) => [uniqueIndex("participant_room_token").on(table.roomId, table.tokenHash)],
 );

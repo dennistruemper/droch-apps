@@ -10,6 +10,7 @@ import {
   createRoomSchema,
   joinRoomSchema,
   roomIdSchema,
+  roundAlertChangeSchema,
   roundCommandSchema,
   voteCommandSchema,
 } from "../contracts/index.ts";
@@ -138,6 +139,15 @@ export function createRoutes(options?: PokerOptions) {
     const value = token(c) ?? randomBytes(32).toString("hex");
     const snapshot = service.join(c.req.param("id"), parsed.data.name, hash(value));
     remember(c, value);
+    publish(snapshot.id);
+
+    return c.json(snapshot);
+  });
+  routes.post("/rooms/:id/round-alerts", async (c) => {
+    const change = roundAlertChangeSchema.safeParse(await c.req.json().catch(() => null));
+
+    if (!change.success) return c.json({ error: "Invalid round alert setting" }, 400);
+    const snapshot = service.changeRoundAlert(c.req.param("id"), credential(c), change.data);
     publish(snapshot.id);
 
     return c.json(snapshot);

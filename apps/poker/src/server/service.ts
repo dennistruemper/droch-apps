@@ -1,6 +1,7 @@
 import { and, eq, lte } from "drizzle-orm";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
+import type { RoundAlertChange } from "../contracts/index.ts";
 import { decideCommand, projectRoom, type Command } from "../domain/index.ts";
 import { participants, rooms } from "./schema.ts";
 
@@ -117,6 +118,25 @@ export function createPokerService(
           .run();
         db.update(rooms)
           .set({ version: current.version + 1, lastActivity: now() })
+          .where(eq(rooms.id, id))
+          .run();
+      });
+
+      return snapshot(id, hash);
+    },
+    changeRoundAlert(id: string, hash: string, change: RoundAlertChange) {
+      cleanup();
+      db.transaction(() => {
+        const current = room(id),
+          viewer = member(id, hash);
+
+        if (viewer[change.preference] === change.enabled) return;
+        db.update(participants)
+          .set({ [change.preference]: change.enabled })
+          .where(eq(participants.id, viewer.id))
+          .run();
+        db.update(rooms)
+          .set({ version: current.version + 1 })
           .where(eq(rooms.id, id))
           .run();
       });

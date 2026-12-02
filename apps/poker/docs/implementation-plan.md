@@ -37,3 +37,9 @@ immediately repeating an outgoing scene. Reduced-motion preference
 keeps the scenes static, hidden/offscreen scenes pause, and disabling the setting
 cleans up animation work. The isolated ten-effect experiment and its twelve-second
 comparison videos remain a reference, separate from the production bundle.
+
+### Round alerts — implemented
+
+Joined players can control desktop notifications and card shuffle audio in room
+Settings. Both default to on and are saved with the current room membership.
+Background tabs use live round updates for alerts and a tab title cue.

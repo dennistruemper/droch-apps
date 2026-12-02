@@ -24,7 +24,8 @@ last accepted command; clearing cookies loses membership; the participant may re
 Room commands include the expected round. Synchronous SQLite transactions apply
 votes, reveal, and reset together with monotonically increasing snapshot versions.
 Rooms expire after 30 days without joining, voting, revealing, or resetting. Requests
-lazily remove expired rooms and their memberships; views/streams do not extend expiry.
+lazily remove expired rooms and their memberships. Views, streams and round alert
+preference changes do not extend expiry.
 The 50-participant limit and 4 KiB request-body limit bound individual room requests.
 SSE subscriptions authorize before opening, subscribe before the initial snapshot,
 and use bounded queues with 10-second full-snapshot reconciliation. Shutdown closes
@@ -41,10 +42,18 @@ slot. Its optional Attention mode stores a validated boolean under
 `droch:poker:attention-mode` and mounts decorative Canvas scenes around the
 voting area. Wide screens use full-width side panels around a compact voting
 column; narrower screens show three full-width scenes: above the participants,
-between the participant table and estimate controls, and below round controls. Settings shows only
-the Attention mode switch. Nine procedural scenes live in the poker
-client; the standalone experiment and recorded media are not bundled. A new group
+between the participant table and estimate controls, and below round controls.
+Nine procedural scenes live in the poker client; the standalone experiment and recorded media are not bundled. A new group
 is chosen after 60 visible seconds, excluding all three outgoing effects. Scene rendering
 accepts time explicitly and is independent of votes, room snapshots, and network
 requests. The client owns a capped 30 fps loop and cleans it up on unmount; hidden
 tabs and offscreen scenes suspend animation, and reduced motion renders static art.
+
+## New round alerts
+
+Joined-room Settings offers desktop notifications and a card shuffle sound for
+new rounds. Both default to on. The Poker database stores the settings on each
+room membership, and HTTP and SSE snapshots include them only under `you`.
+Room expiry deletes the membership and its settings. The client alerts when the
+round advances in a background tab and restores its title on return. Desktop
+notification permission and audio activation follow browser rules.
