@@ -18,7 +18,7 @@ it("keeps a newer live round when a preference save returns out of order", () =>
     },
   };
 
-  const initial = update({ status: "waiting" }, { kind: "snapshot", room: first, hidden: true });
+  const initial = update({ status: "waiting" }, { kind: "snapshot", room: first, away: true });
   expect(initial.command).toBeUndefined();
 
   const saving = update(initial.model, {
@@ -33,18 +33,16 @@ it("keeps a newer live round when a preference save returns out of order", () =>
   };
 
   const live = { ...saved, version: 3, round: 2 };
-  const next = update(saving.model, { kind: "snapshot", room: live, hidden: true });
+  const next = update(saving.model, { kind: "snapshot", room: live, away: true });
   expect(next.command).toMatchObject({
     kind: "alert",
     room: { round: 2 },
     preferences: { desktopNotifications: true, shuffleSound: false },
   });
-  const completed = update(next.model, { kind: "saved", room: saved, hidden: true });
+  const completed = update(next.model, { kind: "saved", room: saved, away: true });
   expect(completed).toEqual({ model: { status: "joined", room: live, save: { status: "idle" } } });
-  expect(update(completed.model, { kind: "snapshot", room: live, hidden: true })).toEqual(
-    completed,
-  );
+  expect(update(completed.model, { kind: "snapshot", room: live, away: true })).toEqual(completed);
 
   const expired = update(saving.model, { kind: "expired" });
-  expect(update(expired.model, { kind: "saved", room: saved, hidden: true })).toEqual(expired);
+  expect(update(expired.model, { kind: "saved", room: saved, away: true })).toEqual(expired);
 });

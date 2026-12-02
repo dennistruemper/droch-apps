@@ -55,5 +55,7 @@ Joined-room Settings offers desktop notifications and a card shuffle sound for
 new rounds. Both default to on. The Poker database stores the settings on each
 room membership, and HTTP and SSE snapshots include them only under `you`.
 Room expiry deletes the membership and its settings. The client alerts when the
-round advances in a background tab and restores its title on return. Desktop
-notification permission and audio activation follow browser rules.
+round advances while the Poker tab is hidden or unfocused and restores its title
+on return. Settings offers a test notification after the browser grants permission.
+The operating system controls whether desktop notifications appear as banners.
+Audio activation follows browser rules.

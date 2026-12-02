@@ -4,6 +4,8 @@ declare global {
   interface Window {
     pokerAlertsTest: {
       setHidden: (hidden: boolean) => void;
+      setFocused: (focused: boolean) => void;
+      rejectNextNotification: boolean;
       notifications: string[];
       sounds: number;
     };
@@ -108,22 +110,38 @@ test("background rounds show alerts once and respect the room's saved choices", 
     await guest.addInitScript(() => {
       // Headless Chromium can keep both pages visible. Drive the same visibility event as a tab switch.
       let hidden = false;
+      let focused = true;
       Object.defineProperty(document, "hidden", { get: () => hidden });
+      Object.defineProperty(document, "hasFocus", { value: () => focused });
       window.pokerAlertsTest = {
         setHidden(value) {
           hidden = value;
           document.dispatchEvent(new Event("visibilitychange"));
         },
+        setFocused(value) {
+          focused = value;
+          window.dispatchEvent(new Event(value ? "focus" : "blur"));
+        },
+        rejectNextNotification: false,
         notifications: [],
         sounds: 0,
       };
 
-      class TestNotification {
+      class TestNotification extends EventTarget {
         static permission = "default";
         static async requestPermission() {
           return (this.permission = "granted");
         }
         constructor(title: string) {
+          super();
+
+          if (window.pokerAlertsTest.rejectNextNotification) {
+            window.pokerAlertsTest.rejectNextNotification = false;
+            queueMicrotask(() => this.dispatchEvent(new Event("error")));
+
+            return;
+          }
+
           window.pokerAlertsTest.notifications.push(title);
         }
         close() {}
@@ -161,6 +179,7 @@ test("background rounds show alerts once and respect the room's saved choices", 
     const sound = guest.getByLabel("Card shuffle sound");
     const preview = guest.getByRole("button", { name: "Preview sound" });
     const allow = guest.getByRole("button", { name: "Allow desktop notifications" });
+    const testNotification = guest.getByRole("button", { name: "Test desktop notification" });
     const nextRound = host.getByRole("button", { name: "Start next round" });
 
     const visibility = (hidden: boolean) =>
@@ -177,40 +196,51 @@ test("background rounds show alerts once and respect the room's saved choices", 
     await expect(sound).toBeChecked();
     await allow.click();
     await expect(allow).toBeHidden();
+    await guest.evaluate(() => {
+      window.pokerAlertsTest.rejectNextNotification = true;
+    });
+    await testNotification.click();
+    await expect(guest.getByRole("status")).toContainText("couldn’t show a notification");
+    await testNotification.click();
+    await expect(guest.getByRole("status")).toContainText("If no banner appears");
     await preview.click();
-    await expect.poll(alerts).toEqual({ notifications: [], sounds: 1 });
+    const testSent = "Scrum poker test notification";
+    await expect.poll(alerts).toEqual({ notifications: [testSent], sounds: 1 });
     await guest.keyboard.press("Escape");
 
     await visibility(true);
     await nextRound.click();
     await expect(guest).toHaveTitle(/^Round 2 started/);
-    await expect.poll(alerts).toEqual({ notifications: ["Round 2 started"], sounds: 2 });
+    await expect.poll(alerts).toEqual({ notifications: [testSent, "Round 2 started"], sounds: 2 });
     await host.getByRole("button", { name: "Vote 8", exact: true }).click();
     await expect(guest.getByRole("row", { name: /Alice/ })).toContainText("Ready");
-    expect(await alerts()).toEqual({ notifications: ["Round 2 started"], sounds: 2 });
+    expect(await alerts()).toEqual({ notifications: [testSent, "Round 2 started"], sounds: 2 });
     await visibility(false);
     await expect(guest).toHaveTitle("Scrum poker · Droch apps");
 
     await settings.click();
     await guest.route("**/api/poker/rooms/*/round-alerts", (route) => route.abort("failed"));
-    await sound.uncheck();
+    await sound.click();
     await expect(guest.getByRole("alert")).toHaveText(
       "Could not save your round alert setting. Try changing it again.",
     );
     await expect(sound).toBeChecked();
 
     await guest.unroute("**/api/poker/rooms/*/round-alerts");
-    await sound.uncheck();
+    await sound.click();
     await expect(guest.getByRole("alert")).toBeHidden();
     await expect(sound).toBeEnabled();
+    await expect(sound).not.toBeChecked();
     await guest.keyboard.press("Escape");
-    await visibility(true);
+    await guest.evaluate(() => window.pokerAlertsTest.setFocused(false));
     await nextRound.click();
     await expect(guest).toHaveTitle(/^Round 3 started/);
     await expect.poll(alerts).toEqual({
-      notifications: ["Round 2 started", "Round 3 started"],
+      notifications: [testSent, "Round 2 started", "Round 3 started"],
       sounds: 2,
     });
+    await guest.evaluate(() => window.pokerAlertsTest.setFocused(true));
+    await expect(guest).toHaveTitle("Scrum poker · Droch apps");
     await guest.reload();
     await expect(guest.getByText("Live updates connected")).toBeVisible();
     expect(await alerts()).toEqual({ notifications: [], sounds: 0 });

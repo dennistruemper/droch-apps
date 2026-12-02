@@ -11,9 +11,9 @@ export type Model =
   | { status: "expired" };
 
 export type Message =
-  | { kind: "snapshot"; room: RoomSnapshot; hidden: boolean }
+  | { kind: "snapshot"; room: RoomSnapshot; away: boolean }
   | { kind: "change"; change: RoundAlertChange }
-  | { kind: "saved"; room: RoomSnapshot; hidden: boolean }
+  | { kind: "saved"; room: RoomSnapshot; away: boolean }
   | { kind: "saveFailed"; error: string }
   | { kind: "expired" };
 
@@ -66,7 +66,7 @@ export function update(model: Model, message: Message): { model: Model; command?
         save: message.kind === "saved" ? ({ status: "idle" } as const) : model.save,
       };
 
-      if (message.hidden && room.round > model.room.round) {
+      if (message.away && room.round > model.room.round) {
         return { model: next, command: { kind: "alert", room, preferences: preferences(next) } };
       }
 
