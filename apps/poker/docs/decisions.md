@@ -47,3 +47,10 @@ and shows two distinct scenes on wide screens and three on mobile. The owner
 requested mobile placement above the participants, between the table and estimate
 controls, and below round controls. Scene groups rotate each minute. Device reduced-motion preference keeps the artwork static. Animation time
 pauses when the page or all visible scenes are out of view, and work stops when disabled.
+
+## Poker round alerts
+
+- The user chose desktop notifications and a short card shuffle sound, both enabled
+  by default. Each participant can turn either one off for the current room.
+- Store preferences on the room membership so they follow the existing guest
+  identity through reloads and are removed when the room expires.

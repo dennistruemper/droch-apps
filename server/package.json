@@ -8,13 +8,14 @@
   },
   "dependencies": {
     "@hono/node-server": "2.1.11",
+    "@repo/avantago": "workspace:*",
     "@repo/enigmo": "workspace:*",
     "@repo/kunludo": "workspace:*",
     "@repo/poker": "workspace:*",
     "@repo/schlezaz": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/vortoj": "workspace:*",
-    "hono": "4.13.19",
+    "hono": "4.13.23",
     "zod": "4.6.7"
   }
 }
