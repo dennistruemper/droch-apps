@@ -1,4 +1,4 @@
-import type { Vote, RoomSnapshot } from "../contracts/index.ts";
+import type { RoundAlertPreferences, Vote, RoomSnapshot } from "../contracts/index.ts";
 
 export type RoomState = {
   id: string;
@@ -43,7 +43,7 @@ export function decideCommand(
 export function projectRoom(
   room: RoomState,
   members: readonly Participant[],
-  viewer: Participant,
+  viewer: Participant & RoundAlertPreferences,
 ): RoomSnapshot {
   return {
     id: room.id,
@@ -58,6 +58,14 @@ export function projectRoom(
       hasVoted: member.vote !== null,
       vote: room.revealed ? member.vote : null,
     })),
-    you: { id: viewer.id, isCreator: viewer.id === room.creatorId, vote: viewer.vote },
+    you: {
+      id: viewer.id,
+      isCreator: viewer.id === room.creatorId,
+      vote: viewer.vote,
+      roundAlerts: {
+        desktopNotifications: viewer.desktopNotifications,
+        shuffleSound: viewer.shuffleSound,
+      },
+    },
   };
 }

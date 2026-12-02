@@ -165,6 +165,53 @@ describe("poker HTTP and persistence", () => {
     await reader.cancel();
   });
 
+  it("keeps round alert preferences private, durable, and independent across rooms", async () => {
+    const f = fixture();
+    const host = await f.create();
+    const guest = await f.joinRoom(host.path);
+
+    const second = roomSnapshotSchema.parse(
+      await (await f.request("/rooms", guest, { title: "Another sprint", name: "Guest" })).json(),
+    );
+
+    const path = `${host.path}/round-alerts`;
+    const defaults = { desktopNotifications: true, shuffleSound: true };
+    expect(host.snapshot.you.roundAlerts).toEqual(defaults);
+    expect(second.you.roundAlerts).toEqual(defaults);
+    expect((await f.request(path, "", { preference: "shuffleSound", enabled: false })).status).toBe(
+      401,
+    );
+    expect(
+      (await f.request(path, guest, { preference: "shuffleSound", enabled: "false" })).status,
+    ).toBe(400);
+
+    const read = async (room: string, cookie: string) =>
+      roomSnapshotSchema.parse(await (await f.request(room, cookie)).json());
+
+    const reader = (await f.request(`${host.path}/events`, guest)).body!.getReader();
+    const initial = await event(reader);
+    expect(initial.you.roundAlerts).toEqual(defaults);
+    const changed = await f.request(path, guest, { preference: "shuffleSound", enabled: false });
+    expect(changed.status).toBe(200);
+    const body = await changed.json();
+    expect(body.participants).toEqual(initial.participants);
+    expect(roomSnapshotSchema.parse(body)).toMatchObject({
+      round: initial.round,
+      version: initial.version + 1,
+      you: { roundAlerts: { desktopNotifications: true, shuffleSound: false } },
+    });
+    expect(await event(reader)).toEqual(roomSnapshotSchema.parse(body));
+    await reader.cancel();
+
+    f.restart();
+    expect((await read(host.path, guest)).you.roundAlerts).toEqual({
+      desktopNotifications: true,
+      shuffleSound: false,
+    });
+    expect((await read(host.path, host.cookie)).you.roundAlerts).toEqual(defaults);
+    expect((await read(`/rooms/${second.id}`, guest)).you.roundAlerts).toEqual(defaults);
+  });
+
   it("requires room membership on reads, streams, and commands; protects origins and cookie credentials", async () => {
     const f = fixture(),
       host = await f.create();
@@ -230,15 +277,31 @@ describe("poker HTTP and persistence", () => {
     }
   });
 
-  it("expires at 30 days, cascades membership deletion, and does not count viewing as activity", async () => {
+  it("expires at 30 days and deletes member settings even after recent reads or preference changes", async () => {
     const f = fixture(),
       host = await f.create();
 
     f.advance(period - 1);
     expect((await f.request(host.path, host.cookie)).status).toBe(200);
+    expect(
+      (
+        await f.request(`${host.path}/round-alerts`, host.cookie, {
+          preference: "desktopNotifications",
+          enabled: false,
+        })
+      ).status,
+    ).toBe(200);
     f.advance(1);
-    expect((await f.request(host.path, host.cookie)).status).toBe(404);
+    expect(
+      (
+        await f.request(`${host.path}/round-alerts`, host.cookie, {
+          preference: "desktopNotifications",
+          enabled: true,
+        })
+      ).status,
+    ).toBe(404);
     expect(f.client().prepare("SELECT * FROM participants").all()).toEqual([]);
+    expect((await f.request(host.path, host.cookie)).status).toBe(404);
     expect((await f.request(`${host.path}/join`, host.cookie, { name: "Host" })).status).toBe(404);
   });
 
