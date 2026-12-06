@@ -152,3 +152,131 @@ test("Vigla records a test day, works offline and syncs a correction to another 
     await laptop.close();
   }
 });
+
+test("Vigla logs training, corrects and retires, and recovers from an expired session", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.setTimeout(90_000);
+
+  const email = `vigla-${randomUUID()}@example.test`;
+  await signIn(page, email, "Tom");
+  await page.getByRole("button", { name: "Set goals" }).click();
+
+  for (const [track, target] of [
+    ["Deep squat form", "10"],
+    ["Max hang", "60"],
+  ] as const) {
+    await page.getByRole("button", { name: new RegExp(`${track} no active goal`) }).click();
+    await page.getByLabel(/^Target \(/).fill(target);
+    await page.getByRole("button", { name: "Set goal", exact: true }).click();
+    await expect(page.getByRole("button", { name: new RegExp(`${track} target`) })).toBeVisible();
+  }
+
+  // An exercise pays fully onto one goal and half onto another.
+  await page.getByRole("button", { name: "+ Add exercise" }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByLabel("Name").fill("Scapular pulls");
+  await sheet.getByRole("combobox", { name: "Max hang" }).selectOption("primary");
+  await sheet.getByRole("combobox", { name: "Deep squat form" }).selectOption("secondary");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /Scapular pulls/ }).click();
+  await sheet.getByLabel("Name").fill("Scap pulls");
+  await sheet.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("button", { name: /Scap pulls Hang · primary/ })).toBeVisible();
+
+  await page.getByRole("link", { name: "Training" }).click();
+  await page.getByRole("button", { name: "+ Log session" }).click();
+  await page.getByLabel("Minutes").fill("25");
+  await page.getByRole("combobox", { name: "Exercise" }).selectOption({ label: "Scap pulls" });
+  // The unit defaults to the kind of the exercise's primary goal: seconds for Max hang.
+  await page.getByLabel("Seconds", { exact: true }).fill("30");
+  await page.getByLabel("Extra load, kg").fill("5");
+  await page.getByRole("combobox", { name: "RPE (optional)" }).selectOption("7");
+  await page.getByLabel("Note").fill("slow");
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await page.getByRole("button", { name: "Remove" }).last().click();
+  await page
+    .getByRole("group", { name: "Set 2 unit" })
+    .getByRole("button", { name: "Reps" })
+    .click();
+  await page.getByLabel("Reps", { exact: true }).fill("8");
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await expect(page.getByText("Session with 2 sets saved")).toBeVisible();
+
+  const session = page.locator(".sess");
+  await expect(session).toContainText("25 min");
+  await expect(session).toContainText("Scap pulls");
+  await expect(session).toContainText("RPE 7");
+  await page.getByRole("button", { name: /, training$/ }).click();
+  await expect(page.getByRole("heading", { name: "Selected day" })).toBeVisible();
+  await page.getByRole("button", { name: "Show all" }).click();
+  await page.getByRole("button", { name: "Distribution" }).click();
+  // Primary sets count fully, secondary ones half.
+  await expect(page.locator(".bar").filter({ hasText: "Max hang" })).toContainText("2");
+  await expect(page.locator(".bar").filter({ hasText: "Deep squat form" })).toContainText("1");
+
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Start test day" }).click();
+  await expect(page.getByRole("heading", { name: "Deep squat form" })).toBeVisible();
+
+  for (const group of await page.locator(".o3").all())
+    await group.getByRole("button").first().click();
+  await page.getByRole("button", { name: "Save & next" }).click();
+  await page.getByLabel("Result in seconds").fill("30");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Complete test day" }).click();
+  await expect(page.getByRole("heading", { name: /^Next test / })).toBeVisible();
+
+  // Correct one rubric score; the total follows.
+  await page.goto("/vigla/goal/preset:deep-squat-form");
+  await expect(page.locator(".big")).toContainText("0");
+  await page.getByRole("button", { name: /^Correct .* result$/ }).click();
+  await sheet
+    .getByRole("group", { name: "Heels stay down" })
+    .getByRole("button", { name: "2" })
+    .click();
+  await sheet.getByRole("button", { name: "Save correction" }).click();
+  await expect(page.locator(".big")).toContainText("2");
+  await expect(page.getByText("edited")).toBeVisible();
+
+  // Retire the goal as reached; it moves to the earlier goals.
+  await page.getByRole("button", { name: "Edit target" }).click();
+  await sheet.getByRole("button", { name: "Retire goal…" }).click();
+  await sheet.getByRole("button", { name: "Reached" }).click();
+  await expect(page.getByRole("heading", { name: "Earlier goals" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set goal" })).toBeVisible();
+
+  // Void a mistyped result; the goal has no result left.
+  await page.goto("/vigla/goal/preset:max-hang");
+  await expect(page.getByText("Scap pulls")).toBeVisible();
+  await page.getByRole("button", { name: /^Correct .* result$/ }).click();
+  await sheet.getByLabel("Reason for voiding (optional)").fill("wrong grip");
+  await sheet.getByRole("button", { name: "Void result" }).click();
+  await expect(page.getByText("No results yet")).toBeVisible();
+
+  // A mistyped goal is voided rather than retired.
+  await page.getByRole("button", { name: "Edit target" }).click();
+  await sheet.getByRole("button", { name: "Void (mistyped)" }).click();
+  await sheet.getByRole("button", { name: "Void goal" }).click();
+  await expect(page.getByRole("button", { name: "Set goal" })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
+
+  // A rejected session keeps local changes and syncs them after signing in again.
+  await context.clearCookies();
+  await page.getByRole("link", { name: "Manage" }).click();
+  await page.getByRole("button", { name: /Max pull-ups no active goal/ }).click();
+  await page.getByLabel(/^Target \(/).fill("15");
+  await page.getByRole("button", { name: "Set goal", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("Your session has ended");
+  await signIn(page, email);
+  await page.getByRole("link", { name: "Manage" }).click();
+  await expect(page.getByRole("button", { name: /Max pull-ups target 15/ })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email address")).toBeVisible();
+});

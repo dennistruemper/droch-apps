@@ -2,7 +2,7 @@
 
 The [root instructions](../../AGENTS.md) also apply. Read these instructions for
 Vigla changes, including `migrations/vigla/`, `e2e/vigla.spec.ts`, the Vigla part
-of `e2e/accessibility/audit.spec.ts`, the service-worker step in `tooling/build.ts`
+of `e2e/accessibility/audit.spec.ts`, the service-worker step in `tooling/service-worker.ts`
 and the shared account module in `shared/src/account/`.
 
 ## Product rules

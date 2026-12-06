@@ -110,8 +110,9 @@ connection.
   standalone display, 192 and 512 px icons and a maskable icon. The server serves
   `.webmanifest` as `application/manifest+json`.
 - `tooling/build.ts` sets `VITE_BUILD_ID` for the whole build. After an app's Vite
-  build it bundles `appDefinition.serviceWorker` with esbuild into
-  `dist/client/<app>/sw.js` and injects the build ID and the list of built files.
+  build, `tooling/service-worker.ts` bundles `appDefinition.serviceWorker` with
+  esbuild into `dist/client/<app>/sw.js` and defines `serviceWorkerBuildId` and
+  `serviceWorkerPrecache` (the built files without source maps or the worker).
 - `sw.ts` precaches that list in `vigla-shell-<buildId>`, serves navigations under
   `/vigla/` from the cached `index.html` and other `/vigla/` files cache-first.
   `/api/*`, `/vigla/sw.js`, other paths, other origins and non-GET requests go to
@@ -125,13 +126,18 @@ connection.
 
 - Domain: HLC, catalogue and upcasting, projection invariants (order permutations,
   last edit wins, void wins, concurrent goals, orphans, unknown events, protocol
-  revisions), progress values.
+  revisions), the lifecycle of every entity type, progress values.
 - Server: idempotent push, ID conflicts, per-event rejection, paging, user
   isolation, guards, session renewal cookie, the update trigger and erasure.
 - Client: sync model races and backoff, the sync loop and lock, test-day
-  transitions, form event builders, chart geometry and service-worker routing.
+  transitions, form event builders, chart geometry, formatting, and the service
+  worker's install, activation, fetch and update handling against a fake scope.
+  The build step is tested against a temporary build output.
 - Browser (`e2e/vigla.spec.ts`, production stack): sign-in, presets, goals, a
   test day, offline reload through the worker, an offline correction that syncs on
   reconnect and appears on a second signed-in context at 320 px, no horizontal
-  overflow, and `/vortoj/` not controlled by the worker. The accessibility audit
+  overflow, and `/vortoj/` not controlled by the worker. A second flow covers
+  exercises and contributions, session logging, the week strip and distribution,
+  rubric correction, retiring and voiding goals, voiding a result, recovery from a
+  rejected session with local changes kept, and sign-out. The accessibility audit
   scans Vigla's entry and signed-in screens.
