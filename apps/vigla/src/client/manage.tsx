@@ -1,0 +1,160 @@
+import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import { AppSettings } from "@repo/shared/settings";
+import { schedule, trackName } from "../domain/index.ts";
+import { ViglaContext } from "./context.ts";
+import { Screen, SyncSheet } from "./chrome.tsx";
+import { ExerciseSheet, GoalSheet } from "./sheets.tsx";
+import { formatValue, monthDay, monthDayYear, relativeTime } from "./format.ts";
+
+export function Manage() {
+  const vigla = useContext(ViglaContext);
+  const [goalTrack, setGoalTrack] = createSignal<string | null>(null);
+  const [exercise, setExercise] = createSignal<string | null>(null);
+  const [syncOpen, setSyncOpen] = createSignal(false);
+
+  const tracks = createMemo(() =>
+    vigla.projection().trackOrder.flatMap((trackId) => {
+      const track = vigla.projection().tracks.get(trackId);
+
+      if (!track || track.archived) return [];
+
+      const goal = [...vigla.projection().goals.values()].find(
+        (entry) => entry.trackId === trackId && entry.status.kind === "active",
+      );
+
+      return [{ track, goal, name: trackName(vigla.projection(), trackId).name }];
+    }),
+  );
+
+  const retired = createMemo(() =>
+    [...vigla.projection().goals.values()].flatMap((goal) =>
+      goal.status.kind === "retired" && goal.status.reason !== "replaced"
+        ? [
+            `${trackName(vigla.projection(), goal.trackId).name} (goal ${formatValue(goal.target)}, ${goal.status.reason} ${monthDay(goal.status.date)})`,
+          ]
+        : [],
+    ),
+  );
+
+  const exercises = createMemo(() =>
+    [...vigla.projection().exercises.values()].filter((entry) => !entry.archived),
+  );
+
+  const cadence = () => schedule(vigla.projection(), vigla.today());
+
+  return (
+    <Screen>
+      <section>
+        <h2 class="sec-h">Goals</h2>
+        <article class="list">
+          <For each={tracks()} fallback={<p class="pad">Preparing the preset tracks…</p>}>
+            {(entry, index) => (
+              <button type="button" class="goal-row" onClick={() => setGoalTrack(entry.track.id)}>
+                <span class="n">{index() + 1}</span>
+                <span>
+                  <span class="nm">{entry.name}</span>
+                  <br />
+                  <span class="meta">
+                    {entry.goal
+                      ? `target ${formatValue(entry.goal.target)} ${entry.track.unit}${entry.goal.targetDate ? ` by ${monthDayYear(entry.goal.targetDate)}` : ""}`
+                      : "no active goal"}
+                  </span>
+                </span>
+                <span class="val">{entry.goal ? "Edit ›" : "Set ›"}</span>
+              </button>
+            )}
+          </For>
+        </article>
+        <small>
+          One active goal per track, tested in this order.
+          {retired().length ? ` Retired: ${retired().join("; ")}.` : ""}
+        </small>
+      </section>
+
+      <section>
+        <h2 class="sec-h">Exercises</h2>
+        <Show when={exercises().length}>
+          <article class="list">
+            <For each={exercises()}>
+              {(entry) => (
+                <button type="button" class="ex-row" onClick={() => setExercise(entry.id)}>
+                  <b>{entry.name}</b>
+                  <span class="chips">
+                    <For each={[...entry.contributions]}>
+                      {([trackId, weight]) => (
+                        <span class={{ chip: true, sec: weight === "secondary" }}>
+                          {trackName(vigla.projection(), trackId).short} · {weight}
+                        </span>
+                      )}
+                    </For>
+                  </span>
+                </button>
+              )}
+            </For>
+          </article>
+        </Show>
+        <button type="button" class="ghost" onClick={() => setExercise(crypto.randomUUID())}>
+          + Add exercise
+        </button>
+      </section>
+
+      <section>
+        <h2 class="sec-h">Sync &amp; devices</h2>
+        <article class="stack">
+          <div class="sync-line">
+            <span>
+              {vigla.pending()
+                ? `${vigla.pending()} changes saved on this device, not yet synced`
+                : "All changes synced"}
+            </span>
+          </div>
+          <small>Last synced {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}</small>
+          <button type="button" class="ghost" onClick={() => setSyncOpen(true)}>
+            Open sync details
+          </button>
+        </article>
+      </section>
+
+      <section>
+        <h2 class="sec-h">Appearance</h2>
+        <AppSettings
+          appId="vigla"
+          trigger={(open) => (
+            <button type="button" class="ghost" onClick={open}>
+              Theme settings
+            </button>
+          )}
+        />
+      </section>
+
+      <section>
+        <h2 class="sec-h">Account</h2>
+        <article class="sync-line">
+          <span>
+            {vigla.user.name}
+            <Show when={vigla.account.offline()}>
+              <br />
+              <small>Offline; session not checked yet</small>
+            </Show>
+          </span>
+          <button type="button" class="ghost compact" onClick={() => void vigla.account.signOut()}>
+            Sign out
+          </button>
+        </article>
+        <small>
+          Test cadence: every {cadence().everyDays} days
+          {cadence().anchorDate
+            ? ` from ${monthDayYear(cadence().anchorDate!)}`
+            : ", starting with your first test day"}
+          .
+        </small>
+        <a class="plain-link" href="/">
+          ← All apps
+        </a>
+      </section>
+      <GoalSheet trackId={goalTrack()} onClose={() => setGoalTrack(null)} />
+      <ExerciseSheet exerciseId={exercise()} onClose={() => setExercise(null)} />
+      <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
+    </Screen>
+  );
+}

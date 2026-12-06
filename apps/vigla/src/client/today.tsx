@@ -1,0 +1,290 @@
+import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import {
+  activeGoals,
+  daysBetween,
+  goalTable,
+  openTestDay,
+  schedule,
+  trackName,
+  trainingDistribution,
+  type Cell,
+  type Change,
+} from "../domain/index.ts";
+import { ViglaContext } from "./context.ts";
+import { Screen, SyncSheet } from "./chrome.tsx";
+import { formatValue, longDay, monthDay, monthShort, relativeTime, signed } from "./format.ts";
+
+function CellValue(props: { cell: Cell }) {
+  return (
+    <Show
+      when={props.cell.kind === "result" ? props.cell.result : null}
+      fallback={<span class="skip">{props.cell.kind === "skipped" ? "skip" : "–"}</span>}
+    >
+      {(result) => formatValue(result().value)}
+    </Show>
+  );
+}
+
+function changeText(change: Change) {
+  switch (change.kind) {
+    case "delta":
+      return signed(change.value);
+    case "previous-skipped":
+    case "latest-skipped":
+      return "n/a";
+    case "first":
+    case "none":
+      return "–";
+  }
+}
+
+export function Today() {
+  const vigla = useContext(ViglaContext);
+  const navigate = useNavigate();
+  const [syncOpen, setSyncOpen] = createSignal(false);
+  const goals = createMemo(() => activeGoals(vigla.projection()));
+  const table = createMemo(() => goalTable(vigla.projection()));
+  const open = createMemo(() => openTestDay(vigla.projection()));
+  const due = createMemo(() => schedule(vigla.projection(), vigla.today()));
+  const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
+  const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
+
+  const headers = createMemo(() => {
+    const labels = table().days.map((day) => monthShort(day.date));
+
+    return table().days.map((day, index) =>
+      labels.indexOf(labels[index]!) === labels.lastIndexOf(labels[index]!)
+        ? labels[index]!
+        : monthDay(day.date),
+    );
+  });
+
+  const skipNotes = createMemo(() =>
+    table().rows.flatMap((row) =>
+      row.entries.flatMap((entry) =>
+        entry.cell.kind === "skipped" && table().days.includes(entry.day)
+          ? [`${row.short} skipped ${monthDay(entry.day.date)} (${entry.cell.reason}).`]
+          : [],
+      ),
+    ),
+  );
+
+  async function start() {
+    const planned = goals().map((goal) => goal.track.id);
+
+    await vigla.append([
+      {
+        type: "test.day-started",
+        payload: { testDayId: crypto.randomUUID(), plannedTrackIds: planned },
+      },
+    ]);
+    navigate("/vigla/test");
+  }
+
+  const dueLabel = () => {
+    const days = due().daysUntil;
+
+    if (days === 0) return "Test day · due today";
+
+    return days < 0
+      ? `Test day · overdue by ${-days} ${days === -1 ? "day" : "days"}`
+      : "Next test day";
+  };
+
+  return (
+    <Screen>
+      <Show
+        when={goals().length}
+        fallback={
+          <article class="due">
+            <span class="kicker">Getting started</span>
+            <h2>Set your goals</h2>
+            <p class="note">
+              Each test day covers every active goal in a fixed order. Set a target for each track
+              you want to follow.
+            </p>
+            <a role="button" href="/vigla/manage">
+              Set goals
+            </a>
+          </article>
+        }
+      >
+        <Show
+          when={open()}
+          fallback={
+            <Show
+              when={due().daysUntil <= 0}
+              fallback={
+                <article class="due done">
+                  <span class="kicker">
+                    {due().lastTestDate
+                      ? `Test day · last on ${monthDay(due().lastTestDate!)}`
+                      : dueLabel()}
+                  </span>
+                  <h2>Next test {monthDay(due().nextDue)}</h2>
+                  <p class="note">
+                    Every {due().everyDays} days. In {due().daysUntil}{" "}
+                    {due().daysUntil === 1 ? "day" : "days"}.
+                  </p>
+                </article>
+              }
+            >
+              <article class="due">
+                <span class="kicker">{dueLabel()}</span>
+                <h2>{longDay(vigla.today())}</h2>
+                <p class="note">
+                  {goals().length} tests in fixed order.
+                  {due().lastTestDate
+                    ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
+                    : " This first test day is your baseline."}
+                </p>
+                <button type="button" onClick={() => void start()}>
+                  Start test day
+                </button>
+              </article>
+            </Show>
+          }
+        >
+          {(day) => (
+            <article class="due">
+              <span class="kicker">Test day · in progress</span>
+              <h2>{longDay(day().date)}</h2>
+              <p class="note">
+                {day().entries.size} of {day().plannedTrackIds.length} tests recorded or skipped.
+              </p>
+              <a role="button" href="/vigla/test">
+                Continue test day
+              </a>
+            </article>
+          )}
+        </Show>
+      </Show>
+
+      <Show when={table().rows.length}>
+        <section>
+          <div class="row">
+            <h2 class="sec-h grow">Goals · test order</h2>
+            <small>tap a row</small>
+          </div>
+          <article class="gt">
+            <table>
+              <colgroup>
+                <col />
+                <For each={headers()}>{() => <col class="c" />}</For>
+                <col class="d" />
+                <col class="c" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Goal</th>
+                  <For each={headers()}>
+                    {(label) => (
+                      <th scope="col" class="r">
+                        {label}
+                      </th>
+                    )}
+                  </For>
+                  <th scope="col" class="r">
+                    <abbr title="Change since the previous test day">Δ</abbr>
+                  </th>
+                  <th scope="col" class="r">
+                    <abbr title="Target">Tgt</abbr>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <For each={table().rows}>
+                  {(row) => (
+                    <tr onClick={() => navigate(`/vigla/goal/${encodeURIComponent(row.track.id)}`)}>
+                      <td class="nm">
+                        <a href={`/vigla/goal/${encodeURIComponent(row.track.id)}`}>{row.short}</a>
+                        <small>
+                          {row.track.unit}
+                          {row.goal.targetDate ? ` · ${monthDay(row.goal.targetDate)}` : ""}
+                        </small>
+                      </td>
+                      <For each={row.cells}>
+                        {(cell, index) => (
+                          <td class={{ r: true, now: index() === row.cells.length - 1 }}>
+                            <CellValue cell={cell} />
+                          </td>
+                        )}
+                      </For>
+                      <td
+                        class={{
+                          r: true,
+                          neg: row.change.kind === "delta" && row.change.value < 0,
+                        }}
+                      >
+                        <Show
+                          when={row.change.kind === "delta"}
+                          fallback={<span class="skip">{changeText(row.change)}</span>}
+                        >
+                          {changeText(row.change)}
+                        </Show>
+                      </td>
+                      <td class="r">{formatValue(row.goal.target)}</td>
+                    </tr>
+                  )}
+                </For>
+              </tbody>
+            </table>
+          </article>
+          <p class="note">
+            Rows in test order, target date under the name. Δ is the change since the previous test
+            day in the goal's own unit; a dotted underline marks a decrease. {skipNotes().join(" ")}
+          </p>
+        </section>
+      </Show>
+
+      <Show when={distribution().rows.length}>
+        <section>
+          <div class="row">
+            <h2 class="sec-h grow">Training · last 28 days</h2>
+            <a class="plain-link" href="/vigla/training?view=distribution">
+              Details ›
+            </a>
+          </div>
+          <article class="stack">
+            <For each={distribution().rows}>
+              {(row) => (
+                <div class="mini">
+                  <span>{trackName(vigla.projection(), row.trackId).short}</span>
+                  <div class="tr" aria-hidden="true">
+                    <i style={{ width: `${(row.weighted / maxWeighted()) * 100}%` }} />
+                  </div>
+                  <b>{formatValue(row.weighted)}</b>
+                </div>
+              )}
+            </For>
+            <small>Weighted sets: primary 1, secondary 0.5.</small>
+          </article>
+        </section>
+      </Show>
+
+      <section>
+        <h2 class="sec-h">This device</h2>
+        <article class="stack">
+          <div class="sync-line">
+            <span>
+              <Show when={!vigla.online()}>
+                <b>Offline.</b>{" "}
+              </Show>
+              <Show when={vigla.pending()} fallback="All changes synced">
+                <b>{vigla.pending()} changes</b> saved on this device, not yet synced
+              </Show>
+            </span>
+          </div>
+          <div class="sync-line">
+            <small>Last synced {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}</small>
+            <button type="button" class="ghost compact" onClick={() => setSyncOpen(true)}>
+              Details
+            </button>
+          </div>
+        </article>
+      </section>
+      <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
+    </Screen>
+  );
+}

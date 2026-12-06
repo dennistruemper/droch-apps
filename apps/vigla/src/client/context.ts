@@ -1,0 +1,27 @@
+import { createContext } from "solid-js";
+import type { User } from "@repo/shared/contracts/auth";
+import type { AccountControls } from "@repo/shared/account";
+import type { EventDraft, Projection } from "../domain/index.ts";
+import type { StoredRecord } from "./event-store.ts";
+import type { Model as SyncModel } from "./sync-model.ts";
+
+export type UpdateState = { kind: "none" } | { kind: "available"; apply: () => void };
+
+export type Vigla = {
+  user: User;
+  account: AccountControls;
+  records: () => readonly StoredRecord[];
+  projection: () => Projection;
+  pending: () => number;
+  append: (drafts: readonly EventDraft[], occurredAt?: string) => Promise<void>;
+  sync: () => SyncModel;
+  syncNow: () => void;
+  online: () => boolean;
+  deviceId: () => string;
+  now: () => number;
+  today: () => string;
+  toast: (message: string) => void;
+  update: () => UpdateState;
+};
+
+export const ViglaContext = createContext<Vigla>();

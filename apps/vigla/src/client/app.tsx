@@ -1,0 +1,290 @@
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
+import { createRouter } from "@solidjs/router";
+import type { User } from "@repo/shared/contracts/auth";
+import type { AccountControls } from "@repo/shared/account";
+import { localIso, presetEvents, project, type EventDraft } from "../domain/index.ts";
+import { openEventStore, type EventStore, type StoredRecord } from "./event-store.ts";
+import {
+  init as syncInit,
+  update as syncUpdate,
+  type Command,
+  type Message,
+} from "./sync-model.ts";
+import { runSync, withSyncLock } from "./sync-commands.ts";
+import { registerServiceWorker } from "./register-sw.ts";
+import { localToday } from "./format.ts";
+import { ViglaContext, type UpdateState, type Vigla } from "./context.ts";
+import { Today } from "./today.tsx";
+import { Training, LogSession } from "./training.tsx";
+import { Manage } from "./manage.tsx";
+import { GoalDetail } from "./goal.tsx";
+import { TestDayScreen } from "./test-day.tsx";
+import { NotFound } from "./chrome.tsx";
+
+type Phase = { kind: "opening" } | { kind: "failed"; error: string } | { kind: "ready" };
+
+const appendDelayMs = 1500;
+const intervalMs = 60_000;
+
+/** Owns the device log, the projection and the sync loop for one signed-in user. */
+export function ViglaApp(props: { user: User; account: AccountControls }) {
+  const [phase, setPhase] = createSignal<Phase>({ kind: "opening" });
+  const [records, setRecords] = createSignal<readonly StoredRecord[]>([]);
+  const [syncModel, setSyncModel] = createSignal(syncInit());
+  const [now, setNow] = createSignal(Date.now());
+  const [online, setOnline] = createSignal(navigator.onLine);
+  const [deviceId, setDeviceId] = createSignal("");
+  const [message, setMessage] = createSignal("");
+  const [update, setUpdate] = createSignal<UpdateState>({ kind: "none" });
+
+  const projection = createMemo(() =>
+    project(
+      records()
+        .filter((record) => !record.rejected)
+        .map((record) => record.event),
+    ),
+  );
+
+  const pending = createMemo(
+    () => records().filter((record) => record.serverSeq === undefined && !record.rejected).length,
+  );
+
+  let store: EventStore | null = null;
+  let current = syncInit();
+  let disposed = false;
+  let persisted = false;
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  let appendTimer: ReturnType<typeof setTimeout> | undefined;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const controller = new AbortController();
+
+  const channel =
+    "BroadcastChannel" in window ? new BroadcastChannel(`vigla-${props.user.id}`) : null;
+
+  /** Tell this user's other tabs to re-read the shared IndexedDB log. */
+  function notifyTabs() {
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is same-origin and has no target origin parameter.
+    channel?.postMessage("changed");
+  }
+
+  async function reload() {
+    if (!store || disposed) return;
+    const next = await store.all();
+
+    if (!disposed) setRecords(next);
+  }
+
+  function toast(text: string) {
+    setMessage(text);
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => setMessage(""), 2600);
+  }
+
+  function dispatch(event: Message) {
+    if (disposed) return;
+    // Transition ordering stays synchronous; Solid renders the signal later.
+    const transition = syncUpdate(current, event);
+    current = transition.model;
+    setSyncModel(current);
+
+    for (const command of transition.commands) execute(command);
+  }
+
+  function execute(command: Command) {
+    switch (command.kind) {
+      case "sync": {
+        const active = store;
+
+        if (!active) return;
+        void withSyncLock(props.user.id, () => runSync(active, controller.signal))
+          .then(async (outcome) => {
+            await reload();
+            dispatch({ kind: "finished", requestId: command.requestId, outcome, now: Date.now() });
+          })
+          .catch((error: unknown) => {
+            dispatch({
+              kind: "finished",
+              requestId: command.requestId,
+              outcome: {
+                kind: "failed",
+                message: error instanceof Error ? error.message : "Sync failed.",
+              },
+              now: Date.now(),
+            });
+          });
+        break;
+      }
+
+      case "schedule-retry":
+        clearTimeout(retryTimer);
+        retryTimer = setTimeout(
+          () => dispatch({ kind: "trigger", reason: "retry" }),
+          Math.max(0, command.at - Date.now()),
+        );
+        break;
+      case "cancel-retry":
+        clearTimeout(retryTimer);
+        break;
+      case "expire-session":
+        props.account.expire();
+        break;
+      case "notify-tabs":
+        notifyTabs();
+
+        if (props.account.offline()) props.account.retry();
+        break;
+      case "first-sync-complete":
+        // Presets are seeded only once the server confirmed this log is empty.
+        if (!records().length) void append(presetEvents());
+        break;
+    }
+  }
+
+  async function append(drafts: readonly EventDraft[], occurredAt?: string) {
+    if (!store || !drafts.length) return;
+    const time = Date.now();
+    await store.append(props.user.id, drafts, time, occurredAt ?? localIso(time));
+    await reload();
+    notifyTabs();
+
+    if (!persisted) {
+      persisted = true;
+      void navigator.storage?.persist?.().catch(() => false);
+    }
+
+    clearTimeout(appendTimer);
+    appendTimer = setTimeout(() => dispatch({ kind: "trigger", reason: "append" }), appendDelayMs);
+  }
+
+  onSettled(() => {
+    const visible = () => document.visibilityState === "visible";
+
+    const onOnline = () => {
+      setOnline(true);
+      dispatch({ kind: "trigger", reason: "online" });
+    };
+
+    const onOffline = () => {
+      setOnline(false);
+      dispatch({ kind: "went-offline" });
+    };
+
+    const onVisibility = () => {
+      if (!visible()) return;
+      setNow(Date.now());
+      dispatch({ kind: "trigger", reason: "visible" });
+    };
+
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    const clock = setInterval(() => setNow(Date.now()), 30_000);
+
+    const interval = setInterval(() => {
+      if (visible()) dispatch({ kind: "trigger", reason: "interval" });
+    }, intervalMs);
+
+    if (channel) channel.onmessage = () => void reload();
+    const unregister = registerServiceWorker((apply) => setUpdate({ kind: "available", apply }));
+
+    void openEventStore(props.user.id)
+      .then(async (opened) => {
+        if (disposed) {
+          opened.close();
+
+          return;
+        }
+
+        store = opened;
+        setDeviceId(await opened.deviceId());
+        await reload();
+        setPhase({ kind: "ready" });
+        dispatch({ kind: "trigger", reason: "start" });
+      })
+      .catch(() =>
+        setPhase({
+          kind: "failed",
+          error:
+            "This browser cannot store Vigla data on this device. Private browsing or blocked site data can cause this.",
+        }),
+      );
+
+    return () => {
+      disposed = true;
+      controller.abort();
+      clearTimeout(toastTimer);
+      clearTimeout(appendTimer);
+      clearTimeout(retryTimer);
+      clearInterval(clock);
+      clearInterval(interval);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      document.removeEventListener("visibilitychange", onVisibility);
+      channel?.close();
+      unregister();
+      store?.close();
+    };
+  });
+
+  const vigla: Vigla = {
+    user: props.user,
+    account: props.account,
+    records,
+    projection,
+    pending,
+    append,
+    sync: syncModel,
+    syncNow: () => dispatch({ kind: "trigger", reason: "manual" }),
+    online,
+    deviceId,
+    now,
+    today: () => localToday(now()),
+    toast,
+    update,
+  };
+
+  const Router = createRouter({
+    base: "/vigla",
+    routes: [
+      { path: "/", component: Today },
+      { path: "/training", component: Training },
+      { path: "/training/log", component: LogSession },
+      { path: "/manage", component: Manage },
+      { path: "/goal/:trackId", component: GoalDetail },
+      { path: "/test", component: TestDayScreen },
+      { path: "*404", component: NotFound },
+    ],
+  });
+
+  return (
+    <ViglaContext value={vigla}>
+      <Show
+        when={phase().kind === "ready"}
+        fallback={
+          <main class="signed-out">
+            <p role={phase().kind === "failed" ? "alert" : "status"}>
+              {(() => {
+                const value = phase();
+
+                return value.kind === "failed" ? value.error : "Opening your log…";
+              })()}
+            </p>
+          </main>
+        }
+      >
+        <Router />
+      </Show>
+      <Toast message={message()} />
+    </ViglaContext>
+  );
+}
+
+function Toast(props: { message: string }): JSX.Element {
+  return (
+    <div class={{ toast: true, show: !!props.message }} role="status" aria-live="polite">
+      {props.message}
+    </div>
+  );
+}

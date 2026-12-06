@@ -1,0 +1,590 @@
+import { createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
+import { useNavigate } from "@solidjs/router";
+import {
+  openTestDay,
+  presetBodyPart,
+  testDayHistory,
+  trackName,
+  type Projection,
+  type TestDay,
+} from "../domain/index.ts";
+import { ViglaContext } from "./context.ts";
+import { Screen, Sheet } from "./chrome.tsx";
+import { formatValue, longDay, monthDay, signed } from "./format.ts";
+import {
+  init,
+  stopwatchMs,
+  update,
+  type Message,
+  type Model,
+  type StepContext,
+  type Transition,
+} from "./test-day-model.ts";
+
+const skipReasons = ["knee sore", "no bar available", "short on time", "ill"];
+const ringLength = 2 * Math.PI * 110;
+
+function contextsFor(projection: Projection, day: TestDay): StepContext[] {
+  return day.plannedTrackIds.flatMap((trackId) => {
+    const track = projection.tracks.get(trackId);
+
+    if (!track) return [];
+    const entry = day.entries.get(trackId) ?? null;
+
+    return [
+      {
+        trackId,
+        kind: track.kind,
+        revision: track.revision,
+        rubricSize: track.rubric?.length ?? 0,
+        entry,
+        result: entry?.kind === "result" ? (projection.results.get(entry.resultId) ?? null) : null,
+      },
+    ];
+  });
+}
+
+/** The latest result for a track from an earlier test day. */
+function previousResult(projection: Projection, day: TestDay, trackId: string) {
+  const earlier = testDayHistory(projection).filter((entry) => entry.startedAt < day.startedAt);
+
+  for (const entry of earlier.reverse()) {
+    const cell = entry.entries.get(trackId);
+    const result = cell?.kind === "result" ? projection.results.get(cell.resultId) : undefined;
+
+    if (result && !result.voided) return { date: entry.date, value: result.value };
+  }
+
+  return null;
+}
+
+export function TestDayScreen() {
+  const vigla = useContext(ViglaContext);
+  const open = createMemo(() => openTestDay(vigla.projection()));
+
+  return (
+    <Show
+      when={open()}
+      keyed
+      fallback={
+        <Screen title="Test day" back="/vigla/" full>
+          <p>No test day is in progress.</p>
+          <a href="/vigla/">Back to Today</a>
+        </Screen>
+      }
+    >
+      {(day) => <TestFlow dayId={day.id} />}
+    </Show>
+  );
+}
+
+function TestFlow(props: { dayId: string }) {
+  const vigla = useContext(ViglaContext);
+  const navigate = useNavigate();
+  const day = createMemo(() => vigla.projection().testDays.get(props.dayId) ?? null);
+
+  const contexts = createMemo(() => {
+    const current = day();
+
+    return current ? contextsFor(vigla.projection(), current) : [];
+  });
+
+  const [model, setModel] = createSignal<Model | null>(null);
+  const [now, setNow] = createSignal(Date.now());
+  let current: Model | null = null;
+  let disposed = false;
+
+  function dispatch(message: Message) {
+    if (!current || disposed) return;
+    apply(update(current, message));
+  }
+
+  function apply(transition: Transition) {
+    current = transition.model;
+    setModel(current);
+
+    if (current.phase.kind === "completed") {
+      vigla.toast("Test day completed");
+      navigate("/vigla/");
+    }
+
+    for (const command of transition.commands)
+      vigla
+        .append(command.drafts)
+        .then(() => dispatch({ kind: "appended", requestId: command.requestId }))
+        .catch(() =>
+          dispatch({
+            kind: "append-failed",
+            requestId: command.requestId,
+            error: "Could not save on this device. Try again.",
+          }),
+        );
+  }
+
+  onSettled(() => {
+    current = init(props.dayId, contexts());
+    setModel(current);
+    const timer = setInterval(() => setNow(Date.now()), 100);
+
+    return () => {
+      disposed = true;
+      clearInterval(timer);
+    };
+  });
+
+  const step = createMemo(() => {
+    const value = model();
+
+    return value
+      ? (contexts().find((context) => context.trackId === value.trackIds[value.index]) ?? null)
+      : null;
+  });
+
+  const draft = () => {
+    const value = model();
+    const context = step();
+
+    return value && context ? (value.drafts.get(context.trackId) ?? null) : null;
+  };
+
+  const track = () => {
+    const context = step();
+
+    return context ? (vigla.projection().tracks.get(context.trackId) ?? null) : null;
+  };
+
+  const previous = () => {
+    const context = step();
+    const current = day();
+
+    return context && current ? previousResult(vigla.projection(), current, context.trackId) : null;
+  };
+
+  const skipReason = () => {
+    const entry = step()?.entry;
+
+    return entry?.kind === "skipped" ? entry.reason : "";
+  };
+
+  const isLast = () => {
+    const value = model();
+
+    return !!value && value.index === value.trackIds.length - 1;
+  };
+
+  const elapsed = () => {
+    const value = draft();
+
+    return value ? stopwatchMs(value.stopwatch, now()) : 0;
+  };
+
+  const clock = () => {
+    const ms = elapsed();
+    const seconds = Math.floor(ms / 1000);
+
+    return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.${Math.floor((ms % 1000) / 100)}`;
+  };
+
+  const target = () => {
+    const context = step();
+
+    const goal = [...vigla.projection().goals.values()].find(
+      (entry) => entry.trackId === context?.trackId && entry.status.kind === "active",
+    );
+
+    return goal?.target ?? null;
+  };
+
+  const save = () => {
+    const context = step();
+
+    if (context) dispatch({ kind: "save", context, resultId: crypto.randomUUID() });
+  };
+
+  return (
+    <Show when={model()}>
+      {(value) => (
+        <Screen
+          title={value().phase.kind === "summary" ? "Test day summary" : "Test day"}
+          back="/vigla/"
+          full
+        >
+          <Show
+            when={value().phase.kind !== "summary"}
+            fallback={<Summary dayId={props.dayId} dispatch={dispatch} model={value()} />}
+          >
+            <div class="stack">
+              <div class="row">
+                <b class="grow">
+                  Test {value().index + 1} of {value().trackIds.length}
+                </b>
+                <small>{day() ? longDay(day()!.date) : ""}</small>
+              </div>
+              <div class="steps" aria-hidden="true">
+                <For each={value().trackIds}>
+                  {(trackId, index) => {
+                    const entry = () => day()?.entries.get(trackId);
+
+                    return (
+                      <i
+                        class={{
+                          done: entry()?.kind === "result",
+                          skip: entry()?.kind === "skipped",
+                          cur: index() === value().index,
+                        }}
+                      />
+                    );
+                  }}
+                </For>
+              </div>
+            </div>
+            <Show when={step() && track()}>
+              <section>
+                <Show when={presetBodyPart(step()!.trackId)}>
+                  {(part) => (
+                    <span class="eyebrow">{part() === "lower" ? "Lower body" : "Upper body"}</span>
+                  )}
+                </Show>
+                <h1 class="test-name">{trackName(vigla.projection(), step()!.trackId).name}</h1>
+                <small>
+                  {previous()
+                    ? `${monthDay(previous()!.date)}: ${formatValue(previous()!.value)} ${track()!.unit} · `
+                    : "First test · "}
+                  {target() === null
+                    ? "no target"
+                    : `target ${formatValue(target()!)} ${track()!.unit}`}
+                </small>
+              </section>
+              <details>
+                <summary>Protocol · rev {track()!.revision}</summary>
+                <div>{track()!.protocol}</div>
+              </details>
+              <Show
+                when={!(step()!.entry?.kind === "skipped" && !draft()?.recording)}
+                fallback={
+                  <article>
+                    <b>Skipped:</b> {skipReason()}
+                    <br />
+                    <button
+                      type="button"
+                      class="plain"
+                      onClick={() => dispatch({ kind: "record-instead" })}
+                    >
+                      Record a result instead
+                    </button>
+                  </article>
+                }
+              >
+                <Show when={track()!.kind === "score"}>
+                  <div class="rub">
+                    <For each={track()!.rubric ?? []}>
+                      {(criterion, index) => (
+                        <div class="q">
+                          <span>{criterion}</span>
+                          <div class="o3" role="group" aria-label={criterion}>
+                            <For each={["no", "partly", "yes"] as const}>
+                              {(label, score) => (
+                                <button
+                                  type="button"
+                                  aria-pressed={
+                                    draft()?.rubric[index()] === score() ? "true" : "false"
+                                  }
+                                  aria-label={`${criterion}: ${score()} ${label}`}
+                                  onClick={() =>
+                                    dispatch({
+                                      kind: "rubric",
+                                      criterion: index(),
+                                      score: score() === 0 ? 0 : score() === 1 ? 1 : 2,
+                                    })
+                                  }
+                                >
+                                  {score()}
+                                  <small>{label}</small>
+                                </button>
+                              )}
+                            </For>
+                          </div>
+                        </div>
+                      )}
+                    </For>
+                    <div class="total">
+                      <span>Total</span>
+                      <b class="num">
+                        {draft()?.rubric.every((score) => score !== null)
+                          ? draft()!.rubric.reduce<number>((sum, score) => sum + (score ?? 0), 0)
+                          : "–"}{" "}
+                        <small>/ {(track()!.rubric?.length ?? 0) * 2}</small>
+                      </b>
+                    </div>
+                  </div>
+                </Show>
+                <Show when={track()!.kind === "duration"}>
+                  <div class="ringwatch">
+                    <svg viewBox="0 0 240 240" aria-hidden="true">
+                      <circle
+                        cx="120"
+                        cy="120"
+                        r="110"
+                        fill="none"
+                        stroke="var(--line)"
+                        stroke-width="8"
+                      />
+                      <circle
+                        cx="120"
+                        cy="120"
+                        r="110"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="8"
+                        stroke-linecap="round"
+                        stroke-dasharray={`${ringLength * Math.min(1, elapsed() / 1000 / Math.max(1, target() ?? 60))} ${ringLength}`}
+                      />
+                    </svg>
+                    <div class="t">
+                      <b role="timer" aria-label="Stopwatch">
+                        {clock()}
+                      </b>
+                      <small>
+                        {target() === null
+                          ? "stopwatch"
+                          : `full ring = target ${formatValue(target()!)} s`}
+                      </small>
+                    </div>
+                  </div>
+                  <div class="row center">
+                    <button
+                      type="button"
+                      class="wide"
+                      onClick={() => dispatch({ kind: "stopwatch-toggle", now: Date.now() })}
+                    >
+                      {draft()?.stopwatch.running ? "Stop" : elapsed() ? "Resume" : "Start"}
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost"
+                      onClick={() => dispatch({ kind: "stopwatch-reset" })}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  <label>
+                    Result in seconds
+                    <input
+                      inputmode="decimal"
+                      class="num"
+                      value={draft()?.valueText ?? ""}
+                      placeholder="from stopwatch or type"
+                      onInput={(event) =>
+                        dispatch({ kind: "value-input", text: event.currentTarget.value })
+                      }
+                    />
+                  </label>
+                </Show>
+                <Show when={track()!.kind === "reps"}>
+                  <div class="counter">
+                    <output aria-label="Reps" aria-live="polite">
+                      {draft()?.reps ?? 0}
+                    </output>
+                    <small>
+                      reps
+                      {previous()
+                        ? ` · ${monthDay(previous()!.date)}: ${formatValue(previous()!.value)}`
+                        : ""}
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    class="tap"
+                    onClick={() => dispatch({ kind: "rep", delta: 1 })}
+                  >
+                    +1 rep
+                  </button>
+                  <div class="row center">
+                    <button
+                      type="button"
+                      class="ghost"
+                      aria-label="Minus one rep"
+                      onClick={() => dispatch({ kind: "rep", delta: -1 })}
+                    >
+                      −1
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost"
+                      onClick={() => dispatch({ kind: "rep-reset" })}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                </Show>
+              </Show>
+            </Show>
+            <Show when={value().error}>
+              <p role="alert">{value().error}</p>
+            </Show>
+            <div class="foot">
+              <button
+                type="button"
+                class="ghost"
+                disabled={!!value().pending}
+                onClick={() => dispatch({ kind: "skip-open" })}
+              >
+                Skip…
+              </button>
+              <button type="button" disabled={!!value().pending} onClick={save}>
+                {isLast() ? "Finish" : "Save & next"}
+              </button>
+            </div>
+            <Sheet
+              open={value().phase.kind === "skip"}
+              title={`Skip ${step() ? trackName(vigla.projection(), step()!.trackId).name : "test"}`}
+              onClose={() => dispatch({ kind: "skip-cancel" })}
+            >
+              <div class="chips">
+                <For each={skipReasons}>
+                  {(reason) => (
+                    <button
+                      type="button"
+                      class="ghost chip-button"
+                      onClick={() => dispatch({ kind: "skip-reason", text: reason })}
+                    >
+                      {reason}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <label>
+                Reason
+                <input
+                  placeholder="Required"
+                  maxlength={200}
+                  value={(() => {
+                    const phase = value().phase;
+
+                    return phase.kind === "skip" ? phase.reason : "";
+                  })()}
+                  onInput={(event) =>
+                    dispatch({ kind: "skip-reason", text: event.currentTarget.value })
+                  }
+                />
+              </label>
+              <Show when={value().error}>
+                <p role="alert">{value().error}</p>
+              </Show>
+              <button
+                type="button"
+                disabled={!!value().pending}
+                onClick={() => {
+                  const context = step();
+
+                  if (context) dispatch({ kind: "skip-confirm", context });
+                }}
+              >
+                Skip this test
+              </button>
+              <button type="button" class="ghost" onClick={() => dispatch({ kind: "skip-cancel" })}>
+                Cancel
+              </button>
+            </Sheet>
+          </Show>
+        </Screen>
+      )}
+    </Show>
+  );
+}
+
+function Summary(props: { dayId: string; model: Model; dispatch: (message: Message) => void }) {
+  const vigla = useContext(ViglaContext);
+
+  const rows = createMemo(() => {
+    const projection = vigla.projection();
+    const day = projection.testDays.get(props.dayId);
+
+    if (!day) return [];
+
+    return props.model.trackIds.map((trackId, index) => {
+      const entry = day.entries.get(trackId);
+      const result = entry?.kind === "result" ? projection.results.get(entry.resultId) : undefined;
+      const previous = previousResult(projection, day, trackId);
+
+      return {
+        trackId,
+        label: `${index + 1}. ${trackName(projection, trackId).name}`,
+        unit: projection.tracks.get(trackId)?.unit ?? "",
+        value: result && !result.voided ? result.value : null,
+        skipped: entry?.kind === "skipped" ? entry.reason : null,
+        change: result && previous ? result.value - previous.value : null,
+      };
+    });
+  });
+
+  const day = () => vigla.projection().testDays.get(props.dayId);
+  const open = () => rows().filter((row) => row.value === null && row.skipped === null).length;
+
+  return (
+    <>
+      <section>
+        <h1 class="summary-title">Test day, {day() ? monthDay(day()!.date) : ""}</h1>
+        <small>
+          {open()
+            ? `${open()} of ${rows().length} tests are still open. Record or skip them before completing.`
+            : `All ${rows().length} tests recorded or skipped. Changes are against each goal's previous result.`}
+        </small>
+      </section>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Test</th>
+            <th scope="col" class="r">
+              Today
+            </th>
+            <th scope="col" class="r">
+              Change
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <For each={rows()}>
+            {(row) => (
+              <tr>
+                <td>{row.label}</td>
+                <td class="r num">
+                  <b>{row.value === null ? "—" : formatValue(row.value)}</b>
+                  {row.value === null ? (
+                    <>
+                      <br />
+                      <small>{row.skipped ? `skipped: ${row.skipped}` : "open"}</small>
+                    </>
+                  ) : (
+                    ` ${row.unit}`
+                  )}
+                </td>
+                <td class="r num">
+                  {row.change === null
+                    ? ""
+                    : `${signed(Math.round(row.change * 10) / 10)} ${row.unit}`}
+                </td>
+              </tr>
+            )}
+          </For>
+        </tbody>
+      </table>
+      <p class="note">Saved on this device. It syncs when a connection is available.</p>
+      <Show when={props.model.error}>
+        <p role="alert">{props.model.error}</p>
+      </Show>
+      <div class="foot">
+        <button type="button" class="ghost" onClick={() => props.dispatch({ kind: "review" })}>
+          Review
+        </button>
+        <button
+          type="button"
+          disabled={open() > 0 || !!props.model.pending}
+          onClick={() => props.dispatch({ kind: "complete" })}
+        >
+          Complete test day
+        </button>
+      </div>
+    </>
+  );
+}
