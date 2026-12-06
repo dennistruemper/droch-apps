@@ -1,10 +1,11 @@
 import { build as buildFrontend } from "vite";
 import { build as buildServer } from "esbuild";
-import { cp, mkdir, readdir, rm } from "node:fs/promises";
-import { dirname, relative, resolve, sep } from "node:path";
+import { cp, mkdir, rm } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { applications, validateApplications } from "@repo/server/registry";
 import { createRequire } from "node:module";
 import { frontendConfig } from "./frontend.ts";
+import { buildServiceWorker } from "./service-worker.ts";
 
 const root = process.cwd();
 
@@ -18,34 +19,13 @@ process.env.VITE_BUILD_ID ||= Date.now().toString(36);
 for (const app of applications) {
   await buildFrontend(frontendConfig(resolve(root, "apps", app.id), app.id, root));
 
-  if ("serviceWorker" in app) await buildServiceWorker(app.id, app.serviceWorker);
-}
-
-/** Bundle an app's worker after Vite so it can precache the exact files just written. */
-async function buildServiceWorker(appId: string, entry: string) {
-  const outdir = resolve(root, "dist/client", appId);
-  const files = await readdir(outdir, { recursive: true, withFileTypes: true });
-
-  const precache = files
-    .filter((file) => file.isFile() && !file.name.endsWith(".map"))
-    .map((file) => relative(outdir, resolve(file.parentPath, file.name)).split(sep).join("/"))
-    .filter((path) => path !== "sw.js")
-    .map((path) => `/${appId}/${path}`)
-    .sort();
-
-  await buildServer({
-    entryPoints: [resolve(root, "apps", appId, entry)],
-    outfile: resolve(outdir, "sw.js"),
-    bundle: true,
-    platform: "browser",
-    target: "es2023",
-    format: "iife",
-    minify: true,
-    define: {
-      viglaBuildId: JSON.stringify(process.env.VITE_BUILD_ID),
-      viglaPrecache: JSON.stringify(precache),
-    },
-  });
+  if ("serviceWorker" in app)
+    await buildServiceWorker({
+      root,
+      appId: app.id,
+      entry: app.serviceWorker,
+      buildId: process.env.VITE_BUILD_ID,
+    });
 }
 
 await mkdir(resolve(root, "dist/server"), { recursive: true });

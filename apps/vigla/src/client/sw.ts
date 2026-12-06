@@ -1,8 +1,8 @@
 import { cachePrefix, isSkipWaiting, route, shellPath, staleCaches } from "./sw-routes.ts";
 
 /** Injected by the build step after Vite has written the client files. */
-declare const viglaBuildId: string;
-declare const viglaPrecache: readonly string[];
+declare const serviceWorkerBuildId: string;
+declare const serviceWorkerPrecache: readonly string[];
 
 // The project compiles with DOM types; the worker needs only these members.
 type WaitUntil = { waitUntil(promise: Promise<unknown>): void };
@@ -27,11 +27,11 @@ type WorkerScope = {
 // Shadows the DOM-typed global with the worker members used here.
 declare const self: WorkerScope;
 const worker = self;
-const cacheName = `${cachePrefix}${viglaBuildId}`;
+const cacheName = `${cachePrefix}${serviceWorkerBuildId}`;
 
 worker.addEventListener("install", (event) => {
   // A new worker waits until the page offers the update; it never takes over mid-session.
-  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([...viglaPrecache])));
+  event.waitUntil(caches.open(cacheName).then((cache) => cache.addAll([...serviceWorkerPrecache])));
 });
 
 worker.addEventListener("activate", (event) => {
