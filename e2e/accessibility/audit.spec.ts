@@ -42,6 +42,7 @@ for (const route of [
   "/schlezaz/",
   "/enigmo/",
   "/avantago/",
+  "/vigla/",
 ]) {
   test(`entry ${route}`, async ({ page }, info) => {
     await page.goto(route);
@@ -178,4 +179,37 @@ test("Vortoj editor, waiting room and active board", async ({ page, browser }, i
   } finally {
     await guestContext.close();
   }
+});
+
+test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) => {
+  test.skip(
+    process.env.TEST_AUTH_MODE !== "local",
+    "Requires disposable local auth with no mail delivery",
+  );
+  await page.goto("/vigla/");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await page.getByLabel("Sign-in code").fill("9999");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Account display name", { exact: true }).fill("Audit player");
+  await page.getByRole("button", { name: "Save name", exact: true }).click();
+  await page.getByRole("button", { name: "Set goals" }).click();
+  await page.getByRole("button", { name: /Max hang no active goal/ }).click();
+  await page.getByLabel(/^Target \(/).fill("60");
+  await scan(page, info, "goal-sheet");
+  await page.getByRole("button", { name: "Set goal", exact: true }).click();
+  await scan(page, info, "manage");
+  await page.getByRole("link", { name: "Today" }).click();
+  await expect(page.getByRole("button", { name: "Start test day" })).toBeVisible();
+  await scan(page, info, "today");
+  await page.getByRole("button", { name: "Start test day" }).click();
+  await page.getByLabel("Result in seconds").fill("40");
+  await scan(page, info, "test-day");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "Complete test day" }).click();
+  await page.goto("/vigla/goal/preset:max-hang");
+  await expect(page.getByRole("button", { name: /^Correct .* result$/ })).toBeVisible();
+  await scan(page, info, "goal-detail");
+  await page.getByRole("link", { name: "Training" }).click();
+  await scan(page, info, "training");
 });
