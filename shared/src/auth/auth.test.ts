@@ -163,6 +163,21 @@ describe("email-code accounts", () => {
     f.advance(60001);
     await f.service.request("broken@example.test");
   });
+  it("does not throttle local mode, which sends no mail and uses a fixed code", async () => {
+    const f = fixture();
+    const local = createAuthService({ ...f.options, testMode: true, mailDelivery: false });
+
+    for (let i = 0; i < 40; i++) await local.request(`local${i}@example.test`);
+
+    for (let i = 0; i < 6; i++) await local.request("again@example.test");
+    expect(local.verify("again@example.test", "9999", "Again").user.name).toBe("Again");
+
+    // Preview test mode delivers mail, so its throttles stay.
+    f.advance(60001);
+    const preview = createAuthService({ ...f.options, testMode: true, mailDelivery: true });
+    await preview.request("preview@example.test");
+    await expect(preview.request("preview@example.test")).rejects.toThrow(/wait/);
+  });
   it("retains per-address and global throttles when every delivery fails", async () => {
     const f = fixture();
     let calls = 0;

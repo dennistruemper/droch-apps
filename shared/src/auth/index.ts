@@ -85,8 +85,12 @@ export function createAuthService(options: {
 
       const storedDigest = digest(email, code);
       const sentAt = now();
+      // Throttles protect mail delivery. Local mode sends nothing and uses a fixed code,
+      // so automated tests may create as many accounts as they need.
+      const throttled = !(options.testMode && options.mailDelivery === false);
       db.transaction(() => {
         if (
+          throttled &&
           db
             .select()
             .from(codes)
@@ -97,7 +101,7 @@ export function createAuthService(options: {
         const old = db.select().from(codes).where(eq(codes.email, email)).get();
         const withinWindow = old && now() - old.windowStart < 3600000;
 
-        if (old && (now() - old.sentAt < 60000 || (withinWindow && old.requests >= 5)))
+        if (throttled && old && (now() - old.sentAt < 60000 || (withinWindow && old.requests >= 5)))
           throw new AuthError(
             "Please wait before requesting another code. You can request up to five codes per hour.",
             429,
