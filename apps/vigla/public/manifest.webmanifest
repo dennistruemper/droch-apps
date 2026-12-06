@@ -1,0 +1,31 @@
+{
+  "id": "/vigla/",
+  "name": "Vigla",
+  "short_name": "Vigla",
+  "description": "Track movement and strength goals with regular test days.",
+  "start_url": "/vigla/",
+  "scope": "/vigla/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "icons": [
+    {
+      "src": "/vigla/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/vigla/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/vigla/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
