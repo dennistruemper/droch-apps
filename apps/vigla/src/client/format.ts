@@ -7,6 +7,9 @@ const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "F
 
 const utc = (date: string) => new Date(`${date}T12:00:00Z`);
 
+/** "1 change", "3 changes". */
+export const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`;
+
 export const monthShort = (date: string) => months[utc(date).getUTCMonth()]!;
 export const monthDay = (date: string) => `${monthShort(date)} ${utc(date).getUTCDate()}`;
 export const monthDayYear = (date: string) => `${monthDay(date)}, ${utc(date).getUTCFullYear()}`;

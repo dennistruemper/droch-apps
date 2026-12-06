@@ -4,7 +4,7 @@ import { schedule, trackName } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { ExerciseSheet, GoalSheet } from "./sheets.tsx";
-import { formatValue, monthDay, monthDayYear, relativeTime } from "./format.ts";
+import { changes, formatValue, monthDay, monthDayYear, relativeTime } from "./format.ts";
 
 export function Manage() {
   const vigla = useContext(ViglaContext);
@@ -104,7 +104,7 @@ export function Manage() {
           <div class="sync-line">
             <span>
               {vigla.pending()
-                ? `${vigla.pending()} changes saved on this device, not yet synced`
+                ? `${changes(vigla.pending())} saved on this device, not yet synced`
                 : "All changes synced"}
             </span>
           </div>

@@ -60,11 +60,22 @@ function previousResult(projection: Projection, day: TestDay, trackId: string) {
 
 export function TestDayScreen() {
   const vigla = useContext(ViglaContext);
-  const open = createMemo(() => openTestDay(vigla.projection()));
+  let pinned: string | null = null;
+
+  // Keep the day this screen opened by ID: every append re-projects new objects, and
+  // completing the day must not unmount the flow before it saves and navigates.
+  const dayId = createMemo(() => {
+    const projection = vigla.projection();
+
+    if (pinned === null || !projection.testDays.has(pinned))
+      pinned = openTestDay(projection)?.id ?? null;
+
+    return pinned;
+  });
 
   return (
     <Show
-      when={open()}
+      when={dayId()}
       keyed
       fallback={
         <Screen title="Test day" back="/vigla/" full>
@@ -73,7 +84,7 @@ export function TestDayScreen() {
         </Screen>
       }
     >
-      {(day) => <TestFlow dayId={day.id} />}
+      {(id) => <TestFlow dayId={id} />}
     </Show>
   );
 }
@@ -208,6 +219,7 @@ function TestFlow(props: { dayId: string }) {
           title={value().phase.kind === "summary" ? "Test day summary" : "Test day"}
           back="/vigla/"
           full
+          ownHeading
         >
           <Show
             when={value().phase.kind !== "summary"}
@@ -528,7 +540,7 @@ function Summary(props: { dayId: string; model: Model; dispatch: (message: Messa
         <small>
           {open()
             ? `${open()} of ${rows().length} tests are still open. Record or skip them before completing.`
-            : `All ${rows().length} tests recorded or skipped. Changes are against each goal's previous result.`}
+            : `All ${rows().length} tests recorded or skipped.`}
         </small>
       </section>
       <table>
@@ -569,7 +581,6 @@ function Summary(props: { dayId: string; model: Model; dispatch: (message: Messa
           </For>
         </tbody>
       </table>
-      <p class="note">Saved on this device. It syncs when a connection is available.</p>
       <Show when={props.model.error}>
         <p role="alert">{props.model.error}</p>
       </Show>

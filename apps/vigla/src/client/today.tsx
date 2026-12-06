@@ -13,7 +13,15 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
-import { formatValue, longDay, monthDay, monthShort, relativeTime, signed } from "./format.ts";
+import {
+  changes,
+  formatValue,
+  longDay,
+  monthDay,
+  monthShort,
+  relativeTime,
+  signed,
+} from "./format.ts";
 
 function CellValue(props: { cell: Cell }) {
   return (
@@ -134,7 +142,7 @@ export function Today() {
                 <span class="kicker">{dueLabel()}</span>
                 <h2>{longDay(vigla.today())}</h2>
                 <p class="note">
-                  {goals().length} tests in fixed order.
+                  {goals().length} tests.
                   {due().lastTestDate
                     ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
                     : " This first test day is your baseline."}
@@ -163,10 +171,7 @@ export function Today() {
 
       <Show when={table().rows.length}>
         <section>
-          <div class="row">
-            <h2 class="sec-h grow">Goals · test order</h2>
-            <small>tap a row</small>
-          </div>
+          <h2 class="sec-h">Goals · test order</h2>
           <article class="gt">
             <table>
               <colgroup>
@@ -232,8 +237,8 @@ export function Today() {
             </table>
           </article>
           <p class="note">
-            Rows in test order, target date under the name. Δ is the change since the previous test
-            day in the goal's own unit; a dotted underline marks a decrease. {skipNotes().join(" ")}
+            Δ: change since the previous test day; dotted underline: decrease.{" "}
+            {skipNotes().join(" ")}
           </p>
         </section>
       </Show>
@@ -272,7 +277,7 @@ export function Today() {
                 <b>Offline.</b>{" "}
               </Show>
               <Show when={vigla.pending()} fallback="All changes synced">
-                <b>{vigla.pending()} changes</b> saved on this device, not yet synced
+                <b>{changes(vigla.pending())}</b> saved on this device, not yet synced
               </Show>
             </span>
           </div>

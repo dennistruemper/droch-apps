@@ -7,8 +7,14 @@ import { formatValue, monthDay } from "./format.ts";
 
 /** Set, change, retire or void the goal of one track. */
 export function GoalSheet(props: { trackId: string | null; onClose: () => void }) {
+  const vigla = useContext(ViglaContext);
+
   return (
-    <Sheet open={props.trackId !== null} title="Goal" onClose={props.onClose}>
+    <Sheet
+      open={props.trackId !== null}
+      title={props.trackId ? `${trackName(vigla.projection(), props.trackId).name} goal` : "Goal"}
+      onClose={props.onClose}
+    >
       <Show when={props.trackId} keyed>
         {(trackId) => <GoalForm trackId={trackId} onClose={props.onClose} />}
       </Show>
@@ -61,8 +67,9 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
       return;
     }
 
+    const message = active() ? "Target saved" : "Goal set";
     await vigla.append(checked.value);
-    vigla.toast(active() ? "Target saved on this device" : "Goal set on this device");
+    vigla.toast(message);
     props.onClose();
   }
 
@@ -81,9 +88,6 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
 
   return (
     <>
-      <small>
-        Track: {trackName(vigla.projection(), props.trackId).name} · {track()?.unit}
-      </small>
       <label>
         Target ({track()?.unit})
         <input
@@ -242,7 +246,7 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
       ]);
     }
 
-    vigla.toast("Correction saved on this device");
+    vigla.toast("Correction saved");
     props.onClose();
   }
 
@@ -377,7 +381,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
     }
 
     await vigla.append(checked.value);
-    vigla.toast("Exercise saved on this device");
+    vigla.toast("Exercise saved");
     props.onClose();
   }
 

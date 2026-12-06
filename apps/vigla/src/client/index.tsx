@@ -1,4 +1,4 @@
-import { render } from "@solidjs/web";
+import { Dynamic, render } from "@solidjs/web";
 import { Show } from "solid-js";
 import { AppAppearance } from "@repo/shared/settings";
 import { Account } from "@repo/shared/account";
@@ -49,12 +49,15 @@ function Vigla() {
         <div class="vigla">
           <Show when={!user()}>
             <header class="top">
-              <div class="brand">
+              <h1 class="brand">
                 <strong>Vigla</strong>
-              </div>
+              </h1>
             </header>
           </Show>
-          <div class={{ "signed-out": !user() }}>{content}</div>
+          {/* Signed-in screens render their own main landmark between the bars. */}
+          <Dynamic component={user() ? "div" : "main"} class={{ "signed-out": !user() }}>
+            {content}
+          </Dynamic>
         </div>
       )}
     >

@@ -4,7 +4,7 @@ import { useLocation } from "@solidjs/router";
 import { deviceOf } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import type { StoredRecord } from "./event-store.ts";
-import { monthDay, relativeTime } from "./format.ts";
+import { changes, monthDay, relativeTime } from "./format.ts";
 
 /** A bottom sheet on the native modal dialog: focus containment, Escape and backdrop close. */
 export function Sheet(props: {
@@ -108,7 +108,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         </b>
         <span>
           {vigla.pending()
-            ? `${vigla.pending()} changes saved on this device, not yet synced.`
+            ? `${changes(vigla.pending())} saved on this device, not yet synced.`
             : "Everything on this device is synced."}
         </span>
         <small>
@@ -218,6 +218,8 @@ export function Screen(props: {
   title?: string;
   back?: string;
   full?: boolean;
+  /** The content has its own h1, so the top bar title stays plain text. */
+  ownHeading?: boolean;
   children: JSX.Element;
 }) {
   const vigla = useContext(ViglaContext);
@@ -228,13 +230,26 @@ export function Screen(props: {
     <>
       <header class="top">
         <div class="brand">
-          <Show when={props.back} fallback={<strong>Vigla</strong>}>
+          <Show
+            when={props.back}
+            fallback={
+              <h1>
+                <strong>Vigla</strong>
+                <span class="visually-hidden">
+                  {" "}
+                  · {tabs.find((tab) => tab.match(location.pathname))?.label}
+                </span>
+              </h1>
+            }
+          >
             {(back) => (
               <>
                 <a class="back" href={back()} aria-label="Back">
                   ‹
                 </a>
-                <span class="title">{props.title}</span>
+                <Show when={!props.ownHeading} fallback={<span class="title">{props.title}</span>}>
+                  <h1 class="title">{props.title}</h1>
+                </Show>
               </>
             )}
           </Show>
@@ -279,7 +294,7 @@ export function Screen(props: {
 
 export function NotFound() {
   return (
-    <Screen title="Not found" back="/vigla/">
+    <Screen title="Not found" back="/vigla/" ownHeading>
       <h1>Page not found</h1>
       <a href="/vigla/">Back to Vigla</a>
     </Screen>

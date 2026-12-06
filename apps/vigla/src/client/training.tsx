@@ -13,7 +13,7 @@ import {
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { sessionEvents, type SetRow } from "./forms.ts";
-import { dayOfMonth, formatValue, monthDay, weekday, weekOf } from "./format.ts";
+import { dayOfMonth, formatValue, monthDay, monthShort, weekday, weekOf } from "./format.ts";
 
 const openSessionHours = 12;
 
@@ -187,10 +187,10 @@ export function Training() {
                 <button
                   type="button"
                   aria-pressed={selected() === date ? "true" : "false"}
-                  aria-label={`${weekday(date)} ${monthDay(date)}`}
                   onClick={() => setSelected(selected() === date ? null : date)}
                 >
                   <small>{weekday(date)}</small>
+                  <span class="visually-hidden"> {monthShort(date)} </span>
                   {dayOfMonth(date)}
                   <i
                     class={{
@@ -200,6 +200,13 @@ export function Training() {
                         !sessions().some((session) => localDate(session.startedAt) === date),
                     }}
                   />
+                  <span class="visually-hidden">
+                    {testDates().has(date)
+                      ? ", test day"
+                      : sessions().some((session) => localDate(session.startedAt) === date)
+                        ? ", training"
+                        : ""}
+                  </span>
                 </button>
               )}
             </For>
@@ -351,9 +358,7 @@ export function LogSession() {
 
     try {
       await vigla.append(checked.value);
-      vigla.toast(
-        `Session with ${rows().length} ${rows().length === 1 ? "set" : "sets"} saved on this device`,
-      );
+      vigla.toast(`Session with ${rows().length} ${rows().length === 1 ? "set" : "sets"} saved`);
       navigate("/vigla/training");
     } catch {
       setError("Could not save on this device. Try again.");

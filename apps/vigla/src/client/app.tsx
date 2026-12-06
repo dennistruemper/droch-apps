@@ -153,8 +153,11 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
       void navigator.storage?.persist?.().catch(() => false);
     }
 
-    clearTimeout(appendTimer);
-    appendTimer = setTimeout(() => dispatch({ kind: "trigger", reason: "append" }), appendDelayMs);
+    // Batch bursts of edits without postponing the sync while editing continues.
+    appendTimer ??= setTimeout(() => {
+      appendTimer = undefined;
+      dispatch({ kind: "trigger", reason: "append" });
+    }, appendDelayMs);
   }
 
   onSettled(() => {
