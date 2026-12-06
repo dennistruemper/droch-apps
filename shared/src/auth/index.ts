@@ -28,6 +28,28 @@ export class AuthError extends Error {
 
 export const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
 
+type CookieContext = Parameters<typeof setCookie>[0];
+
+/** The one shared session cookie; every app reads it, only sign-in and renewal write it. */
+export function setSessionCookie(
+  c: CookieContext,
+  cookieName: string,
+  token: string,
+  secure: boolean,
+) {
+  setCookie(c, `${cookieName}_auth`, token, {
+    httpOnly: true,
+    secure,
+    sameSite: "Lax",
+    path: "/api",
+    maxAge: sessionLifetime / 1000,
+  });
+}
+
+export function readSessionCookie(c: CookieContext, cookieName: string) {
+  return getCookie(c, `${cookieName}_auth`);
+}
+
 export function createAuthService(options: {
   db: ReturnType<typeof connectDatabase>["db"];
   secret: string;
@@ -187,6 +209,34 @@ export function createAuthService(options: {
 
       return row && row.expiresAt > now() ? { id: row.id, name: row.name } : null;
     },
+    /**
+     * Sliding expiry for apps that opt in: once less than half of the lifetime remains,
+     * extend the session. Expired or unknown sessions are never revived.
+     */
+    renew(token: string | undefined): { user: User; renewed: boolean } | null {
+      if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
+
+      return db.transaction(() => {
+        const row = db
+          .select({ id: users.id, name: users.name, expiresAt: sessions.expiresAt })
+          .from(sessions)
+          .innerJoin(users, eq(users.id, sessions.userId))
+          .where(eq(sessions.digest, tokenHash(token)))
+          .get();
+
+        if (!row || row.expiresAt <= now()) return null;
+
+        const user = { id: row.id, name: row.name };
+
+        if (row.expiresAt - now() >= sessionLifetime / 2) return { user, renewed: false };
+        db.update(sessions)
+          .set({ expiresAt: now() + sessionLifetime })
+          .where(eq(sessions.digest, tokenHash(token)))
+          .run();
+
+        return { user, renewed: true };
+      });
+    },
     deliveryAddress(userId: string): string | null {
       return (
         db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get()?.email ??
@@ -258,13 +308,7 @@ export function createAuthRoutes(options: {
     if (!parsed.success)
       return c.json({ error: "Enter your email, sign-in code, and a display name" }, 400);
     const result = options.service!.verify(parsed.data.email, parsed.data.code, parsed.data.name);
-    setCookie(c, cookie, result.token, {
-      httpOnly: true,
-      secure: options.secure,
-      sameSite: "Lax",
-      path: "/api",
-      maxAge: sessionLifetime / 1000,
-    });
+    setSessionCookie(c, options.cookieName, result.token, options.secure);
 
     return c.json({ user: result.user });
   });

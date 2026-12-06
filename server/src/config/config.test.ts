@@ -72,6 +72,7 @@ describe("runtime configuration", () => {
       request: vi.fn<AuthService["request"]>(),
       verify: vi.fn<AuthService["verify"]>(),
       lookup: vi.fn<AuthService["lookup"]>(),
+      renew: vi.fn<AuthService["renew"]>(),
       deliveryAddress: vi.fn<AuthService["deliveryAddress"]>(),
       logout: vi.fn<AuthService["logout"]>(),
     };

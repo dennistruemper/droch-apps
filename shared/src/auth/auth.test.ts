@@ -97,6 +97,38 @@ describe("email-code accounts", () => {
     f.advance(sessionLifetime);
     expect(f.service.lookup(signed.token)).toBeNull();
   });
+  it("renews only sessions past half their lifetime and never revives expired ones", async () => {
+    const f = fixture();
+    await f.service.request("a@example.test");
+    const signed = f.service.verify("a@example.test", "012345", "A");
+
+    const expiry = () =>
+      z
+        .object({ expires_at: z.number() })
+        .parse(f.connection.db.$client.prepare("SELECT expires_at FROM sessions").get()).expires_at;
+
+    const issued = expiry();
+
+    f.advance(sessionLifetime / 2 - 1);
+    expect(f.service.renew(signed.token)).toEqual({ user: signed.user, renewed: false });
+    expect(expiry()).toBe(issued);
+
+    f.advance(2);
+    expect(f.service.renew(signed.token)).toEqual({ user: signed.user, renewed: true });
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+
+    // Plain lookups used by the other apps keep the fixed expiry.
+    f.advance(sessionLifetime / 2 + 10);
+    expect(f.service.lookup(signed.token)).toEqual(signed.user);
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+
+    f.advance(sessionLifetime);
+    expect(f.service.renew(signed.token)).toBeNull();
+    expect(f.service.lookup(signed.token)).toBeNull();
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+    expect(f.service.renew("b".repeat(64))).toBeNull();
+    expect(f.service.renew("not-a-token")).toBeNull();
+  });
   it("limits resends and hourly requests even after code consumption", async () => {
     const f = fixture();
     await f.service.request("a@example.test");
