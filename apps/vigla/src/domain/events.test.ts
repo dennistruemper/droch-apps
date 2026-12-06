@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+import { catalogue, readPayload, upcast, type Catalogue } from "./events.ts";
+import { formatHlc } from "./hlc.ts";
+
+const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
+
+describe("event catalogue", () => {
+  it("distinguishes unknown types and newer versions from invalid payloads", () => {
+    expect(readPayload("test.future-fact", 1, {})).toEqual({ ok: false, reason: "unknown-type" });
+    expect(readPayload("goal.voided", 2, { goalId: "g1" })).toEqual({
+      ok: false,
+      reason: "unknown-type",
+    });
+    expect(readPayload("goal.voided", 1, { goalId: "g1", extra: true })).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(readPayload("constructor", 1, {})).toEqual({ ok: false, reason: "unknown-type" });
+  });
+
+  it("requires exactly one amount on a logged set and bounds free text", () => {
+    const base = { setId: "s1", sessionId: "x", exerciseId: "e" };
+    expect(readPayload("training.set-logged", 1, { ...base, reps: 5 }).ok).toBe(true);
+    expect(readPayload("training.set-logged", 1, { ...base, seconds: 30, loadKg: -10 }).ok).toBe(
+      true,
+    );
+    expect(readPayload("training.set-logged", 1, base).ok).toBe(false);
+    expect(readPayload("training.set-logged", 1, { ...base, reps: 5, seconds: 5 }).ok).toBe(false);
+    expect(readPayload("training.set-logged", 1, { ...base, reps: 5, rpe: 11 }).ok).toBe(false);
+    expect(
+      readPayload("training.session-finished", 1, { sessionId: "x", notes: "n".repeat(1001) }).ok,
+    ).toBe(false);
+  });
+
+  it("upcasts stored payloads through every version without rewriting them", () => {
+    const test: Catalogue = {
+      latest: { ...catalogue.latest, "sample.recorded": z.strictObject({ kg: z.number() }) },
+      history: {
+        "sample.recorded": {
+          latest: 3,
+          schemas: {
+            1: z.strictObject({ pounds: z.number() }),
+            2: z.strictObject({ grams: z.number() }),
+          },
+          upcasters: {
+            1: (payload) => ({
+              grams: z.object({ pounds: z.number() }).parse(payload).pounds * 453.6,
+            }),
+            2: (payload) => ({ kg: z.object({ grams: z.number() }).parse(payload).grams / 1000 }),
+          },
+        },
+      },
+    };
+
+    const stored = Object.freeze({ pounds: 10 });
+    expect(readPayload("sample.recorded", 1, stored, test)).toEqual({
+      ok: true,
+      version: 3,
+      payload: { kg: 4.536 },
+    });
+    expect(stored).toEqual({ pounds: 10 });
+    expect(readPayload("sample.recorded", 2, { grams: 500 }, test)).toMatchObject({
+      payload: { kg: 0.5 },
+    });
+    expect(readPayload("sample.recorded", 1, { grams: 1 }, test)).toEqual({
+      ok: false,
+      reason: "invalid",
+    });
+    expect(readPayload("sample.recorded", 4, { kg: 1 }, test).ok).toBe(false);
+  });
+
+  it("returns null for events this build cannot read", () => {
+    const event = {
+      id: formatHlc(1, 0, "devicea1"),
+      type: "goal.voided",
+      version: 1,
+      actorId,
+      occurredAt: "2026-12-06T10:00:00+01:00",
+      payload: { goalId: "g" },
+    };
+
+    expect(upcast(event)?.payload).toEqual({ goalId: "g" });
+    expect(upcast({ ...event, version: 9 })).toBeNull();
+  });
+});
