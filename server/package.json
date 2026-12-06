@@ -14,6 +14,7 @@
     "@repo/poker": "workspace:*",
     "@repo/schlezaz": "workspace:*",
     "@repo/shared": "workspace:*",
+    "@repo/vigla": "workspace:*",
     "@repo/vortoj": "workspace:*",
     "hono": "4.13.23",
     "zod": "4.6.7"

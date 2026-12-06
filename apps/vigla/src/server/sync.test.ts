@@ -1,0 +1,323 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { connectDatabase, migrateDatabase } from "@repo/shared/database";
+import { createAuthService, sessionLifetime } from "@repo/shared/auth";
+import { createTestMailSender } from "@repo/shared/mail";
+import { formatHlc, stampEvents, type EventDraft } from "../domain/index.ts";
+import { syncResponseSchema } from "../contracts/index.ts";
+import { createRoutes } from "./index.ts";
+import { createEventStore } from "./store.ts";
+
+const origin = "http://localhost:4000";
+const cleanup: (() => void)[] = [];
+
+afterEach(() => {
+  for (const dispose of cleanup.splice(0)) dispose();
+});
+
+function database(id: string) {
+  const root = mkdtempSync(join(tmpdir(), `vigla-${id}-`));
+  migrateDatabase(root, id, resolve(`migrations/${id}`));
+  const connection = connectDatabase(root, id);
+  cleanup.push(() => {
+    connection.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  return connection;
+}
+
+function fixture() {
+  const vigla = database("vigla");
+  const auth = database("auth");
+  let clock = 1_800_000_000_000;
+
+  const service = createAuthService({
+    db: auth.db,
+    secret: "a".repeat(64),
+    send: createTestMailSender(),
+    testMode: true,
+    now: () => clock,
+  });
+
+  const routes = createRoutes({
+    db: vigla.db,
+    origin,
+    cookieName: "test",
+    secureCookies: false,
+    renewSession: (token) => service.renew(token),
+    now: () => clock,
+  });
+
+  async function signIn(name: string) {
+    const email = `${name}-${randomUUID()}@example.test`;
+    await service.request(email);
+
+    return service.verify(email, "9999", name);
+  }
+
+  let writes = 0;
+
+  function events(actorId: string, drafts: EventDraft[], deviceId = "phone001") {
+    writes++;
+
+    return stampEvents(
+      {
+        state: { wall: 0, counter: 0 },
+        deviceId,
+        now: clock + writes * 10,
+        occurredAt: "2026-12-06T10:00:00+01:00",
+      },
+      actorId,
+      drafts,
+    ).events;
+  }
+
+  async function sync(token: string | null, body: unknown, headers: Record<string, string> = {}) {
+    return routes.request("/sync", {
+      method: "POST",
+      headers: {
+        Origin: origin,
+        "Content-Type": "application/json",
+        ...(token ? { Cookie: `test_auth=${token}` } : {}),
+        ...headers,
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  }
+
+  async function syncOk(token: string, cursor: number, push: unknown[]) {
+    const response = await sync(token, { cursor, push, build: "test" });
+    expect(response.status).toBe(200);
+
+    return syncResponseSchema.parse(await response.json());
+  }
+
+  return {
+    vigla,
+    signIn,
+    events,
+    sync,
+    syncOk,
+    advance: (amount: number) => {
+      clock += amount;
+    },
+  };
+}
+
+const goal = (goalId: string): EventDraft => ({ type: "goal.voided", payload: { goalId } });
+
+describe("Vigla sync endpoint", () => {
+  it("acknowledges pushes idempotently and returns the user's own events", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const pushed = f.events(alice.user.id, [goal("a"), goal("b")]);
+
+    const first = await f.syncOk(alice.token, 0, pushed);
+    expect(first.acknowledged).toEqual([
+      { id: pushed[0]!.id, serverSeq: 1 },
+      { id: pushed[1]!.id, serverSeq: 2 },
+    ]);
+    expect(first.events).toEqual(pushed.map((event, index) => ({ event, serverSeq: index + 1 })));
+    expect(first).toMatchObject({ cursor: 2, hasMore: false, rejected: [] });
+
+    // A retry after a lost response stores nothing twice.
+    const retry = await f.syncOk(alice.token, 2, [...pushed].reverse());
+    expect(retry.acknowledged).toEqual([
+      { id: pushed[1]!.id, serverSeq: 2 },
+      { id: pushed[0]!.id, serverSeq: 1 },
+    ]);
+    expect(retry.events).toEqual([]);
+    expect((await f.syncOk(alice.token, 0, [])).events).toHaveLength(2);
+  });
+
+  it("rejects a different event under an existing id and keeps the stored one", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const [original] = f.events(alice.user.id, [goal("a")]);
+    await f.syncOk(alice.token, 0, [original]);
+
+    const forged = { ...original!, payload: { goalId: "changed" } };
+    const result = await f.syncOk(alice.token, 0, [forged]);
+    expect(result.rejected).toEqual([{ id: original!.id, reason: "id-conflict" }]);
+    expect(result.events.map((stored) => stored.event)).toEqual([original]);
+  });
+
+  it("classifies foreign, unknown, newer, malformed and oversized events per event", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+
+    const [own, foreign, unknown, newer, invalid] = [
+      ...f.events(alice.user.id, [goal("own")]),
+      ...f.events(bob.user.id, [goal("foreign")]),
+      ...f.events(alice.user.id, [goal("unknown")]),
+      ...f.events(alice.user.id, [goal("newer")]),
+      ...f.events(alice.user.id, [goal("invalid")]),
+    ];
+
+    const large = f.events(alice.user.id, [
+      { type: "training.session-finished", payload: { sessionId: "s", notes: "x".repeat(1000) } },
+    ])[0]!;
+
+    const result = await f.syncOk(alice.token, 0, [
+      own,
+      foreign,
+      { ...unknown!, type: "test.heart-rate-recorded" },
+      { ...newer!, version: 2 },
+      { ...invalid!, payload: { goalId: "" } },
+      { ...large, payload: { sessionId: "s", notes: "x".repeat(9000) } },
+      { id: "nonsense" },
+    ]);
+
+    expect(result.acknowledged.map((ack) => ack.id)).toEqual([own!.id]);
+    expect(result.rejected).toEqual([
+      { id: foreign!.id, reason: "actor-mismatch" },
+      { id: unknown!.id, reason: "unknown-type" },
+      { id: newer!.id, reason: "unknown-type" },
+      { id: invalid!.id, reason: "invalid" },
+      { id: large.id, reason: "too-large" },
+      { id: "nonsense", reason: "invalid" },
+    ]);
+  });
+
+  it("pages pulls by server sequence and isolates users", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+
+    for (let batch = 0; batch < 6; batch++)
+      await f.syncOk(
+        alice.token,
+        0,
+        f.events(
+          alice.user.id,
+          Array.from({ length: 200 }, (_, index) => goal(`g${batch}-${index}`)),
+          `device${batch}aa`,
+        ),
+      );
+
+    const bobsEvent = f.events(bob.user.id, [goal("bob")]);
+    await f.syncOk(bob.token, 0, bobsEvent);
+
+    let cursor = 0;
+    const pages: { size: number; hasMore: boolean }[] = [];
+    const seen = new Set<string>();
+
+    for (let more = true; more;) {
+      const page = await f.syncOk(alice.token, cursor, []);
+      pages.push({ size: page.events.length, hasMore: page.hasMore });
+
+      for (const stored of page.events) {
+        expect(stored.serverSeq).toBeGreaterThan(cursor);
+        seen.add(stored.event.id);
+      }
+
+      cursor = page.cursor;
+      more = page.hasMore;
+    }
+
+    expect(pages).toEqual([
+      { size: 500, hasMore: true },
+      { size: 500, hasMore: true },
+      { size: 200, hasMore: false },
+    ]);
+    expect(seen.size).toBe(1200);
+    expect(seen.has(bobsEvent[0]!.id)).toBe(false);
+    expect((await f.syncOk(bob.token, 0, [])).events.map((stored) => stored.event)).toEqual(
+      bobsEvent,
+    );
+
+    // Bob cannot claim or overwrite one of Alice's identities.
+    const stolen = { ...bobsEvent[0]!, id: formatHlc(1, 0, "device0aa") };
+    const [aliceFirst] = (await f.syncOk(alice.token, 0, [])).events;
+    const clash = await f.syncOk(bob.token, 0, [{ ...stolen, id: aliceFirst!.event.id }]);
+    expect(clash.rejected).toEqual([{ id: aliceFirst!.event.id, reason: "id-conflict" }]);
+  });
+
+  it("guards authentication, origin, size, request shape and readiness", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const body = { cursor: 0, push: [], build: "test" };
+    expect((await f.sync(null, body)).status).toBe(401);
+    expect((await f.sync("f".repeat(64), body)).status).toBe(401);
+    expect((await f.sync(alice.token, body, { Origin: "https://evil.example" })).status).toBe(403);
+    expect((await f.sync(alice.token, "x".repeat(600 * 1024))).status).toBe(413);
+    expect((await f.sync(alice.token, { ...body, cursor: -1 })).status).toBe(400);
+    expect((await f.sync(alice.token, "{not json")).status).toBe(400);
+    expect(
+      (await f.sync(alice.token, { ...body, push: Array.from({ length: 201 }, () => ({})) }))
+        .status,
+    ).toBe(400);
+
+    const notReady = createRoutes({
+      db: f.vigla.db,
+      origin,
+      cookieName: "test",
+      secureCookies: false,
+      ready: () => false,
+      resolveUser: () => alice.user,
+    });
+
+    const response = await notReady.request("/sync", {
+      method: "POST",
+      headers: { Origin: origin },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+  });
+
+  it("renews the shared session cookie only past half its lifetime", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const body = { cursor: 0, push: [], build: "test" };
+    const fresh = await f.sync(alice.token, body);
+    expect(fresh.headers.get("set-cookie")).toBeNull();
+
+    f.advance(sessionLifetime / 2 + 1000);
+    const renewed = await f.sync(alice.token, body);
+    expect(renewed.status).toBe(200);
+    expect(renewed.headers.get("set-cookie")).toMatch(
+      new RegExp(
+        `^test_auth=${alice.token}; Max-Age=${sessionLifetime / 1000}; Path=/api; HttpOnly; SameSite=Lax`,
+      ),
+    );
+
+    // The renewed session outlives the original 30 days; an expired one is never revived.
+    f.advance(sessionLifetime / 2 + 1000);
+    expect((await f.sync(alice.token, body)).status).toBe(200);
+    f.advance(sessionLifetime + 1);
+    expect((await f.sync(alice.token, body)).status).toBe(401);
+  });
+});
+
+describe("Vigla event table", () => {
+  it("aborts updates and still allows erasure without reusing sequence numbers", () => {
+    const vigla = database("vigla");
+    const store = createEventStore(vigla.db, { now: () => 1 });
+    const actor = randomUUID();
+
+    const [event] = stampEvents(
+      {
+        state: { wall: 0, counter: 0 },
+        deviceId: "phone001",
+        now: 5,
+        occurredAt: "2026-12-06T10:00:00Z",
+      },
+      actor,
+      [goal("a")],
+    ).events;
+
+    expect(store.push(actor, [event]).acknowledged).toEqual([{ id: event!.id, serverSeq: 1 }]);
+    expect(() =>
+      vigla.db.$client.prepare("UPDATE events SET payload = '{}' WHERE server_seq = 1").run(),
+    ).toThrow(/immutable/);
+    expect(store.erase(actor)).toBe(1);
+    expect(store.push(actor, [event]).acknowledged).toEqual([{ id: event!.id, serverSeq: 2 }]);
+  });
+});

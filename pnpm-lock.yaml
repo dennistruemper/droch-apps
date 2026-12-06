@@ -180,6 +180,30 @@ importers:
         specifier: 2.0.4
         version: 2.0.4
 
+  apps/vigla:
+    dependencies:
+      '@repo/shared':
+        specifier: workspace:*
+        version: link:../../shared
+      '@solidjs/router':
+        specifier: 2.0.1
+        version: 2.0.1(@solidjs/web@2.0.4(solid-js@2.0.4))(solid-js@2.0.4)
+      '@solidjs/web':
+        specifier: 2.0.4
+        version: 2.0.4(solid-js@2.0.4)
+      drizzle-orm:
+        specifier: 0.45.4
+        version: 0.45.4(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(better-sqlite3@13.2.0)(pg@8.23.1)
+      hono:
+        specifier: 4.13.23
+        version: 4.13.23
+      solid-js:
+        specifier: 2.0.4
+        version: 2.0.4
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+
   apps/vortoj:
     dependencies:
       '@repo/shared':
@@ -227,6 +251,9 @@ importers:
       '@repo/shared':
         specifier: workspace:*
         version: link:../shared
+      '@repo/vigla':
+        specifier: workspace:*
+        version: link:../apps/vigla
       '@repo/vortoj':
         specifier: workspace:*
         version: link:../apps/vortoj
