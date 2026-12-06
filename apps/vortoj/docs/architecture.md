@@ -126,11 +126,12 @@ to the burger. Resizing switches modes without saving a mobile open state.
 
 ## Account UI state
 
-Vortoj's account flow uses a local typed model (`account-model.ts`), messages and
-pure `init`/`update` functions that return the next model and explicit commands.
+Vortoj uses the shared account flow in `shared/src/account/` (`@repo/shared/account`),
+which started as Vortoj's own. It has a typed model (`model.ts`), messages and pure
+`init`/`update` functions that return the next model and explicit commands.
 The component holds one model signal; synchronous dispatch keeps transitions ordered
-independently of Solid's deferred rendering. `account-commands.ts` executes HTTP
-commands and validates responses. Requests carry IDs, duplicate submissions are
+independently of Solid's deferred rendering. `commands.ts` executes HTTP
+commands and validates responses. Vortoj passes only its own texts. Requests carry IDs, duplicate submissions are
 ignored while pending, and component cleanup aborts requests and ignores late results.
 Email entry, code entry and signed-in screens are discriminated states. Resending
 keeps code entry available if delivery fails. This is a reference implementation of the default client style for coupled state

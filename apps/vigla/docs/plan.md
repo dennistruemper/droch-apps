@@ -1,7 +1,9 @@
 # Vigla plan
 
 The settled rules are in [decisions](decisions.md). This document describes the
-target design and the order of work.
+target design and the order of work. The implemented state is described in
+[architecture](architecture.md); see [status](#7-phases-and-status) for what is
+done and what remains.
 
 ## 1. Domain model
 
@@ -216,8 +218,9 @@ shared-origin trade-off.
 | `migrations/vigla/`            | Generated with `pnpm db:generate vigla`, plus the immutability trigger.                                                                    |
 | `e2e/vigla.spec.ts`            | Browser flows, see below.                                                                                                                  |
 
-The shared account flow lives in Vortoj's client today. Either move it into a
-browser-safe shared module (and add it to the boundary rules and tests) or copy it.
+The shared account flow now lives in the browser-safe `shared/src/account/` module
+(`@repo/shared/account`), covered by the boundary rules and tests. Vortoj and
+Vigla use it; Kunludo still has its own copy.
 
 Server table, one per app file as usual:
 
@@ -262,7 +265,7 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   result; reconnect and sync; a second browser context sees the corrected value;
   phone widths of 375 and 320 px; `/vortoj/` is not controlled by Vigla's worker.
 
-## 7. Phases
+## 7. Phases and status
 
 0. **Preparation.** Move the account flow into a shared module; add session
    renewal to the shared auth service.
@@ -280,6 +283,37 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
 5. **Later, if needed.** Derived tags and their index, snapshots, a server push
    nudge, server reactions such as "behind schedule" mails, a balance score,
    export, encryption, reminders.
+
+### Done in the first release
+
+- **Phase 0:** shared account module with offline start (cached user, unreachable
+  server, expired session); opt-in sliding session renewal in shared auth.
+- **Phase 1:** everything listed above. Presets are seeded after the first sync
+  confirms an empty log.
+- **Phase 2:** everything listed above, including the update banner and an
+  end-to-end test against the production stack.
+- **From phases 3 and 4, as the dummy needs them:** exercises with primary and
+  secondary contributions (add, edit, archive), session logging with sets, the
+  week strip, session list and 28-day distribution; the default 28-day cadence
+  with "due", "overdue" and "next test"; per-track charts with the target line,
+  protocol-revision markers and dashed variant series; the goal table.
+- **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
+  code throttles so browser tests can create many accounts.
+
+### Remaining
+
+- **Phase 3:** correcting or voiding a logged set in the UI (the events and the
+  projection exist); editing notes, load and RPE of an existing session; the
+  12-hour rule for sessions left open (the logger always finishes sessions, so
+  none arise yet).
+- **Phase 4:** editing the cadence and anchor (`schedule.test-cadence-set` exists
+  in the catalogue but has no UI); creating variant tracks, revising a protocol
+  and renaming or archiving metrics in the UI.
+- **Phase 5:** unchanged.
+- **Smaller gaps:** the meta store does not hold the last user or build ID (the
+  last user is in `createAppStorage`, the build ID is only sent with each sync);
+  the client always replays fully instead of replaying only on late events;
+  there is no erasure route; Kunludo does not use the shared account module yet.
 
 ## 8. Open questions
 
