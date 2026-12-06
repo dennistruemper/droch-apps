@@ -80,7 +80,8 @@ export function checkImport(filename, specifier) {
     sourcePath[1] === "domain" ||
     sourcePath[1] === "storage" ||
     sourcePath[1] === "settings" ||
-    sourcePath[1] === "navigation";
+    sourcePath[1] === "navigation" ||
+    sourcePath[1] === "account";
 
   if (
     browser &&
@@ -141,9 +142,16 @@ export function checkImport(filename, specifier) {
 
   if (
     browser &&
-    !["client", "contracts", "domain", "storage", "styles", "settings", "navigation"].includes(
-      destinationPath[1],
-    )
+    ![
+      "client",
+      "contracts",
+      "domain",
+      "storage",
+      "styles",
+      "settings",
+      "navigation",
+      "account",
+    ].includes(destinationPath[1])
   )
     return "Browser-safe modules cannot import server or unclassified modules.";
 

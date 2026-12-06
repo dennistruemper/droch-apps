@@ -2,15 +2,32 @@ import { AppAppearance } from "@repo/shared/settings";
 import { render } from "@solidjs/web";
 import type { JSX } from "@solidjs/web";
 import type { User } from "@repo/shared/contracts/auth";
+import { Account as SharedAccount, type AccountControls } from "@repo/shared/account";
 import { createRouter, useParams } from "@solidjs/router";
 import { Show } from "solid-js";
 import { appDefinition } from "../contracts/index.ts";
-import { Account } from "./account.tsx";
 import { Lobby } from "./lobby.tsx";
 import { Room } from "./room.tsx";
 import { Shell } from "./shell.tsx";
 import "@repo/shared/styles";
 import "./vortoj.css";
+
+const texts = {
+  heading: "Sign in to play",
+  intro: "Sign in with a code. No passwords.",
+  nameNote: "Used across apps. You can choose a different name for each Vortoj game.",
+};
+
+function Account(props: {
+  children: (user: User, controls: AccountControls) => JSX.Element;
+  layout: (
+    user: () => User | null,
+    signOut: () => Promise<void>,
+    content: JSX.Element,
+  ) => JSX.Element;
+}) {
+  return <SharedAccount texts={texts} layout={props.layout} children={props.children} />;
+}
 
 function layout(user: () => User | null, signOut: () => Promise<void>, content: JSX.Element) {
   return (

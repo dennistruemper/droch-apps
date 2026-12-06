@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { init, update, type Model } from "./account-model.ts";
+import { init, update, type Model } from "./model.ts";
 
 const user = { id: "98e89936-309c-4e00-bfab-a82ca5a5872e", name: "Review" };
 const instructions = { codeLength: 4 as const, message: "Use 9999" };
@@ -82,7 +82,7 @@ describe("account transitions", () => {
     expect(update(pending.model, { kind: "verified", id: id - 1, user }).model).toBe(pending.model);
     expect(update(pending.model, { kind: "signed-out", id }).model).toBe(pending.model);
     const done = update(pending.model, { kind: "verified", id, user });
-    expect(done.model.screen).toEqual({ kind: "signed-in", user });
+    expect(done.model.screen).toEqual({ kind: "signed-in", user, offline: false });
     expect(update(done.model, { kind: "failed", id, error: "Late failure" }).model).toBe(
       done.model,
     );
@@ -118,7 +118,7 @@ describe("account transitions", () => {
       error: "Offline",
     });
 
-    expect(failed.model.screen).toEqual({ kind: "signed-in", user });
+    expect(failed.model.screen).toEqual({ kind: "signed-in", user, offline: false });
     const retry = update(failed.model, { kind: "sign-out" });
     const done = update(retry.model, { kind: "signed-out", id: retry.commands[0]!.id });
     expect(done.model.screen).toEqual({ kind: "email", email: "" });
@@ -157,4 +157,47 @@ it("requests an account name only after verified code and reuses that code", () 
   });
 
   expect(confirm.commands[0]).toMatchObject({ kind: "verify", code: "9999", name: "Office Name" });
+});
+
+describe("offline-capable sign-in", () => {
+  const cached = { id: "0f8fe4a6-58a4-4ac1-9d2e-1f9b0c7e5a10", name: "Cached" };
+
+  it("opens with the last known user only when the session cannot be checked", () => {
+    const start = init(cached);
+    const offline = update(start.model, { kind: "unreachable", id: 1, error: "Offline" });
+    expect(offline.model.screen).toEqual({ kind: "signed-in", user: cached, offline: true });
+    expect(offline.model.error).toBe("");
+
+    const answered = update(start.model, { kind: "session-loaded", id: 1, user: null });
+    expect(answered.model.screen).toEqual({ kind: "email", email: "" });
+    expect(answered.model.cachedUser).toBeNull();
+
+    const noCache = update(init().model, { kind: "unreachable", id: 1, error: "Offline" });
+    expect(noCache.model.screen).toEqual({ kind: "email", email: "" });
+    expect(noCache.model.error).toBe("Offline");
+  });
+
+  it("re-checks an offline session and keeps it while still unreachable", () => {
+    const offline = update(init(cached).model, { kind: "unreachable", id: 1, error: "x" }).model;
+    const retry = update(offline, { kind: "retry-session" });
+    expect(retry.commands).toEqual([{ kind: "load-session", id: 2 }]);
+    expect(update(retry.model, { kind: "retry-session" }).commands).toEqual([]);
+
+    const still = update(retry.model, { kind: "unreachable", id: 2, error: "x" });
+    expect(still.model.screen).toEqual(offline.screen);
+
+    const online = update(retry.model, { kind: "session-loaded", id: 2, user: cached });
+    expect(online.model.screen).toEqual({ kind: "signed-in", user: cached, offline: false });
+    expect(update(online.model, { kind: "retry-session" }).commands).toEqual([]);
+  });
+
+  it("forgets the cached user when the server rejects the session", () => {
+    const online = update(init(cached).model, { kind: "session-loaded", id: 1, user: cached });
+    const expired = update(online.model, { kind: "session-expired" });
+    expect(expired.commands).toEqual([]);
+    expect(expired.model.screen).toEqual({ kind: "email", email: "" });
+    expect(expired.model.cachedUser).toBeNull();
+    expect(expired.model.error).toMatch(/kept/);
+    expect(update(expired.model, { kind: "session-expired" }).model).toBe(expired.model);
+  });
 });

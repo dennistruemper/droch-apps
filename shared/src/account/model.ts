@@ -1,4 +1,4 @@
-import type { User } from "@repo/shared/contracts/auth";
+import type { User } from "../contracts/auth/index.ts";
 
 export type Instructions = { codeLength: 4 | 6; message: string };
 
@@ -7,7 +7,8 @@ export type Screen =
   | { kind: "email"; email: string }
   | { kind: "code"; email: string; instructions: Instructions }
   | { kind: "name"; email: string; code: string }
-  | { kind: "signed-in"; user: User };
+  /** `offline` marks a last-known user opened while the session could not be checked. */
+  | { kind: "signed-in"; user: User; offline: boolean };
 
 export type Command = { id: number } & (
   | { kind: "load-session" }
@@ -21,6 +22,8 @@ export type Model = {
   pending: Command | null;
   nextId: number;
   error: string;
+  /** Last user known on this device; only offline-capable apps provide one. */
+  cachedUser: User | null;
 };
 
 export type Message =
@@ -28,7 +31,10 @@ export type Message =
   | { kind: "resend" }
   | { kind: "change-email" }
   | { kind: "sign-out" }
+  | { kind: "session-expired" }
+  | { kind: "retry-session" }
   | { kind: "session-loaded"; id: number; user: User | null }
+  | { kind: "unreachable"; id: number; error: string }
   | { kind: "code-sent"; id: number; instructions: Instructions }
   | { kind: "verified"; id: number; user: User }
   | { kind: "name-needed"; id: number }
@@ -37,11 +43,14 @@ export type Message =
 
 export type Transition = { model: Model; commands: Command[] };
 
-export function init(): Transition {
+export const expiredMessage =
+  "Your session has ended. Sign in again; changes saved on this device are kept.";
+
+export function init(cachedUser: User | null = null): Transition {
   const command: Command = { kind: "load-session", id: 1 };
 
   return {
-    model: { screen: { kind: "loading" }, pending: command, nextId: 2, error: "" },
+    model: { screen: { kind: "loading" }, pending: command, nextId: 2, error: "", cachedUser },
     commands: [command],
   };
 }
@@ -51,12 +60,23 @@ export function update(model: Model, message: Message): Transition {
   const unchanged = { model, commands: [] };
 
   const start = (command: Command, screen = model.screen): Transition => ({
-    model: { screen, pending: command, nextId: model.nextId + 1, error: "" },
+    model: { ...model, screen, pending: command, nextId: model.nextId + 1, error: "" },
     commands: [command],
   });
 
   const finish = (screen: Screen, error = ""): Transition => ({
-    model: { ...model, screen, pending: null, error },
+    model: {
+      ...model,
+      screen,
+      pending: null,
+      error,
+      cachedUser:
+        screen.kind === "signed-in"
+          ? screen.user
+          : screen.kind === "email"
+            ? null
+            : model.cachedUser,
+    },
     commands: [],
   });
 
@@ -102,7 +122,26 @@ export function update(model: Model, message: Message): Transition {
       return !model.pending && model.screen.kind === "signed-in"
         ? start({ kind: "sign-out", id: model.nextId })
         : unchanged;
+    case "session-expired":
+      // The server rejected the session; drop the cached user without another request.
+      return model.screen.kind === "signed-in"
+        ? {
+            model: {
+              ...model,
+              screen: { kind: "email", email: "" },
+              pending: null,
+              error: expiredMessage,
+              cachedUser: null,
+            },
+            commands: [],
+          }
+        : unchanged;
+    case "retry-session":
+      return !model.pending && model.screen.kind === "signed-in" && model.screen.offline
+        ? start({ kind: "load-session", id: model.nextId })
+        : unchanged;
     case "session-loaded":
+    case "unreachable":
     case "code-sent":
     case "verified":
     case "name-needed":
@@ -115,10 +154,22 @@ export function update(model: Model, message: Message): Transition {
           return model.pending.kind === "load-session"
             ? finish(
                 message.user
-                  ? { kind: "signed-in", user: message.user }
+                  ? { kind: "signed-in", user: message.user, offline: false }
                   : { kind: "email", email: "" },
               )
             : unchanged;
+        case "unreachable":
+          // Offline start: open with the last known user instead of the sign-in form.
+          if (model.pending.kind === "load-session" && model.screen.kind === "signed-in")
+            return finish(model.screen);
+
+          if (model.pending.kind === "load-session" && model.cachedUser)
+            return finish({ kind: "signed-in", user: model.cachedUser, offline: true });
+
+          return finish(
+            model.screen.kind === "loading" ? { kind: "email", email: "" } : model.screen,
+            message.error,
+          );
         case "code-sent":
           return model.pending.kind === "send-code"
             ? finish({
@@ -133,7 +184,7 @@ export function update(model: Model, message: Message): Transition {
             : unchanged;
         case "verified":
           return model.pending.kind === "verify"
-            ? finish({ kind: "signed-in", user: message.user })
+            ? finish({ kind: "signed-in", user: message.user, offline: false })
             : unchanged;
         case "signed-out":
           return model.pending.kind === "sign-out"
