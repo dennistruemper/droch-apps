@@ -73,7 +73,7 @@ describe("projection lifecycles", () => {
         [
           { type: "exercise.renamed", payload: { exerciseId: "e1", name: "Ring rows" } },
           { type: "exercise.contribution-removed", payload: { exerciseId: "e1", trackId: form } },
-          // A later definition keeps the archive flag and contributions.
+          // A repeated definition changes nothing: not the name, notes, archive flag or contributions.
           { type: "exercise.archived", payload: { exerciseId: "e1" } },
           { type: "exercise.defined", payload: { exerciseId: "e1", name: "Inverted rows" } },
           // A repeated metric definition changes nothing; renames are explicit events.
@@ -101,8 +101,8 @@ describe("projection lifecycles", () => {
     // A revision without a rubric keeps the previous one.
     expect(projection.tracks.get(form)?.rubric).toEqual(["Heels", "Depth"]);
     expect(projection.exercises.get("e1")).toMatchObject({
-      name: "Inverted rows",
-      notes: null,
+      name: "Ring rows",
+      notes: "rings",
       archived: true,
     });
     expect([...projection.exercises.get("e1")!.contributions]).toEqual([[hang, "secondary"]]);

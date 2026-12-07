@@ -283,4 +283,32 @@ describe("projection", () => {
     expect(projection.metrics.get("preset:push-up")?.name).toBe("Push-ups");
     expect(projection.trackOrder).toEqual(presetTrackOrder);
   });
+
+  it("ignores a repeated exercise definition, even one that sorts after a rename", () => {
+    const phone = device("phone001", 1_900_000_000_000);
+    const laptop = device("laptop01", 1_950_000_000_000);
+
+    const defined = phone([
+      ...presetEvents(),
+      { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows", notes: "rings" } },
+      {
+        type: "exercise.contribution-set",
+        payload: { exerciseId: "e1", trackId: hang, weight: "primary" },
+      },
+      { type: "exercise.renamed", payload: { exerciseId: "e1", name: "Ring rows" } },
+    ]);
+
+    const repeated = laptop([
+      { type: "exercise.defined", payload: { exerciseId: "e1", name: "Inverted rows" } },
+    ]);
+
+    for (const events of [
+      [...defined, ...repeated],
+      [...repeated, ...defined],
+    ]) {
+      const exercise = project(events).exercises.get("e1");
+      expect(exercise).toMatchObject({ name: "Ring rows", notes: "rings", archived: false });
+      expect([...exercise!.contributions]).toEqual([[hang, "primary"]]);
+    }
+  });
 });

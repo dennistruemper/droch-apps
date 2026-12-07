@@ -300,17 +300,18 @@ export function project(events: readonly Envelope[]): Projection {
         break;
       }
 
-      case "exercise.defined": {
-        const existing = exercises.get(event.payload.exerciseId);
-        exercises.set(event.payload.exerciseId, {
-          id: event.payload.exerciseId,
-          name: event.payload.name,
-          notes: event.payload.notes ?? null,
-          archived: existing?.archived ?? false,
-          contributions: existing?.contributions ?? new Map(),
-        });
+      case "exercise.defined":
+        // Only the first definition creates an exercise; a repeat changes nothing.
+        // Names change through renames, the rest through their own events.
+        if (!exercises.has(event.payload.exerciseId))
+          exercises.set(event.payload.exerciseId, {
+            id: event.payload.exerciseId,
+            name: event.payload.name,
+            notes: event.payload.notes ?? null,
+            archived: false,
+            contributions: new Map(),
+          });
         break;
-      }
 
       case "exercise.renamed": {
         const exercise = exercises.get(event.payload.exerciseId);
