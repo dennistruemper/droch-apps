@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Envelope } from "./envelope.ts";
+import { envelopeSchema, type Envelope } from "./envelope.ts";
 import { formatHlc, tick, type HlcState } from "./hlc.ts";
 
 export const idSchema = z
@@ -8,16 +8,48 @@ export const idSchema = z
   .max(64)
   .regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/);
 
-const name = z.string().trim().min(1).max(80);
-const note = z.string().max(1000);
+/**
+ * Payload bounds, shared by the schemas below and by the client forms so a form
+ * can never build an event its schema rejects.
+ */
+export const limits = {
+  name: 80,
+  shortName: 24,
+  variant: 60,
+  unit: 12,
+  note: 1000,
+  rubricCriteria: 10,
+  criterion: 80,
+  resultValue: 100000,
+  reps: 10000,
+  seconds: 86400,
+  loadKg: 500,
+  rpe: { min: 1, max: 10 },
+  attempts: 10,
+  reason: 200,
+  plannedTracks: 40,
+} as const;
+
+const name = z.string().trim().min(1).max(limits.name);
+const note = z.string().max(limits.note);
 const dateSchema = z.iso.date();
-const rubricSchema = z.array(z.string().trim().min(1).max(80)).min(1).max(10);
-const rubricScores = z.array(z.union([z.literal(0), z.literal(1), z.literal(2)])).max(10);
-const resultValue = z.number().finite().min(0).max(100000);
-const reps = z.number().int().min(0).max(10000);
-const seconds = z.number().finite().min(0).max(86400);
-const loadKg = z.number().finite().min(-500).max(500);
-const rpe = z.number().int().min(1).max(10);
+
+const rubricSchema = z
+  .array(z.string().trim().min(1).max(limits.criterion))
+  .min(1)
+  .max(limits.rubricCriteria);
+
+const rubricScores = z
+  .array(z.union([z.literal(0), z.literal(1), z.literal(2)]))
+  .max(limits.rubricCriteria);
+
+const resultValue = z.number().finite().min(0).max(limits.resultValue);
+const reps = z.number().int().min(0).max(limits.reps);
+const seconds = z.number().finite().min(0).max(limits.seconds);
+const loadKg = z.number().finite().min(-limits.loadKg).max(limits.loadKg);
+const rpe = z.number().int().min(limits.rpe.min).max(limits.rpe.max);
+const attempts = z.number().int().min(1).max(limits.attempts);
+const reason = z.string().trim().min(1).max(limits.reason);
 
 export const trackKinds = ["reps", "duration", "score"] as const;
 
@@ -26,16 +58,16 @@ export const payloadSchemas = {
   "metric.defined": z.strictObject({
     metricId: idSchema,
     name,
-    shortName: z.string().trim().min(1).max(24).optional(),
+    shortName: z.string().trim().min(1).max(limits.shortName).optional(),
   }),
   "metric.renamed": z.strictObject({ metricId: idSchema, name }),
   "metric.archived": z.strictObject({ metricId: idSchema }),
   "track.defined": z.strictObject({
     trackId: idSchema,
     metricId: idSchema,
-    variant: z.string().trim().min(1).max(60),
+    variant: z.string().trim().min(1).max(limits.variant),
     kind: z.enum(trackKinds),
-    unit: z.string().trim().min(1).max(12),
+    unit: z.string().trim().min(1).max(limits.unit),
     direction: z.enum(["higher", "lower"]),
     protocol: note,
     rubric: rubricSchema.optional(),
@@ -76,14 +108,14 @@ export const payloadSchemas = {
   }),
   "test.day-started": z.strictObject({
     testDayId: idSchema,
-    plannedTrackIds: z.array(idSchema).max(40),
+    plannedTrackIds: z.array(idSchema).max(limits.plannedTracks),
   }),
   "test.result-recorded": z.strictObject({
     resultId: idSchema,
     trackId: idSchema,
     testDayId: idSchema,
     value: resultValue,
-    attempts: z.number().int().min(1).max(10).optional(),
+    attempts: attempts.optional(),
     protocolRevision: z.number().int().min(1).max(10000),
     rubricScores: rubricScores.optional(),
     notes: note.optional(),
@@ -91,19 +123,19 @@ export const payloadSchemas = {
   "test.goal-skipped": z.strictObject({
     testDayId: idSchema,
     trackId: idSchema,
-    reason: z.string().trim().min(1).max(200),
+    reason,
   }),
   "test.day-completed": z.strictObject({ testDayId: idSchema }),
   "test.result-corrected": z.strictObject({
     resultId: idSchema,
     value: resultValue.optional(),
-    attempts: z.number().int().min(1).max(10).nullable().optional(),
+    attempts: attempts.nullable().optional(),
     rubricScores: rubricScores.optional(),
     notes: note.nullable().optional(),
   }),
   "test.result-voided": z.strictObject({
     resultId: idSchema,
-    reason: z.string().trim().max(200).optional(),
+    reason: z.string().trim().max(limits.reason).optional(),
   }),
   "training.session-started": z.strictObject({ sessionId: idSchema }),
   "training.set-logged": z
@@ -115,7 +147,7 @@ export const payloadSchemas = {
       seconds: seconds.optional(),
       loadKg: loadKg.optional(),
       rpe: rpe.optional(),
-      note: z.string().max(1000).optional(),
+      note: note.optional(),
     })
     .refine((set) => (set.reps === undefined) !== (set.seconds === undefined), {
       message: "A set records either reps or seconds",
@@ -129,7 +161,7 @@ export const payloadSchemas = {
       seconds: seconds.optional(),
       loadKg: loadKg.nullable().optional(),
       rpe: rpe.nullable().optional(),
-      note: z.string().max(1000).nullable().optional(),
+      note: note.nullable().optional(),
     })
     .refine((set) => set.reps === undefined || set.seconds === undefined, {
       message: "A correction sets either reps or seconds",
@@ -221,22 +253,44 @@ export type EventDraft = {
   [Type in EventType]: { type: Type; payload: PayloadOf<Type>; occurredAt?: string };
 }[EventType];
 
+/** A draft or event its schema rejects. The UI must never build one; this is a bug. */
+export class InvalidEventError extends Error {
+  constructor(
+    readonly type: string,
+    readonly issue: string,
+  ) {
+    super(`Refusing to store an invalid ${type} event (${issue}).`);
+    this.name = "InvalidEventError";
+  }
+}
+
+/** Throw unless every draft matches the latest payload schema of its type. */
+export function assertValidDrafts(drafts: readonly EventDraft[]) {
+  for (const draft of drafts) {
+    const checked = readPayload(draft.type, latestVersion(draft.type) ?? 0, draft.payload);
+
+    if (!checked.ok) throw new InvalidEventError(draft.type, `payload ${checked.reason}`);
+  }
+}
+
 /**
  * Give drafts their immutable identity: one HLC tick per event, in draft order.
- * The caller persists the returned clock state together with the events.
+ * The caller persists the returned clock state together with the events. Invalid
+ * drafts or envelopes throw, so nothing invalid can be stored or pushed.
  */
 export function stampEvents(
   clock: { state: HlcState; deviceId: string; now: number; occurredAt: string },
   actorId: string,
   drafts: readonly EventDraft[],
 ): { state: HlcState; events: DomainEvent[] } {
+  assertValidDrafts(drafts);
   let state = clock.state;
 
   const events = drafts.map((draft) => {
     state = tick(state, clock.now);
 
     // SAFETY: Each draft pairs a type with its own latest payload type, as EventDraft declares.
-    return {
+    const event = {
       id: formatHlc(state.wall, state.counter, clock.deviceId),
       type: draft.type,
       version: latestVersion(draft.type) ?? 1,
@@ -244,6 +298,16 @@ export function stampEvents(
       occurredAt: draft.occurredAt ?? clock.occurredAt,
       payload: draft.payload,
     } as DomainEvent;
+
+    const envelope = envelopeSchema.safeParse(event);
+
+    if (!envelope.success)
+      throw new InvalidEventError(
+        draft.type,
+        `envelope ${envelope.error.issues[0]?.path.join(".") ?? ""}`.trim(),
+      );
+
+    return event;
   });
 
   return { state, events };

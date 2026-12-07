@@ -1,6 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { project, stampEvents, type EventDraft, type Goal } from "../domain/index.ts";
-import { exerciseEvents, goalEvents, sessionEvents, type SetRow } from "./forms.ts";
+import {
+  assertValidDrafts,
+  limits,
+  project,
+  stampEvents,
+  type EventDraft,
+  type Goal,
+} from "../domain/index.ts";
+import {
+  correctionEvents,
+  exerciseEvents,
+  goalEvents,
+  sessionEvents,
+  voidResultEvents,
+  type Checked,
+  type SetRow,
+} from "./forms.ts";
 
 const row = (extra: Partial<SetRow> = {}): SetRow => ({
   key: "a",
@@ -72,7 +87,8 @@ describe("session log", () => {
     [{ rows: [row({ amount: "" })] }, /Set 1: enter reps/],
     [{ rows: [row({ amount: "2.5" })] }, /whole numbers/],
     [{ rows: [row({ exerciseId: "" })] }, /exercise/],
-    [{ rows: [row({ load: "heavy" })] }, /kilograms/],
+    [{ rows: [row({ load: "heavy" })] }, /extra load/],
+    [{ rows: [row({ amount: "15000" })] }, /reps from 0 to 10000/],
   ])("explains invalid input %#", (change, error) => {
     const result = sessionEvents(
       { date: "2026-12-04", minutes: "30", rows: [row()], ...change },
@@ -187,5 +203,135 @@ describe("exercise editor", () => {
     expect(
       exerciseEvents(projection, { exerciseId: "n", name: " ", contributions: new Map() }).ok,
     ).toBe(false);
+  });
+});
+
+describe("form bounds", () => {
+  const goal: Goal = {
+    id: "g",
+    trackId: "t",
+    target: 40,
+    targetDate: null,
+    baselineResultId: null,
+    setOn: "2026-09-01",
+    setAt: "0000000000001:0000:phone001",
+    status: { kind: "active" },
+  };
+
+  const session = (patch: Partial<SetRow>) =>
+    sessionEvents(
+      { date: "2026-12-04", minutes: "30", rows: [row(patch)] },
+      { sessionId: "s", setIds: ["x"] },
+      { time: "18:30:00", offsetMinutes: 60 },
+    );
+
+  const result = { id: "r" };
+  const reps = { kind: "reps" as const, rubric: null };
+  const duration = { kind: "duration" as const, rubric: null };
+
+  // Each pair is the largest accepted input and the smallest refused one.
+  const cases: [string, () => Checked<EventDraft[]>, () => Checked<EventDraft[]>][] = [
+    [
+      "reps",
+      () => session({ amount: String(limits.reps) }),
+      () => session({ amount: String(limits.reps + 1) }),
+    ],
+    [
+      "seconds",
+      () => session({ unit: "seconds", amount: String(limits.seconds) }),
+      () => session({ unit: "seconds", amount: String(limits.seconds + 0.1) }),
+    ],
+    [
+      "load",
+      () => session({ load: String(-limits.loadKg) }),
+      () => session({ load: String(limits.loadKg + 0.5) }),
+    ],
+    ["rpe", () => session({ rpe: "10" }), () => session({ rpe: "11" })],
+    [
+      "set note",
+      () => session({ note: "n".repeat(limits.note) }),
+      () => session({ note: "n".repeat(limits.note + 1) }),
+    ],
+    [
+      "goal target",
+      () =>
+        goalEvents(
+          {
+            trackId: "t",
+            target: String(limits.resultValue),
+            targetDate: "",
+            baselineResultId: "",
+          },
+          goal,
+          "g2",
+        ),
+      () =>
+        goalEvents(
+          {
+            trackId: "t",
+            target: String(limits.resultValue + 1),
+            targetDate: "",
+            baselineResultId: "",
+          },
+          null,
+          "g2",
+        ),
+    ],
+    [
+      "exercise name",
+      () =>
+        exerciseEvents(project([]), {
+          exerciseId: "e",
+          name: "n".repeat(limits.name),
+          contributions: new Map(),
+        }),
+      () =>
+        exerciseEvents(project([]), {
+          exerciseId: "e",
+          name: "n".repeat(limits.name + 1),
+          contributions: new Map(),
+        }),
+    ],
+    [
+      "corrected reps",
+      () => correctionEvents(reps, result, { value: String(limits.resultValue), scores: [] }),
+      () => correctionEvents(reps, result, { value: String(limits.resultValue + 1), scores: [] }),
+    ],
+    [
+      "corrected seconds",
+      () => correctionEvents(duration, result, { value: String(limits.seconds), scores: [] }),
+      () => correctionEvents(duration, result, { value: String(limits.seconds + 1), scores: [] }),
+    ],
+    [
+      "void reason",
+      () => voidResultEvents(result, "r".repeat(limits.reason)),
+      () => voidResultEvents(result, "r".repeat(limits.reason + 1)),
+    ],
+  ];
+
+  it.each(cases)(
+    "accepts %s up to the schema bound and never builds an invalid event",
+    (_, ok, refused) => {
+      const accepted = ok();
+      expect(accepted.ok).toBe(true);
+      expect(() => assertValidDrafts(accepted.ok ? accepted.value : [])).not.toThrow();
+      const rejected = refused();
+      expect(rejected.ok).toBe(false);
+      expect(rejected.ok ? "" : rejected.error).not.toBe("");
+    },
+  );
+
+  it("scores every rubric criterion before a correction", () => {
+    const score = { kind: "score" as const, rubric: ["a", "b"] };
+    expect(correctionEvents(score, result, { value: "", scores: [2] }).ok).toBe(false);
+    expect(correctionEvents(score, result, { value: "", scores: [2, 1] })).toEqual({
+      ok: true,
+      value: [
+        {
+          type: "test.result-corrected",
+          payload: { resultId: "r", value: 3, rubricScores: [2, 1] },
+        },
+      ],
+    });
   });
 });

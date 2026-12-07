@@ -13,6 +13,7 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
+import { createSaveAction } from "./save-action.ts";
 import {
   changes,
   formatValue,
@@ -78,16 +79,25 @@ export function Today() {
     ),
   );
 
-  async function start() {
-    const planned = goals().map((goal) => goal.track.id);
+  const starting = createSaveAction<"start">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: () => navigate("/vigla/test"),
+  });
 
-    await vigla.append([
-      {
-        type: "test.day-started",
-        payload: { testDayId: crypto.randomUUID(), plannedTrackIds: planned },
-      },
-    ]);
-    navigate("/vigla/test");
+  function start() {
+    starting.submit("start", () => ({
+      ok: true,
+      value: [
+        {
+          type: "test.day-started",
+          payload: {
+            testDayId: crypto.randomUUID(),
+            plannedTrackIds: goals().map((goal) => goal.track.id),
+          },
+        },
+      ],
+    }));
   }
 
   const dueLabel = () => {
@@ -147,7 +157,7 @@ export function Today() {
                     ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
                     : " This first test day is your baseline."}
                 </p>
-                <button type="button" onClick={() => void start()}>
+                <button type="button" disabled={starting.busy()} onClick={start}>
                   Start test day
                 </button>
               </article>

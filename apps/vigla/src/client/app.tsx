@@ -3,7 +3,13 @@ import type { JSX } from "@solidjs/web";
 import { createRouter } from "@solidjs/router";
 import type { User } from "@repo/shared/contracts/auth";
 import type { AccountControls } from "@repo/shared/account";
-import { localIso, presetEvents, project, type EventDraft } from "../domain/index.ts";
+import {
+  InvalidEventError,
+  localIso,
+  presetEvents,
+  project,
+  type EventDraft,
+} from "../domain/index.ts";
 import {
   isFinallyRejected,
   isPending,
@@ -18,6 +24,7 @@ import {
   type Message,
 } from "./sync-model.ts";
 import { runSync, withSyncLock } from "./sync-commands.ts";
+import { appendErrorText } from "./save-model.ts";
 import { registerServiceWorker } from "./register-sw.ts";
 import { localToday } from "./format.ts";
 import { ViglaContext, type UpdateState, type Vigla } from "./context.ts";
@@ -147,7 +154,8 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         break;
       case "first-sync-complete":
         // Presets are seeded only once the server confirmed this log is empty.
-        if (!records().length) void append(presetEvents());
+        if (!records().length)
+          append(presetEvents()).catch((error: unknown) => toast(appendErrorText(error)));
         break;
     }
   }
@@ -155,7 +163,15 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   async function append(drafts: readonly EventDraft[], occurredAt?: string) {
     if (!store || !drafts.length) return;
     const time = Date.now();
-    await store.append(props.user.id, drafts, time, occurredAt ?? localIso(time));
+
+    try {
+      await store.append(props.user.id, drafts, time, occurredAt ?? localIso(time));
+    } catch (error) {
+      // An invalid event is a bug in a form; log it for the developer console.
+      if (error instanceof InvalidEventError) console.error(error);
+      throw error;
+    }
+
     await reload();
     notifyTabs();
 

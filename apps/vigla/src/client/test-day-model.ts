@@ -1,4 +1,10 @@
-import type { EventDraft, Result, TestEntry, TrackKind } from "../domain/index.ts";
+import {
+  limits,
+  type EventDraft,
+  type Result,
+  type TestEntry,
+  type TrackKind,
+} from "../domain/index.ts";
 
 type Score = 0 | 1 | 2;
 
@@ -54,7 +60,8 @@ export type Message =
   | { kind: "skip-reason"; text: string }
   | { kind: "skip-cancel" }
   | { kind: "skip-confirm"; context: StepContext }
-  | { kind: "save"; context: StepContext; resultId: string }
+  /** `now` stops a running stopwatch and records the time it shows. */
+  | { kind: "save"; context: StepContext; resultId: string; now: number }
   | { kind: "review" }
   | { kind: "complete" }
   | { kind: "appended"; requestId: number }
@@ -66,6 +73,17 @@ export type Transition = { model: Model; commands: Command[] };
 
 export function stopwatchMs(stopwatch: Stopwatch, now: number) {
   return stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, now - stopwatch.since) : 0);
+}
+
+/** Stop the stopwatch and take its time as the result text. */
+function stopped(draft: Draft, now: number): Draft {
+  const accumulatedMs = stopwatchMs(draft.stopwatch, now);
+
+  return {
+    ...draft,
+    stopwatch: { running: false, since: 0, accumulatedMs },
+    valueText: (accumulatedMs / 1000).toFixed(1),
+  };
 }
 
 function draftFor(context: StepContext): Draft {
@@ -107,13 +125,18 @@ export function draftValue(
 ): { ok: true; value: number; rubricScores?: Score[] } | { ok: false; error: string } {
   switch (kind) {
     case "reps":
-      return { ok: true, value: draft.reps };
+      return draft.reps > limits.resultValue
+        ? { ok: false, error: `Enter at most ${limits.resultValue} reps.` }
+        : { ok: true, value: draft.reps };
     case "duration": {
       const text = draft.valueText.trim().replace(",", ".");
       const value = Number(text);
 
-      if (!text || !Number.isFinite(value) || value < 0 || value > 86400)
-        return { ok: false, error: "Enter a result in seconds or skip with a reason." };
+      if (!text || !Number.isFinite(value) || value < 0 || value > limits.seconds)
+        return {
+          ok: false,
+          error: `Enter a result from 0 to ${limits.seconds} seconds or skip with a reason.`,
+        };
 
       return { ok: true, value: Math.round(value * 10) / 10 };
     }
@@ -239,20 +262,11 @@ export function update(model: Model, message: Message): Transition {
         ),
       }));
     case "stopwatch-toggle":
-      return edit((current) => {
-        if (!current.stopwatch.running)
-          return {
-            ...current,
-            stopwatch: { ...current.stopwatch, running: true, since: message.now },
-          };
-        const accumulatedMs = stopwatchMs(current.stopwatch, message.now);
-
-        return {
-          ...current,
-          stopwatch: { running: false, since: 0, accumulatedMs },
-          valueText: (accumulatedMs / 1000).toFixed(1),
-        };
-      });
+      return edit((current) =>
+        current.stopwatch.running
+          ? stopped(current, message.now)
+          : { ...current, stopwatch: { ...current.stopwatch, running: true, since: message.now } },
+      );
     case "stopwatch-reset":
       return edit((current) => ({
         ...current,
@@ -283,6 +297,12 @@ export function update(model: Model, message: Message): Transition {
       if (!reason)
         return { model: { ...model, error: "Enter a reason for skipping." }, commands: [] };
 
+      if (reason.length > limits.reason)
+        return {
+          model: { ...model, error: `Keep the reason to ${limits.reason} characters.` },
+          commands: [],
+        };
+
       const drafts = new Map(model.drafts);
 
       if (draft) drafts.set(trackId, { ...draft, recording: false });
@@ -307,11 +327,16 @@ export function update(model: Model, message: Message): Transition {
       // A skipped test moves on unless a result is being recorded instead.
       if (message.context.entry?.kind === "skipped" && !draft.recording)
         return advance(model, "next");
-      const events = resultEvents(model.testDayId, message.context, draft, message.resultId);
 
-      if (!events.ok) return { model: { ...model, error: events.error }, commands: [] };
+      // Saving while the stopwatch runs stops it and records the time on screen.
+      const saved = draft.stopwatch.running ? stopped(draft, message.now) : draft;
+      const drafts = new Map(model.drafts);
+      drafts.set(trackId, saved);
+      const events = resultEvents(model.testDayId, message.context, saved, message.resultId);
 
-      return append(events.drafts, "next");
+      if (!events.ok) return { model: { ...model, drafts, error: events.error }, commands: [] };
+
+      return append(events.drafts, "next", model.phase, drafts);
     }
 
     case "review":

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { catalogue, readPayload, upcast, type Catalogue } from "./events.ts";
+import {
+  catalogue,
+  InvalidEventError,
+  readPayload,
+  stampEvents,
+  upcast,
+  type Catalogue,
+  type EventDraft,
+} from "./events.ts";
 import { formatHlc } from "./hlc.ts";
 
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
@@ -82,5 +90,27 @@ describe("event catalogue", () => {
 
     expect(upcast(event)?.payload).toEqual({ goalId: "g" });
     expect(upcast({ ...event, version: 9 })).toBeNull();
+  });
+
+  it("refuses to stamp an invalid draft or envelope, so it is never stored", () => {
+    const clock = {
+      state: { wall: 0, counter: 0 },
+      deviceId: "phone001",
+      now: 1_800_000_000_000,
+      occurredAt: "2026-12-06T10:00:00+01:00",
+    };
+
+    const set: EventDraft = {
+      type: "training.set-logged",
+      payload: { setId: "s1", sessionId: "x", exerciseId: "e", reps: 15000 },
+    };
+
+    const goal: EventDraft = { type: "goal.voided", payload: { goalId: "g" } };
+    expect(() => stampEvents(clock, actorId, [goal, set])).toThrow(InvalidEventError);
+    expect(() => stampEvents(clock, "not-a-user", [goal])).toThrow(/envelope actorId/);
+    expect(() => stampEvents({ ...clock, occurredAt: "yesterday" }, actorId, [goal])).toThrow(
+      InvalidEventError,
+    );
+    expect(stampEvents(clock, actorId, [goal]).events).toHaveLength(1);
   });
 });

@@ -1,4 +1,6 @@
 import {
+  assertValidDrafts,
+  InvalidEventError,
   receive,
   stampEvents,
   type DomainEvent,
@@ -8,6 +10,7 @@ import {
 } from "../domain/index.ts";
 import {
   isFinalRejection,
+  syncLimits,
   type FinalRejection,
   type RejectionReason,
   type StoredEvent,
@@ -34,6 +37,15 @@ export function isPending(record: StoredRecord) {
 /** Refused for good by the server; hidden from the projection, listed as not synced. */
 export function isFinallyRejected(record: StoredRecord) {
   return isFinalRejection(record.rejected);
+}
+
+/** Every stored event fits the server's per-event limit, measured in UTF-8 bytes. */
+export function assertStorableSize(events: readonly Envelope[]) {
+  const encoder = new TextEncoder();
+
+  for (const event of events)
+    if (encoder.encode(JSON.stringify(event)).length > syncLimits.eventBytes)
+      throw new InvalidEventError(event.type, "too large");
 }
 
 type Meta = { deviceId: string; hlc: HlcState; cursor: number; logId: string | null };
@@ -163,15 +175,25 @@ export async function openEventStore(userId: string) {
      * also serialises appends across tabs.
      */
     async append(actorId: string, drafts: readonly EventDraft[], now: number, occurredAt: string) {
+      // Invalid drafts are a bug: refuse them before anything is written.
+      assertValidDrafts(drafts);
       const transaction = db.transaction(["events", "meta"], "readwrite");
       const metaStore = transaction.objectStore("meta");
       const meta = await readMeta(metaStore);
 
-      const stamped = stampEvents(
-        { state: meta.hlc, deviceId: meta.deviceId, now, occurredAt },
-        actorId,
-        drafts,
-      );
+      let stamped: ReturnType<typeof stampEvents>;
+
+      try {
+        stamped = stampEvents(
+          { state: meta.hlc, deviceId: meta.deviceId, now, occurredAt },
+          actorId,
+          drafts,
+        );
+        assertStorableSize(stamped.events);
+      } catch (error) {
+        transaction.abort();
+        throw error;
+      }
 
       metaStore.put({ ...meta, hlc: stamped.state }, metaKey);
 

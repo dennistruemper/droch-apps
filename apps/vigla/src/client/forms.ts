@@ -1,9 +1,12 @@
 import {
+  limits,
   localIso,
   type Contribution,
   type EventDraft,
   type Goal,
   type Projection,
+  type Result,
+  type Track,
 } from "../domain/index.ts";
 
 export type SetRow = {
@@ -16,7 +19,7 @@ export type SetRow = {
   note: string;
 };
 
-type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
+export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const parseNumber = (text: string) => Number(text.trim().replace(",", ".").replace("−", "-"));
 
@@ -46,23 +49,31 @@ export function sessionEvents(
 
     if (!row.exerciseId) return { ok: false, error: `${label}: choose an exercise.` };
 
-    if (!row.amount.trim() || !Number.isFinite(amount) || amount < 0)
-      return { ok: false, error: `${label}: enter ${row.unit === "reps" ? "reps" : "seconds"}.` };
+    const maximum = row.unit === "reps" ? limits.reps : limits.seconds;
+
+    if (!row.amount.trim() || !Number.isFinite(amount) || amount < 0 || amount > maximum)
+      return {
+        ok: false,
+        error: `${label}: enter ${row.unit === "reps" ? "reps" : "seconds"} from 0 to ${maximum}.`,
+      };
 
     if (row.unit === "reps" && !Number.isInteger(amount))
       return { ok: false, error: `${label}: reps are whole numbers.` };
     const load = row.load.trim() ? parseNumber(row.load) : null;
 
-    if (load !== null && (!Number.isFinite(load) || Math.abs(load) > 500))
+    if (load !== null && (!Number.isFinite(load) || Math.abs(load) > limits.loadKg))
       return {
         ok: false,
-        error: `${label}: extra load is a number of kilograms, negative for assistance.`,
+        error: `${label}: extra load is up to ${limits.loadKg} kg, negative for assistance.`,
       };
     const rpe = row.rpe ? Number(row.rpe) : null;
+
+    if (rpe !== null && (!Number.isInteger(rpe) || rpe < limits.rpe.min || rpe > limits.rpe.max))
+      return { ok: false, error: `${label}: RPE is ${limits.rpe.min} to ${limits.rpe.max}.` };
     const note = row.note.trim();
 
-    if (note.length > 1000)
-      return { ok: false, error: `${label}: keep the note under 1000 characters.` };
+    if (note.length > limits.note)
+      return { ok: false, error: `${label}: keep the note to ${limits.note} characters.` };
 
     sets.push({
       type: "training.set-logged",
@@ -105,8 +116,8 @@ export function goalEvents(
 ): Checked<EventDraft[]> {
   const target = parseNumber(input.target);
 
-  if (!input.target.trim() || !Number.isFinite(target) || target < 0 || target > 100000)
-    return { ok: false, error: "Enter a target." };
+  if (!input.target.trim() || !Number.isFinite(target) || target < 0 || target > limits.resultValue)
+    return { ok: false, error: `Enter a target from 0 to ${limits.resultValue}.` };
   const targetDate = input.targetDate || null;
   const baselineResultId = input.baselineResultId || null;
 
@@ -152,8 +163,8 @@ export function exerciseEvents(
 ): Checked<EventDraft[]> {
   const name = input.name.trim();
 
-  if (!name || name.length > 80)
-    return { ok: false, error: "Enter a name of up to 80 characters." };
+  if (!name || name.length > limits.name)
+    return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
   const existing = projection.exercises.get(input.exerciseId);
   const events: EventDraft[] = [];
 
@@ -181,4 +192,83 @@ export function exerciseEvents(
   }
 
   return { ok: true, value: events };
+}
+
+/** Correct a recorded result: rubric scores for score tracks, otherwise a number. */
+export function correctionEvents(
+  track: Pick<Track, "kind" | "rubric">,
+  result: Pick<Result, "id">,
+  input: { value: string; scores: readonly number[] },
+): Checked<EventDraft[]> {
+  if (track.kind === "score") {
+    const scores = input.scores.flatMap((score): (0 | 1 | 2)[] =>
+      score === 0 || score === 1 || score === 2 ? [score] : [],
+    );
+
+    if (scores.length !== input.scores.length || scores.length !== (track.rubric?.length ?? 0))
+      return { ok: false, error: "Score every criterion." };
+
+    return {
+      ok: true,
+      value: [
+        {
+          type: "test.result-corrected",
+          payload: {
+            resultId: result.id,
+            value: scores.reduce<number>((sum, score) => sum + score, 0),
+            rubricScores: scores,
+          },
+        },
+      ],
+    };
+  }
+
+  const value = parseNumber(input.value);
+  const reps = track.kind === "reps";
+  const maximum = reps ? limits.resultValue : limits.seconds;
+
+  if (
+    !input.value.trim() ||
+    !Number.isFinite(value) ||
+    value < 0 ||
+    value > maximum ||
+    (reps && !Number.isInteger(value))
+  )
+    return {
+      ok: false,
+      error: reps
+        ? `Enter whole reps from 0 to ${maximum}.`
+        : `Enter seconds from 0 to ${maximum}.`,
+    };
+
+  return {
+    ok: true,
+    value: [
+      {
+        type: "test.result-corrected",
+        payload: { resultId: result.id, value: Math.round(value * 10) / 10 },
+      },
+    ],
+  };
+}
+
+/** Void a result with an optional reason. */
+export function voidResultEvents(
+  result: Pick<Result, "id">,
+  reason: string,
+): Checked<EventDraft[]> {
+  const text = reason.trim();
+
+  if (text.length > limits.reason)
+    return { ok: false, error: `Keep the reason to ${limits.reason} characters.` };
+
+  return {
+    ok: true,
+    value: [
+      {
+        type: "test.result-voided",
+        payload: { resultId: result.id, ...(text ? { reason: text } : {}) },
+      },
+    ],
+  };
 }

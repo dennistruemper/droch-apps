@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatHlc, type Envelope } from "../domain/index.ts";
-import { isFinallyRejected, isPending } from "./event-store.ts";
+import { formatHlc, InvalidEventError, limits, type Envelope } from "../domain/index.ts";
+import { assertStorableSize, isFinallyRejected, isPending } from "./event-store.ts";
 
 const event = (payload: unknown): Envelope => ({
   id: formatHlc(1_800_000_000_000, 0, "phone001"),
@@ -26,5 +26,17 @@ describe("device records", () => {
       expect(isPending({ ...record, rejected: reason })).toBe(false);
       expect(isFinallyRejected({ ...record, rejected: reason })).toBe(true);
     }
+  });
+
+  it("refuses events over the server's per-event limit in UTF-8 bytes", () => {
+    // Within the schema's character limits but over 8 KiB as JSON in UTF-8 ("\u0001" escapes).
+    const protocol = "\u0001".repeat(limits.note);
+
+    const rubric = Array.from({ length: limits.rubricCriteria }, () =>
+      "\u0001".repeat(limits.criterion),
+    );
+
+    expect(() => assertStorableSize([event({ protocol })])).not.toThrow();
+    expect(() => assertStorableSize([event({ protocol, rubric })])).toThrow(InvalidEventError);
   });
 });

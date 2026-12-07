@@ -52,6 +52,35 @@ function run(model: Model, ...messages: Parameters<typeof update>[1][]) {
 }
 
 describe("test day flow", () => {
+  it("stops a running stopwatch on save and records the time on screen", () => {
+    const model = run(init("day", steps), { kind: "go-to", index: 1 }).model;
+
+    // Started, stopped at 12.3 s, resumed, then saved mid-hold at 20 s in total.
+    const saved = run(
+      model,
+      { kind: "stopwatch-toggle", now: 1000 },
+      { kind: "stopwatch-toggle", now: 13_300 },
+      { kind: "stopwatch-toggle", now: 50_000 },
+      { kind: "save", context: steps[1]!, resultId: "r", now: 57_700 },
+    );
+
+    expect(saved.appended).toMatchObject([{ payload: { value: 20 } }]);
+    expect(saved.model.drafts.get("hang")!.stopwatch).toEqual({
+      running: false,
+      since: 0,
+      accumulatedMs: 20_000,
+    });
+
+    // Never stopped: Save records the running time instead of asking for a result.
+    const running = run(
+      model,
+      { kind: "stopwatch-toggle", now: 0 },
+      { kind: "save", context: steps[1]!, resultId: "r", now: 9_940 },
+    );
+
+    expect(running.appended).toMatchObject([{ payload: { value: 9.9 } }]);
+  });
+
   it("resumes at the first open test and shows the summary when all are done", () => {
     expect(init("day", steps).index).toBe(0);
 
@@ -70,7 +99,7 @@ describe("test day flow", () => {
 
   it("records each kind with its protocol revision and refuses incomplete inputs", () => {
     let model = init("day", steps);
-    const incomplete = update(model, { kind: "save", context: steps[0]!, resultId: "r1" });
+    const incomplete = update(model, { kind: "save", context: steps[0]!, resultId: "r1", now: 0 });
     expect(incomplete.commands).toEqual([]);
     expect(incomplete.model.error).toMatch(/criterion/);
 
@@ -79,7 +108,7 @@ describe("test day flow", () => {
       { kind: "rubric", criterion: 0, score: 2 },
       { kind: "rubric", criterion: 1, score: 1 },
       { kind: "rubric", criterion: 2, score: 0 },
-      { kind: "save", context: steps[0]!, resultId: "r1" },
+      { kind: "save", context: steps[0]!, resultId: "r1", now: 0 },
     );
 
     model = scored.model;
@@ -98,15 +127,15 @@ describe("test day flow", () => {
       },
     ]);
 
-    expect(update(model, { kind: "save", context: steps[1]!, resultId: "r2" }).model.error).toMatch(
-      /seconds/,
-    );
+    expect(
+      update(model, { kind: "save", context: steps[1]!, resultId: "r2", now: 0 }).model.error,
+    ).toMatch(/seconds/);
 
     const timed = run(
       model,
       { kind: "stopwatch-toggle", now: 1000 },
       { kind: "stopwatch-toggle", now: 43_460 },
-      { kind: "save", context: steps[1]!, resultId: "r2" },
+      { kind: "save", context: steps[1]!, resultId: "r2", now: 0 },
     );
 
     expect(timed.appended).toMatchObject([{ payload: { value: 42.5 } }]);
@@ -117,7 +146,7 @@ describe("test day flow", () => {
       { kind: "rep", delta: 1 },
       { kind: "rep", delta: -1 },
       { kind: "rep", delta: 1 },
-      { kind: "save", context: steps[2]!, resultId: "r3" },
+      { kind: "save", context: steps[2]!, resultId: "r3", now: 0 },
     );
 
     expect(counted.appended).toMatchObject([{ payload: { value: 2, trackId: "push" } }]);
@@ -126,10 +155,11 @@ describe("test day flow", () => {
 
   it("ignores repeated saves while an append is pending and stale completions", () => {
     const model = init("day", [steps[2]!]);
-    const first = update(model, { kind: "save", context: steps[2]!, resultId: "r" });
+    const first = update(model, { kind: "save", context: steps[2]!, resultId: "r", now: 0 });
     expect(first.commands).toHaveLength(1);
     expect(
-      update(first.model, { kind: "save", context: steps[2]!, resultId: "r-again" }).commands,
+      update(first.model, { kind: "save", context: steps[2]!, resultId: "r-again", now: 0 })
+        .commands,
     ).toEqual([]);
     expect(update(first.model, { kind: "rep", delta: 1 }).model).toBe(first.model);
     expect(update(first.model, { kind: "appended", requestId: 99 }).model).toBe(first.model);
@@ -151,10 +181,15 @@ describe("test day flow", () => {
 
     const model = { ...init("day", [existing]), phase: { kind: "step" as const } };
 
-    expect(run(model, { kind: "save", context: existing, resultId: "new" }).appended).toEqual([]);
     expect(
-      run(model, { kind: "rep", delta: 1 }, { kind: "save", context: existing, resultId: "new" })
-        .appended,
+      run(model, { kind: "save", context: existing, resultId: "new", now: 0 }).appended,
+    ).toEqual([]);
+    expect(
+      run(
+        model,
+        { kind: "rep", delta: 1 },
+        { kind: "save", context: existing, resultId: "new", now: 0 },
+      ).appended,
     ).toEqual([{ type: "test.result-corrected", payload: { resultId: "r-push", value: 31 } }]);
   });
 
@@ -180,7 +215,9 @@ describe("test day flow", () => {
     expect(skipped.model).toMatchObject({ index: 0, phase: { kind: "step" } });
 
     const after = { ...steps[2]!, entry: { kind: "skipped" as const, reason: "knee sore" } };
-    expect(run(skipped.model, { kind: "save", context: after, resultId: "x" })).toMatchObject({
+    expect(
+      run(skipped.model, { kind: "save", context: after, resultId: "x", now: 0 }),
+    ).toMatchObject({
       appended: [],
       model: { phase: { kind: "summary" } },
     });
@@ -189,7 +226,7 @@ describe("test day flow", () => {
         skipped.model,
         { kind: "record-instead" },
         { kind: "rep", delta: 1 },
-        { kind: "save", context: after, resultId: "x" },
+        { kind: "save", context: after, resultId: "x", now: 0 },
       ).appended,
     ).toMatchObject([{ type: "test.result-recorded", payload: { value: 1 } }]);
   });

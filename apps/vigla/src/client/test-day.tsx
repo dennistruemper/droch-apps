@@ -9,6 +9,7 @@ import {
   type TestDay,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
+import { appendErrorText } from "./save-model.ts";
 import { Screen, Sheet } from "./chrome.tsx";
 import { formatValue, longDay, monthDay, signed } from "./format.ts";
 import {
@@ -123,11 +124,11 @@ function TestFlow(props: { dayId: string }) {
       vigla
         .append(command.drafts)
         .then(() => dispatch({ kind: "appended", requestId: command.requestId }))
-        .catch(() =>
+        .catch((error: unknown) =>
           dispatch({
             kind: "append-failed",
             requestId: command.requestId,
-            error: "Could not save on this device. Try again.",
+            error: appendErrorText(error),
           }),
         );
   }
@@ -209,7 +210,8 @@ function TestFlow(props: { dayId: string }) {
   const save = () => {
     const context = step();
 
-    if (context) dispatch({ kind: "save", context, resultId: crypto.randomUUID() });
+    if (context)
+      dispatch({ kind: "save", context, resultId: crypto.randomUUID(), now: Date.now() });
   };
 
   return (

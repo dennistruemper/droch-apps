@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
+  limits,
   localDate,
   openTestDay,
   schedule,
@@ -13,6 +14,7 @@ import {
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { sessionEvents, type SetRow } from "./forms.ts";
+import { createSaveAction } from "./save-action.ts";
 import { dayOfMonth, formatValue, monthDay, monthShort, weekday, weekOf } from "./format.ts";
 
 const openSessionHours = 12;
@@ -309,8 +311,15 @@ export function LogSession() {
   const [date, setDate] = createSignal(() => vigla.today());
   const [length, setLength] = createSignal("30");
   const [rows, setRows] = createSignal<SetRow[]>([newRow()]);
-  const [error, setError] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
+
+  const action = createSaveAction<{ sets: number }>({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: ({ sets }) => {
+      vigla.toast(`Session with ${sets} ${sets === 1 ? "set" : "sets"} saved`);
+      navigate("/vigla/training");
+    },
+  });
 
   const exercises = createMemo(() =>
     [...vigla.projection().exercises.values()].filter((exercise) => !exercise.archived),
@@ -332,38 +341,22 @@ export function LogSession() {
       : "reps";
   };
 
-  async function save() {
-    if (saving()) return;
-    const time = new Date();
-    const isToday = date() === vigla.today();
+  function save() {
+    action.submit({ sets: rows().length }, () => {
+      const time = new Date();
+      const isToday = date() === vigla.today();
 
-    const checked = sessionEvents(
-      { date: date(), minutes: length(), rows: rows() },
-      { sessionId: crypto.randomUUID(), setIds: rows().map(() => crypto.randomUUID()) },
-      {
-        time: isToday
-          ? `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}:00`
-          : "12:00:00",
-        offsetMinutes: -time.getTimezoneOffset(),
-      },
-    );
-
-    if (!checked.ok) {
-      setError(checked.error);
-
-      return;
-    }
-
-    setSaving(true);
-
-    try {
-      await vigla.append(checked.value);
-      vigla.toast(`Session with ${rows().length} ${rows().length === 1 ? "set" : "sets"} saved`);
-      navigate("/vigla/training");
-    } catch {
-      setError("Could not save on this device. Try again.");
-      setSaving(false);
-    }
+      return sessionEvents(
+        { date: date(), minutes: length(), rows: rows() },
+        { sessionId: crypto.randomUUID(), setIds: rows().map(() => crypto.randomUUID()) },
+        {
+          time: isToday
+            ? `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}:00`
+            : "12:00:00",
+          offsetMinutes: -time.getTimezoneOffset(),
+        },
+      );
+    });
   }
 
   return (
@@ -485,7 +478,7 @@ export function LogSession() {
                     Note
                     <input
                       placeholder="optional"
-                      maxlength={1000}
+                      maxlength={limits.note}
                       value={row().note}
                       onInput={(event) => change(row().key, { note: event.currentTarget.value })}
                     />
@@ -502,10 +495,10 @@ export function LogSession() {
         >
           + Add set
         </button>
-        <Show when={error()}>
-          <p role="alert">{error()}</p>
+        <Show when={action.error()}>
+          <p role="alert">{action.error()}</p>
         </Show>
-        <button type="button" disabled={saving()} onClick={() => void save()}>
+        <button type="button" disabled={action.busy()} onClick={save}>
           Finish session
         </button>
       </Show>

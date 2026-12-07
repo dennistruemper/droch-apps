@@ -1,8 +1,9 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
-import { trackName, type Contribution, type Result } from "../domain/index.ts";
+import { limits, trackName, type Contribution, type Result } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet } from "./chrome.tsx";
-import { exerciseEvents, goalEvents } from "./forms.ts";
+import { correctionEvents, exerciseEvents, goalEvents, voidResultEvents } from "./forms.ts";
+import { createSaveAction } from "./save-action.ts";
 import { formatValue, monthDay } from "./format.ts";
 
 /** Set, change, retire or void the goal of one track. */
@@ -47,43 +48,51 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
   const [targetDate, setTargetDate] = createSignal(() => savedDate());
   const [baseline, setBaseline] = createSignal(() => savedBaseline());
   const [confirm, setConfirm] = createSignal<"none" | "retire" | "void">("none");
-  const [error, setError] = createSignal("");
 
-  async function save() {
-    const checked = goalEvents(
-      {
-        trackId: props.trackId,
-        target: target(),
-        targetDate: targetDate(),
-        baselineResultId: baseline(),
-      },
-      active(),
-      crypto.randomUUID(),
+  const action = createSaveAction<"set" | "change" | "reached" | "abandoned" | "void">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: (kind) => {
+      vigla.toast(
+        kind === "set"
+          ? "Goal set"
+          : kind === "change"
+            ? "Target saved"
+            : kind === "void"
+              ? "Goal voided"
+              : "Goal retired. Set the next goal when ready.",
+      );
+      props.onClose();
+    },
+  });
+
+  function save() {
+    action.submit(active() ? "change" : "set", () =>
+      goalEvents(
+        {
+          trackId: props.trackId,
+          target: target(),
+          targetDate: targetDate(),
+          baselineResultId: baseline(),
+        },
+        active(),
+        crypto.randomUUID(),
+      ),
     );
-
-    if (!checked.ok) {
-      setError(checked.error);
-
-      return;
-    }
-
-    const message = active() ? "Target saved" : "Goal set";
-    await vigla.append(checked.value);
-    vigla.toast(message);
-    props.onClose();
   }
 
-  async function finish(kind: "reached" | "abandoned" | "void") {
+  function finish(kind: "reached" | "abandoned" | "void") {
     const goal = active();
 
     if (!goal) return;
-    await vigla.append([
-      kind === "void"
-        ? { type: "goal.voided", payload: { goalId: goal.id } }
-        : { type: "goal.retired", payload: { goalId: goal.id, reason: kind } },
-    ]);
-    vigla.toast(kind === "void" ? "Goal voided" : "Goal retired. Set the next goal when ready.");
-    props.onClose();
+    action.submit(kind, () => ({
+      ok: true,
+      value: [
+        kind === "void"
+          ? { type: "goal.voided", payload: { goalId: goal.id } }
+          : { type: "goal.retired", payload: { goalId: goal.id, reason: kind } },
+      ],
+    }));
   }
 
   return (
@@ -117,10 +126,10 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
           </For>
         </select>
       </label>
-      <Show when={error()}>
-        <p role="alert">{error()}</p>
+      <Show when={action.error()}>
+        <p role="alert">{action.error()}</p>
       </Show>
-      <button type="button" onClick={() => void save()}>
+      <button type="button" disabled={action.busy()} onClick={save}>
         {active() ? "Save target" : "Set goal"}
       </button>
       <Show when={active()}>
@@ -133,7 +142,12 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
                 <div class="stack">
                   <p>Void this goal? Use this for a mistyped goal; it disappears from charts.</p>
                   <div class="row">
-                    <button type="button" class="grow" onClick={() => void finish("void")}>
+                    <button
+                      type="button"
+                      class="grow"
+                      disabled={action.busy()}
+                      onClick={() => finish("void")}
+                    >
                       Void goal
                     </button>
                     <button type="button" class="ghost grow" onClick={() => setConfirm("none")}>
@@ -146,10 +160,20 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
               <div class="stack">
                 <p>Retire this goal? It stays in the history.</p>
                 <div class="row">
-                  <button type="button" class="grow" onClick={() => void finish("reached")}>
+                  <button
+                    type="button"
+                    class="grow"
+                    disabled={action.busy()}
+                    onClick={() => finish("reached")}
+                  >
                     Reached
                   </button>
-                  <button type="button" class="ghost grow" onClick={() => void finish("abandoned")}>
+                  <button
+                    type="button"
+                    class="ghost grow"
+                    disabled={action.busy()}
+                    onClick={() => finish("abandoned")}
+                  >
                     Abandoned
                   </button>
                 </div>
@@ -194,74 +218,28 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
   const [value, setValue] = createSignal(() => formatValue(props.result.value));
   const [scores, setScores] = createSignal<number[]>(() => props.result.rubricScores ?? []);
   const [reason, setReason] = createSignal("");
-  const [error, setError] = createSignal("");
 
-  async function save() {
-    const kind = track()?.kind;
+  const action = createSaveAction<"correct" | "void">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: (kind) => {
+      vigla.toast(kind === "void" ? "Result voided" : "Correction saved");
+      props.onClose();
+    },
+  });
 
-    if (kind === "score") {
-      const valid = scores().map((score): 0 | 1 | 2 | null =>
-        score === 0 || score === 1 || score === 2 ? score : null,
-      );
+  function save() {
+    action.submit("correct", () => {
+      const current = track();
 
-      if (
-        valid.some((score) => score === null) ||
-        valid.length !== (track()?.rubric?.length ?? 0)
-      ) {
-        setError("Score every criterion.");
-
-        return;
-      }
-
-      const rubricScores = valid.flatMap((score) => (score === null ? [] : [score]));
-      await vigla.append([
-        {
-          type: "test.result-corrected",
-          payload: {
-            resultId: props.result.id,
-            value: rubricScores.reduce<number>((sum, score) => sum + score, 0),
-            rubricScores,
-          },
-        },
-      ]);
-    } else {
-      const parsed = Number(value().trim().replace(",", "."));
-
-      if (
-        !value().trim() ||
-        !Number.isFinite(parsed) ||
-        parsed < 0 ||
-        (kind === "reps" && !Number.isInteger(parsed))
-      ) {
-        setError(kind === "reps" ? "Enter whole reps." : "Enter seconds.");
-
-        return;
-      }
-
-      await vigla.append([
-        {
-          type: "test.result-corrected",
-          payload: { resultId: props.result.id, value: Math.round(parsed * 10) / 10 },
-        },
-      ]);
-    }
-
-    vigla.toast("Correction saved");
-    props.onClose();
+      return current
+        ? correctionEvents(current, props.result, { value: value(), scores: scores() })
+        : { ok: false, error: "This result's track is not available." };
+    });
   }
 
-  async function voidResult() {
-    await vigla.append([
-      {
-        type: "test.result-voided",
-        payload: {
-          resultId: props.result.id,
-          ...(reason().trim() ? { reason: reason().trim() } : {}),
-        },
-      },
-    ]);
-    vigla.toast("Result voided");
-    props.onClose();
+  function voidResult() {
+    action.submit("void", () => voidResultEvents(props.result, reason()));
   }
 
   return (
@@ -313,21 +291,21 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
           </For>
         </div>
       </Show>
-      <Show when={error()}>
-        <p role="alert">{error()}</p>
+      <Show when={action.error()}>
+        <p role="alert">{action.error()}</p>
       </Show>
-      <button type="button" onClick={() => void save()}>
+      <button type="button" disabled={action.busy()} onClick={save}>
         Save correction
       </button>
       <label>
         Reason for voiding (optional)
         <input
-          maxlength={200}
+          maxlength={limits.reason}
           value={reason()}
           onInput={(event) => setReason(event.currentTarget.value)}
         />
       </label>
-      <button type="button" class="ghost" onClick={() => void voidResult()}>
+      <button type="button" class="ghost" disabled={action.busy()} onClick={voidResult}>
         Void result
       </button>
     </>
@@ -359,7 +337,14 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
   const [name, setName] = createSignal(() => savedName());
   const [weights, setWeights] = createSignal(() => savedWeights());
 
-  const [error, setError] = createSignal("");
+  const action = createSaveAction<"save" | "archive">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: (kind) => {
+      vigla.toast(kind === "archive" ? "Exercise archived" : "Exercise saved");
+      props.onClose();
+    },
+  });
 
   const tracks = createMemo(() =>
     vigla
@@ -367,28 +352,21 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       .trackOrder.filter((trackId) => !vigla.projection().tracks.get(trackId)?.archived),
   );
 
-  async function save() {
-    const checked = exerciseEvents(vigla.projection(), {
-      exerciseId: props.exerciseId,
-      name: name(),
-      contributions: weights(),
-    });
-
-    if (!checked.ok) {
-      setError(checked.error);
-
-      return;
-    }
-
-    await vigla.append(checked.value);
-    vigla.toast("Exercise saved");
-    props.onClose();
+  function save() {
+    action.submit("save", () =>
+      exerciseEvents(vigla.projection(), {
+        exerciseId: props.exerciseId,
+        name: name(),
+        contributions: weights(),
+      }),
+    );
   }
 
-  async function archive() {
-    await vigla.append([{ type: "exercise.archived", payload: { exerciseId: props.exerciseId } }]);
-    vigla.toast("Exercise archived");
-    props.onClose();
+  function archive() {
+    action.submit("archive", () => ({
+      ok: true,
+      value: [{ type: "exercise.archived", payload: { exerciseId: props.exerciseId } }],
+    }));
   }
 
   return (
@@ -396,7 +374,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       <label>
         Name
         <input
-          maxlength={80}
+          maxlength={limits.name}
           value={name()}
           onInput={(event) => setName(event.currentTarget.value)}
         />
@@ -427,14 +405,14 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
           )}
         </For>
       </div>
-      <Show when={error()}>
-        <p role="alert">{error()}</p>
+      <Show when={action.error()}>
+        <p role="alert">{action.error()}</p>
       </Show>
-      <button type="button" onClick={() => void save()}>
+      <button type="button" disabled={action.busy()} onClick={save}>
         Save
       </button>
       <Show when={existing() && !existing()!.archived}>
-        <button type="button" class="ghost" onClick={() => void archive()}>
+        <button type="button" class="ghost" disabled={action.busy()} onClick={archive}>
           Archive exercise
         </button>
       </Show>
