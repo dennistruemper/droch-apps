@@ -203,6 +203,10 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
     .getByRole("group", { name: "Set 2 unit" })
     .getByRole("button", { name: "Reps" })
     .click();
+  // Input beyond the event schema's bounds is explained and never saved.
+  await page.getByLabel("Reps", { exact: true }).fill("15000");
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await expect(page.getByRole("alert")).toContainText("Set 2: enter reps from 0 to 10000");
   await page.getByLabel("Reps", { exact: true }).fill("8");
   await page.getByRole("button", { name: "Finish session" }).click();
   await expect(page.getByText("Session with 2 sets saved")).toBeVisible();
@@ -220,7 +224,8 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.locator(".bar").filter({ hasText: "Deep squat form" })).toContainText("1");
 
   await page.getByRole("link", { name: "Today" }).click();
-  await page.getByRole("button", { name: "Start test day" }).click();
+  // A double tap starts one test day; a second one would stay open after completing.
+  await page.getByRole("button", { name: "Start test day" }).dblclick();
   await expect(page.getByRole("heading", { name: "Deep squat form" })).toBeVisible();
 
   for (const group of await page.locator(".o3").all())
@@ -229,7 +234,17 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByLabel("Result in seconds").fill("30");
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("button", { name: "Complete test day" }).click();
-  await expect(page.getByRole("heading", { name: /^Next test / })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: /^Next test week: .* \(in 4 weeks\)$/ }),
+  ).toBeVisible();
+
+  // The cadence is set in weeks; the grid stays anchored to this test week.
+  await page.getByRole("link", { name: "Manage" }).click();
+  await page.getByRole("combobox", { name: "Test week every" }).selectOption("6");
+  await page.getByRole("button", { name: "Save cadence" }).click();
+  await expect(page.getByText("Test cadence saved")).toBeVisible();
+  await page.getByRole("link", { name: "Today" }).click();
+  await expect(page.getByRole("heading", { name: /\(in 6 weeks\)$/ })).toBeVisible();
 
   // Correct one rubric score; the total follows.
   await page.goto("/vigla/goal/preset:deep-squat-form");
@@ -275,6 +290,33 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await signIn(page, email);
   await page.getByRole("link", { name: "Manage" }).click();
   await expect(page.getByRole("button", { name: /Max pull-ups target 15/ })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
+
+  // Another account signing in on this browser replaces the shared cookie. Vigla
+  // pauses syncing instead of mixing the logs and asks for this log's user.
+  await page.evaluate(async (other) => {
+    const post = (path: string, body: unknown) =>
+      fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+
+    await post("/api/auth/code", { email: other });
+    const verified = await post("/api/auth/verify", { email: other, code: "9999", name: "Ola" });
+
+    if (!verified.ok) throw new Error(`Second sign-in failed: ${verified.status}`);
+  }, `vigla-other-${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: /Max push-ups no active goal/ }).click();
+  await page.getByLabel(/^Target \(/).fill("30");
+  await page.getByRole("button", { name: "Set goal", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("signed in to another account");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await page.getByLabel("Sign-in code").fill("9999");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("link", { name: "Manage" }).click();
+  await expect(page.getByRole("button", { name: /Max push-ups target 30/ })).toBeVisible();
   await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
 
   await page.getByRole("button", { name: "Sign out" }).click();
