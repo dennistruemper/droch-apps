@@ -18,7 +18,7 @@ done and what remains.
 | Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`. The "pays onto a goal" relation, many-to-many.                                                                                                                                                                            |
 | Training session | Logged sets: exercise, reps or seconds, optional extra load in kg (negative for assistance), optional RPE 1–10 and optional note. Never a test result.                                                                                                                        |
 | Test day         | Test of all active goals in a fixed order. Each goal is recorded or explicitly skipped. Results exist only on test days.                                                                                                                                                      |
-| Schedule         | Every N-th ISO week (4–10, default 4) from an anchor week. Drives "test week".                                                                                                                                                                                                |
+| Schedule         | Every N-th ISO week (4–10, default 4) from an anchor week. One test day counts per due week; no early tests; a late one counts for the most recent missed week only. Drives "test week".                                                                                      |
 
 Initial tracks, as presets with deterministic IDs such as `preset:push-up-standard`:
 
@@ -97,8 +97,9 @@ inputs, so a balance score can be added later without new events.
   grouped, without converting between variants. Colour is never the only signal.
 - **Training distribution:** sets per goal over the last 28 days, counting primary
   contributions fully and secondary ones half, shown as a chart without warnings.
-- **Schedule:** the test week this week, the next test week, or the week it is
-  overdue since.
+- **Schedule:** the test week this week, the week it is overdue since, or the
+  next test week (then without a start button); missed due weeks in the goal
+  history.
 
 ## 4. Local-first client and sync
 
@@ -307,7 +308,8 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
 - **From phases 3 and 4, as the dummy needs them:** exercises with primary and
   secondary contributions (add, edit, archive), session logging with sets, the
   week strip, session list and 28-day distribution; test weeks every 4 to 10 ISO
-  weeks with "this week", "overdue since" and "next test week", and the cadence
+  weeks with "this week", "overdue since" and "next test week", one counted test
+  day per due week, no early start, missed weeks in the goal history, and the cadence
   setting in Manage; per-track charts with the target line,
   protocol-revision markers and dashed variant series; the goal table.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in

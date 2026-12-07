@@ -139,18 +139,28 @@ N-th week; N is set in Manage from 4 to 10 weeks and defaults to 4. The anchor i
 the week of the first test day unless the cadence event sets one. The grid of due
 weeks stays fixed to the anchor.
 
-- A completed test day anywhere in a due week satisfies that week.
-- A late test day satisfies the overdue week (and any earlier missed ones).
-- An early test day, before the due week, satisfies the next unsatisfied due week.
+- Exactly one test day counts per due week.
+- A test day can only start in a due week, or later if that due week was missed:
+  ill in due week 10, a test day in week 11 counts for week 10, and the next due
+  week stays week 14.
+- No early tests. Before a due week starts, starting a test day is not offered;
+  the domain (`testDayStart`) and the start form refuse it too.
+- After several missed due weeks, a late test day counts only for the most recent
+  one. The earlier ones stay missed and are not caught up.
+- A second test day in a due week that already has one is not offered. If one
+  arrives anyway, for example synced from another device, the first by HLC counts.
+  The other stays in the history as an extra test day and is not the week's result.
 
-Today shows "Test week: this week", "Next test week: week of <Monday> (in N
-weeks)" or "Test week: overdue since week of <Monday>".
+Today shows "Test week: this week", "Overdue since week of <Monday>" or "Next
+test week: week of <Monday> (in N weeks)" without a start button. The goal page
+lists missed due weeks as "missed" between its test days.
 `schedule.test-cadence-set` carries `{everyWeeks, anchorWeek}` (a Monday). It
 replaced `{everyDays, anchorDate}` in version 1 before the first release, without
 an upcaster.
 
-**Why:** a week is easier to plan around than an exact day, and early or late
-test days should not shift or double the schedule.
+**Why:** a week is easier to plan around than an exact day. One test day per due
+week keeps test days comparable and evenly spaced; late test days must not shift
+the grid or catch up on weeks long past.
 
 ### Information, not evaluation
 
@@ -245,9 +255,9 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
 
 ### Repeated definitions
 
-A repeated `track.defined` or `metric.defined` for an existing ID changes nothing.
-Only the first in HLC order creates the entity; later changes come only from
-revise and rename events.
+A repeated `track.defined`, `metric.defined` or `exercise.defined` for an existing
+ID changes nothing. Only the first in HLC order creates the entity; later changes
+come only from revise, rename, archive and contribution events.
 
 **Why:** presets seeded on two devices must not undo a protocol revision or a
 rename that sorts between them.

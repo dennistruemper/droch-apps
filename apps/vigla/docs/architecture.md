@@ -34,8 +34,8 @@ cached user and a `rememberUser` callback that stores the last user through
   `stampEvents` throws `InvalidEventError` for a draft or envelope its schema
   rejects, so an invalid event cannot be created.
 - **Projection.** `project(events)` sorts by HLC and folds. It never throws.
-  Definitions use last edit wins by HLC; only the first `track.defined` or
-  `metric.defined` for an ID counts, later ones change nothing. A void always wins. A later `goal.set`
+  Definitions use last edit wins by HLC; only the first `track.defined`,
+  `metric.defined` or `exercise.defined` for an ID counts, later ones change nothing. A void always wins. A later `goal.set`
   retires the previous active goal on the same track as `replaced`. The latest
   skip or result decides a test-day entry. Events for unknown entities are kept as
   orphans. Permutation tests check that the arrival order does not matter.
@@ -44,10 +44,11 @@ cached user and a `rememberUser` callback that stores the last user through
   confirms an empty log; concurrent seeding collapses on the shared IDs.
 - **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
   default, from the week of the first completed test day unless a cadence event
-  sets the cadence and anchor week; completed test days satisfy due weeks in, after
-  or before them as described in the decisions) and
-  `trainingDistribution` (primary sets count 1, secondary 0.5). Everything takes
-  `today` as an argument.
+  sets the cadence and anchor week; it returns the status for Today, every due week
+  so far as done, missed or open, and which test day counts for which week; see
+  the decisions), `testDayStart` (whether a test day may start today, which the
+  start form re-checks at submit time) and `trainingDistribution` (primary sets
+  count 1, secondary 0.5). Everything takes `today` as an argument.
 
 ## Server
 
@@ -55,9 +56,15 @@ cached user and a `rememberUser` callback that stores the last user through
   raw payload JSON and a SHA-256 digest of the canonical event. A trigger aborts
   every `UPDATE`.
 - A one-row `server_log` table holds a random log ID that the migration creates
-  once. A reset or new file gets a new ID. A file restored from a backup keeps the
-  backup's ID; after such a restore, give the row a new random ID so devices push
-  again.
+  once. A reset or new SQLite file gets a new log ID automatically. Vigla has no
+  backup mechanism. If an older copy of the Vigla database is ever restored by
+  hand, the restore procedure must delete the `server_log` row and insert a new one
+  with a new random log ID, with the server stopped:
+  `DELETE FROM server_log; INSERT INTO server_log (key, log_id) VALUES (1, lower(hex(randomblob(16))));`.
+  The migration that created the row does not run again, and the server refuses
+  to sync without the row. Devices then see the new log ID and upload all their
+  events again. Without this step, devices keep their acknowledgements and never
+  re-send the events the older copy lacks.
 - `POST /api/vigla/sync`: no-store, 503 until ready, Origin check (403), body
   limit 512 KiB (413), session required (401), request schema (400), and 409 when
   `expectedUserId` is not the session user, before anything is pushed or pulled.
@@ -118,7 +125,10 @@ completion with a pending guard; Save stops a running stopwatch) and
 check the schema bounds. Every other save (goal, correction, void, exercise,
 archive, cadence, session, starting a test day) goes through `save-model.ts`: one
 append in flight per form, buttons disabled while saving, stale completions
-ignored and failures shown as a toast; `save-action.ts` is its adapter. Manage
+ignored and failures shown as a toast; `save-action.ts` is its adapter. Today offers
+"Start test day" only when `testDayStart` allows it, and the submit checks it again. The
+goal page lists missed due weeks between its test days and marks extra test days
+that do not count for a week. Manage
 sets the test cadence (4–10 weeks). Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
@@ -155,7 +165,8 @@ connection.
   invariants (order permutations, last edit wins, void wins, concurrent goals,
   orphans, unknown events, protocol revisions, repeated definitions), the
   lifecycle of every entity type, progress values and the week schedule (in-week,
-  late, early and repeated test days, cadences 4–10).
+  late after a missed week, several missed weeks, no early start, a second and a
+  synced duplicate test day in one week, cadences 4–10).
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
   paging, user isolation, 409 for another account's session, the log ID, guards,
   session renewal cookie, the update trigger and erasure.
