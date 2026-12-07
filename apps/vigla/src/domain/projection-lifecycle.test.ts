@@ -76,6 +76,7 @@ describe("projection lifecycles", () => {
           // A later definition keeps the archive flag and contributions.
           { type: "exercise.archived", payload: { exerciseId: "e1" } },
           { type: "exercise.defined", payload: { exerciseId: "e1", name: "Inverted rows" } },
+          // A repeated metric definition changes nothing; renames are explicit events.
           { type: "metric.defined", payload: { metricId: "preset:push-up", name: "Push-up" } },
           {
             type: "schedule.test-cadence-set",
@@ -87,8 +88,8 @@ describe("projection lifecycles", () => {
 
     expect(projection.metrics.get("preset:hang")?.name).toBe("Dead hang");
     expect(projection.metrics.get("preset:push-up")).toMatchObject({
-      name: "Push-up",
-      shortName: null,
+      name: "Max push-ups",
+      shortName: "Push-ups",
       archived: true,
     });
     expect(projection.tracks.get("preset:push-up-standard")?.archived).toBe(true);

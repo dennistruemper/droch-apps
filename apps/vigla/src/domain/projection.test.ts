@@ -256,4 +256,31 @@ describe("projection", () => {
     expect(projection.goals.get("g-push")).toMatchObject({ target: 40, targetDate: "2027-03-01" });
     expect([...projection.exercises.get("e1")!.contributions]).toEqual([[hang, "secondary"]]);
   });
+
+  it("ignores a repeated definition that sorts after a revision or rename", () => {
+    const form = "preset:deep-squat-form";
+    const phone = device("phone001", 1_900_000_000_000);
+    const laptop = device("laptop01", 1_950_000_000_000);
+
+    // The phone seeds and revises the rubric; the laptop's later-stamped seed arrives after.
+    const seeded = phone(presetEvents());
+
+    const edits = phone([
+      {
+        type: "track.protocol-revised",
+        payload: { trackId: form, protocol: "Filmed from the side.", rubric: ["Heels", "Depth"] },
+      },
+      { type: "metric.renamed", payload: { metricId: "preset:push-up", name: "Push-ups" } },
+    ]);
+
+    const projection = project([...seeded, ...edits, ...laptop(presetEvents())]);
+    expect(projection.tracks.get(form)).toMatchObject({
+      protocol: "Filmed from the side.",
+      rubric: ["Heels", "Depth"],
+      revision: 2,
+    });
+    expect(projection.tracks.get(form)?.revisions.at(-1)?.rubric).toEqual(["Heels", "Depth"]);
+    expect(projection.metrics.get("preset:push-up")?.name).toBe("Push-ups");
+    expect(projection.trackOrder).toEqual(presetTrackOrder);
+  });
 });

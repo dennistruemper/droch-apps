@@ -161,16 +161,17 @@ export function project(events: readonly Envelope[]): Projection {
     const orphan = () => orphans.push(event);
 
     switch (event.type) {
-      case "metric.defined": {
-        const existing = metrics.get(event.payload.metricId);
-        metrics.set(event.payload.metricId, {
-          id: event.payload.metricId,
-          name: event.payload.name,
-          shortName: event.payload.shortName ?? null,
-          archived: existing?.archived ?? false,
-        });
+      case "metric.defined":
+        // Only the first definition creates a metric; later ones (e.g. presets seeded
+        // on two devices) change nothing. Renames are explicit events.
+        if (!metrics.has(event.payload.metricId))
+          metrics.set(event.payload.metricId, {
+            id: event.payload.metricId,
+            name: event.payload.name,
+            shortName: event.payload.shortName ?? null,
+            archived: false,
+          });
         break;
-      }
 
       case "metric.renamed": {
         const metric = metrics.get(event.payload.metricId);
@@ -190,19 +191,18 @@ export function project(events: readonly Envelope[]): Projection {
 
       case "track.defined": {
         const { trackId, rubric, ...definition } = event.payload;
-        const existing = tracks.get(trackId);
 
-        if (!existing) definitionOrder.push(trackId);
-        // A repeated definition (e.g. presets seeded on two devices) edits fields only.
+        // Only the first definition creates a track; a repeat (e.g. presets seeded on
+        // two devices) changes nothing. Protocol changes are explicit revisions.
+        if (tracks.has(trackId)) break;
+        definitionOrder.push(trackId);
         tracks.set(trackId, {
           ...definition,
           id: trackId,
           rubric: rubric ?? null,
-          revision: existing?.revision ?? 1,
-          revisions: existing?.revisions ?? [
-            { revision: 1, protocol: definition.protocol, rubric: rubric ?? null, date },
-          ],
-          archived: existing?.archived ?? false,
+          revision: 1,
+          revisions: [{ revision: 1, protocol: definition.protocol, rubric: rubric ?? null, date }],
+          archived: false,
         });
         break;
       }
