@@ -106,6 +106,8 @@ test("Vigla records a test day, works offline and syncs a correction to another 
     await page.getByRole("button", { name: "Complete test day" }).click();
     await expect(page.getByText("Test day completed")).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Next test / })).toBeVisible();
+    // One test day per test week: no second or early test day is offered.
+    await expect(page.getByRole("button", { name: "Start test day" })).toHaveCount(0);
     await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
 
     // Wait for the worker to control this page, then reload without a network.

@@ -15,6 +15,7 @@ import {
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
+import { testDayStartEvents } from "./forms.ts";
 import {
   changes,
   formatValue,
@@ -88,24 +89,27 @@ export function Today() {
   });
 
   function start() {
-    starting.submit("start", () => ({
-      ok: true,
-      value: [
-        {
-          type: "test.day-started",
-          payload: {
-            testDayId: crypto.randomUUID(),
-            plannedTrackIds: goals().map((goal) => goal.track.id),
-          },
-        },
-      ],
-    }));
+    // Checked against the projection at tap time, not only by hiding the button.
+    starting.submit("start", () =>
+      testDayStartEvents(vigla.projection(), vigla.today(), crypto.randomUUID()),
+    );
   }
 
-  const dueLabel = () =>
-    due().weeksUntil < 0
-      ? `Test week: overdue since week of ${monthDay(due().dueWeek)}`
+  const status = () => due().status;
+
+  const next = () => {
+    const value = status();
+
+    return value.kind === "next" ? value : null;
+  };
+
+  const dueLabel = () => {
+    const value = status();
+
+    return value.kind === "overdue"
+      ? `Overdue since week of ${monthDay(value.since)}`
       : "Test week: this week";
+  };
 
   return (
     <Screen>
@@ -129,8 +133,27 @@ export function Today() {
           when={open()}
           fallback={
             <Show
-              when={due().weeksUntil <= 0}
+              when={next()}
               fallback={
+                <article class="due">
+                  <span class="kicker">{dueLabel()}</span>
+                  <h2>{longDay(vigla.today())}</h2>
+                  <p class="note">
+                    {goals().length} tests.
+                    {due().lastTestDate
+                      ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
+                      : " This first test day is your baseline."}
+                  </p>
+                  <Show when={starting.error()}>
+                    <p role="alert">{starting.error()}</p>
+                  </Show>
+                  <button type="button" disabled={starting.busy()} onClick={start}>
+                    Start test day
+                  </button>
+                </article>
+              }
+            >
+              {(upcoming) => (
                 <article class="due done">
                   <span class="kicker">
                     {due().lastTestDate
@@ -138,28 +161,15 @@ export function Today() {
                       : "Test week"}
                   </span>
                   <h2>
-                    Next test week: week of {monthDay(due().dueWeek)} (in {weeks(due().weeksUntil)})
+                    Next test week: week of {monthDay(upcoming().week)} (in{" "}
+                    {weeks(upcoming().weeksUntil)})
                   </h2>
                   <p class="note">
                     A test week every {weeks(due().everyWeeks)}, Monday to Sunday (
-                    {monthDay(due().dueWeek)} – {monthDay(addDays(due().dueWeek, 6))}).
+                    {monthDay(upcoming().week)} – {monthDay(addDays(upcoming().week, 6))}).
                   </p>
                 </article>
-              }
-            >
-              <article class="due">
-                <span class="kicker">{dueLabel()}</span>
-                <h2>{longDay(vigla.today())}</h2>
-                <p class="note">
-                  {goals().length} tests.
-                  {due().lastTestDate
-                    ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
-                    : " This first test day is your baseline."}
-                </p>
-                <button type="button" disabled={starting.busy()} onClick={start}>
-                  Start test day
-                </button>
-              </article>
+              )}
             </Show>
           }
         >

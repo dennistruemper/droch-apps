@@ -3,8 +3,7 @@ import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
   limits,
   localDate,
-  openTestDay,
-  schedule,
+  testDayStart,
   trackName,
   trainingDistribution,
   type Projection,
@@ -108,7 +107,7 @@ export function Training() {
 
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
-  const dueToday = () => schedule(vigla.projection(), vigla.today()).weeksUntil <= 0;
+  const dueToday = () => testDayStart(vigla.projection(), vigla.today()).ok;
 
   return (
     <Screen>
@@ -221,14 +220,7 @@ export function Training() {
             <p class="note">Results are on the goal pages.</p>
           </article>
         </Show>
-        <Show
-          when={
-            selected() === vigla.today() &&
-            !testDates().has(vigla.today()) &&
-            dueToday() &&
-            !openTestDay(vigla.projection())
-          }
-        >
+        <Show when={selected() === vigla.today() && !testDates().has(vigla.today()) && dueToday()}>
           <article class="due">
             <span class="kicker">{monthDay(vigla.today())} · test day due</span>
             <a role="button" href="/vigla/">

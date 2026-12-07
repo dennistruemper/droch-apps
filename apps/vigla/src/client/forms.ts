@@ -1,5 +1,7 @@
 import {
+  activeGoals,
   cadenceWeeks,
+  testDayStart,
   limits,
   localIso,
   weekStart,
@@ -11,6 +13,7 @@ import {
   type Result,
   type Track,
 } from "../domain/index.ts";
+import { monthDay } from "./format.ts";
 
 export type SetRow = {
   key: string;
@@ -301,5 +304,35 @@ export function cadenceEvents(
         payload: { everyWeeks: value, anchorWeek: current.anchorWeek ?? weekStart(today) },
       },
     ],
+  };
+}
+
+/**
+ * Start a test day of every active goal. Re-checked against the current projection at
+ * submit time: never while one is open, and never before a due week (no early tests).
+ */
+export function testDayStartEvents(
+  projection: Projection,
+  today: string,
+  testDayId: string,
+): Checked<EventDraft[]> {
+  const start = testDayStart(projection, today);
+
+  if (!start.ok)
+    return {
+      ok: false,
+      error:
+        start.reason === "open"
+          ? "A test day is already in progress."
+          : `The next test week starts the week of ${monthDay(start.nextWeek)}.`,
+    };
+
+  const plannedTrackIds = activeGoals(projection).map((goal) => goal.track.id);
+
+  if (!plannedTrackIds.length) return { ok: false, error: "Set a goal first." };
+
+  return {
+    ok: true,
+    value: [{ type: "test.day-started", payload: { testDayId, plannedTrackIds } }],
   };
 }

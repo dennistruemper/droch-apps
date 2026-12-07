@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { readPayload, stampEvents, type DomainEvent, type EventDraft } from "./events.ts";
 import { presetEvents } from "./presets.ts";
 import { project } from "./projection.ts";
-import { addDays, goalTable, schedule, trackName, trainingDistribution } from "./progress.ts";
+import {
+  addDays,
+  goalTable,
+  schedule,
+  testDayStart,
+  trackName,
+  trainingDistribution,
+} from "./progress.ts";
 
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
 const pushUps = "preset:push-up-standard";
@@ -165,19 +172,20 @@ describe("goal progress", () => {
 });
 
 describe("test schedule", () => {
-  const due = (events: readonly DomainEvent[], today: string) => {
-    const { dueWeek, weeksUntil } = schedule(project(events), today);
+  const status = (events: readonly DomainEvent[], today: string) =>
+    schedule(project(events), today).status;
 
-    return { dueWeek, weeksUntil };
-  };
+  const canStart = (events: readonly DomainEvent[], today: string) =>
+    testDayStart(project(events), today);
 
   it("is due this week before the first test day", () => {
     expect(schedule(project([]), "2026-12-10")).toMatchObject({
       everyWeeks: 4,
       anchorWeek: null,
-      dueWeek: "2026-12-07",
-      weeksUntil: 0,
+      status: { kind: "due", week: "2026-12-07" },
+      weeks: [],
     });
+    expect(canStart([], "2026-12-10")).toEqual({ ok: true });
   });
 
   it("repeats every 4 ISO weeks from the week of the first test day", () => {
@@ -186,40 +194,93 @@ describe("test schedule", () => {
     expect(schedule(project(events), "2026-11-20")).toMatchObject({
       anchorWeek: "2026-09-07",
       lastTestDate: "2026-11-08",
-      dueWeek: "2026-11-30",
-      weeksUntil: 2,
+      status: { kind: "next", week: "2026-11-30", weeksUntil: 2 },
+      weeks: [
+        { week: "2026-09-07", state: "done", testDayId: "sep" },
+        { week: "2026-10-05", state: "done", testDayId: "oct" },
+        { week: "2026-11-02", state: "done", testDayId: "nov" },
+      ],
     });
-    expect(due(events, "2026-12-06")).toEqual({ dueWeek: "2026-11-30", weeksUntil: 0 });
-    expect(due(events, "2026-12-09")).toEqual({ dueWeek: "2026-11-30", weeksUntil: -1 });
+    expect(status(events, "2026-12-06")).toEqual({ kind: "due", week: "2026-11-30" });
+    expect(status(events, "2026-12-09")).toEqual({ kind: "overdue", since: "2026-11-30" });
   });
 
-  it("counts a test day anywhere in the due week, and only once", () => {
-    const { events, write } = history();
-    testDay(write, "dec", "2026-12-06", [[pushUps, 39]]);
-    expect(due(events, "2026-12-06")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 4 });
-
-    // A second test day in the same, satisfied week does not count for the next one.
-    testDay(write, "dec-again", "2026-12-01", [[pushUps, 40]]);
-    expect(due(events, "2026-12-07").dueWeek).toBe("2026-12-28");
-  });
-
-  it("lets a late test day satisfy the overdue weeks without moving the grid", () => {
-    const { events, write } = history();
-    testDay(write, "dec", "2026-12-09", [[pushUps, 39]]);
-    expect(due(events, "2026-12-10")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 3 });
-
-    // Missing two test weeks: one late test day catches up on both.
-    const missed = history();
-    testDay(missed.write, "jan", "2027-01-06", [[pushUps, 39]]);
-    expect(due(missed.events, "2027-01-06")).toEqual({ dueWeek: "2027-01-25", weeksUntil: 3 });
-  });
-
-  it("lets an early test day satisfy the next due week", () => {
+  it("never offers an early test day and does not count one that arrives anyway", () => {
     const { events, write } = history();
     // Thursday of the week before the test week of 2026-11-30.
+    expect(canStart(events, "2026-11-26")).toEqual({
+      ok: false,
+      reason: "not-due",
+      nextWeek: "2026-11-30",
+    });
+
+    // An early test day from an older client counts for nothing; the due week stays open.
     testDay(write, "early", "2026-11-26", [[pushUps, 39]]);
-    expect(due(events, "2026-11-27")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 5 });
-    expect(due(events, "2026-12-01")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 4 });
+    const result = schedule(project(events), "2026-12-01");
+    expect(result.status).toEqual({ kind: "due", week: "2026-11-30" });
+    expect(result.weeks.slice(2)).toEqual([
+      { week: "2026-11-02", state: "done", testDayId: "nov" },
+      { week: "2026-11-30", state: "open" },
+    ]);
+    expect(result.counted.has("early")).toBe(false);
+  });
+
+  it("counts exactly one test day in the due week and offers no second one", () => {
+    const { events, write } = history();
+    testDay(write, "dec", "2026-12-06", [[pushUps, 39]]);
+    expect(status(events, "2026-12-06")).toEqual({
+      kind: "next",
+      week: "2026-12-28",
+      weeksUntil: 4,
+    });
+    expect(canStart(events, "2026-12-06")).toMatchObject({ ok: false, reason: "not-due" });
+
+    // A second test day in the same week, synced from another device, is the later
+    // one by HLC: it stays in the history but the first one counts for the week.
+    testDay(write, "dec-again", "2026-12-01", [[pushUps, 40]]);
+    const reordered = [...events].reverse();
+
+    for (const log of [events, reordered]) {
+      const result = schedule(project(log), "2026-12-07");
+      expect(result.status).toEqual({ kind: "next", week: "2026-12-28", weeksUntil: 3 });
+      expect([...result.counted]).toEqual([
+        ["sep", "2026-09-07"],
+        ["oct", "2026-10-05"],
+        ["nov", "2026-11-02"],
+        ["dec", "2026-11-30"],
+      ]);
+    }
+  });
+
+  it("lets a late test day count for the missed due week without moving the grid", () => {
+    const { events, write } = history();
+    // Ill in the test week of 2026-11-30; the test day the week after counts for it.
+    expect(canStart(events, "2026-12-09")).toEqual({ ok: true });
+    testDay(write, "dec", "2026-12-09", [[pushUps, 39]]);
+    const result = schedule(project(events), "2026-12-10");
+    expect(result.status).toEqual({ kind: "next", week: "2026-12-28", weeksUntil: 3 });
+    expect(result.weeks.at(-1)).toEqual({ week: "2026-11-30", state: "done", testDayId: "dec" });
+  });
+
+  it("catches up only on the most recent of several missed due weeks", () => {
+    const { events, write } = history();
+    expect(status(events, "2027-01-06")).toEqual({ kind: "overdue", since: "2026-12-28" });
+
+    testDay(write, "jan", "2027-01-06", [[pushUps, 39]]);
+    const result = schedule(project(events), "2027-01-06");
+    expect(result.status).toEqual({ kind: "next", week: "2027-01-25", weeksUntil: 3 });
+    expect(result.weeks.slice(3)).toEqual([
+      { week: "2026-11-30", state: "missed" },
+      { week: "2026-12-28", state: "done", testDayId: "jan" },
+    ]);
+  });
+
+  it("offers no start while a test day is open", () => {
+    const { events, write } = log();
+    write("2026-12-07", [
+      { type: "test.day-started", payload: { testDayId: "open", plannedTrackIds: [] } },
+    ]);
+    expect(canStart(events, "2026-12-07")).toEqual({ ok: false, reason: "open" });
   });
 
   it("honours an explicit cadence of 4 to 10 weeks and its anchor week", () => {
@@ -230,11 +291,14 @@ describe("test schedule", () => {
     expect(schedule(project(events), "2026-11-28")).toMatchObject({
       everyWeeks: 6,
       anchorWeek: "2026-11-30",
-      dueWeek: "2026-11-30",
-      weeksUntil: 1,
+      status: { kind: "next", week: "2026-11-30", weeksUntil: 1 },
     });
     testDay(write, "first", "2026-12-02", [[pushUps, 20]]);
-    expect(due(events, "2026-12-02")).toEqual({ dueWeek: "2027-01-11", weeksUntil: 6 });
+    expect(status(events, "2026-12-02")).toEqual({
+      kind: "next",
+      week: "2027-01-11",
+      weeksUntil: 6,
+    });
 
     const cadence = (everyWeeks: number, anchorWeek = "2026-11-30") =>
       readPayload("schedule.test-cadence-set", 1, { everyWeeks, anchorWeek }).ok;

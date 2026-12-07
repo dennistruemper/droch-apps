@@ -3,9 +3,11 @@ import { useParams } from "@solidjs/router";
 import {
   addDays,
   goalSummary,
+  schedule,
   testDayHistory,
   trackName,
   trainingDistribution,
+  weekStart,
   type Goal,
   type Projection,
   type Result,
@@ -25,7 +27,16 @@ const kindLabel = {
 
 type Entry = { date: string; skipped: true } | { date: string; skipped: false; result: Result };
 
-type Row = { day: TestDay; result: Result | null; reason: string | null };
+type Row =
+  | {
+      kind: "day";
+      day: TestDay;
+      result: Result | null;
+      reason: string | null;
+      /** Another test day already counts for this due week. */
+      extra: boolean;
+    }
+  | { kind: "missed"; week: string };
 
 function trackSeries(
   projection: Projection,
@@ -103,18 +114,36 @@ export function GoalDetail() {
     return active ? goalSummary(vigla.projection(), active) : null;
   });
 
-  const entries = createMemo(() =>
-    testDayHistory(vigla.projection()).flatMap((day): Row[] => {
+  const entries = createMemo(() => {
+    const projection = vigla.projection();
+    const { counted, weeks } = schedule(projection, vigla.today());
+
+    const days = testDayHistory(projection).flatMap((day): Row[] => {
       const entry = day.entries.get(trackId());
 
       if (!entry) return [];
+      const extra = day.completed && !counted.has(day.id);
 
-      if (entry.kind === "skipped") return [{ day, result: null, reason: entry.reason }];
-      const result = vigla.projection().results.get(entry.resultId);
+      if (entry.kind === "skipped")
+        return [{ kind: "day", day, result: null, reason: entry.reason, extra }];
+      const result = projection.results.get(entry.resultId);
 
-      return result && !result.voided ? [{ day, result, reason: null }] : [];
-    }),
-  );
+      return result && !result.voided ? [{ kind: "day", day, result, reason: null, extra }] : [];
+    });
+
+    const first = days[0]?.kind === "day" ? weekStart(days[0].day.date) : null;
+
+    // Missed due weeks since this goal's first test day, in date order with the days.
+    const missed = weeks.flatMap((week): Row[] =>
+      first && week.state === "missed" && week.week >= first
+        ? [{ kind: "missed", week: week.week }]
+        : [],
+    );
+
+    const date = (row: Row) => (row.kind === "day" ? row.day.date : row.week);
+
+    return [...days, ...missed].sort((a, b) => (date(a) < date(b) ? -1 : 1));
+  });
 
   const family = createMemo(() => {
     const current = track();
@@ -486,45 +515,24 @@ export function GoalDetail() {
               </thead>
               <tbody>
                 <For each={entries()}>
-                  {(entry) => (
-                    <tr>
-                      <td>
-                        {monthDay(entry.day.date)}
-                        <Show when={entry.result && summary()?.baseline?.id === entry.result.id}>
-                          {" "}
-                          <small>baseline</small>
-                        </Show>
-                      </td>
-                      <td class="r num">
-                        <b>{entry.result ? formatValue(entry.result.value) : "—"}</b>
-                        <Show when={entry.result && entry.result.history.length > 1}>
-                          <br />
-                          <small>edited</small>
-                        </Show>
-                        <Show when={entry.reason}>
-                          <br />
-                          <small>skipped: {entry.reason}</small>
-                        </Show>
-                      </td>
-                      <td class="r">
-                        {entry.result ? `rev ${entry.result.protocolRevision}` : ""}
-                      </td>
-                      <td class="r">
-                        <Show when={entry.result}>
-                          {(result) => (
-                            <button
-                              type="button"
-                              class="plain compact"
-                              aria-label={`Correct ${monthDay(entry.day.date)} result`}
-                              onClick={() => setCorrecting(result())}
-                            >
-                              Correct
-                            </button>
-                          )}
-                        </Show>
-                      </td>
-                    </tr>
-                  )}
+                  {(row) =>
+                    row.kind === "missed" ? (
+                      <tr>
+                        <td>Week of {monthDay(row.week)}</td>
+                        <td class="r">
+                          <small>missed</small>
+                        </td>
+                        <td />
+                        <td />
+                      </tr>
+                    ) : (
+                      <DayRow
+                        entry={row}
+                        baseline={summary()?.baseline?.id ?? null}
+                        onCorrect={setCorrecting}
+                      />
+                    )
+                  }
                 </For>
               </tbody>
             </table>
@@ -626,5 +634,53 @@ export function GoalDetail() {
       <GoalSheet trackId={editing()} onClose={() => setEditing(null)} />
       <CorrectSheet result={correcting()} onClose={() => setCorrecting(null)} />
     </Screen>
+  );
+}
+
+function DayRow(props: {
+  entry: Extract<Row, { kind: "day" }>;
+  baseline: string | null;
+  onCorrect: (result: Result) => void;
+}) {
+  return (
+    <tr>
+      <td>
+        {monthDay(props.entry.day.date)}
+        <Show when={props.entry.result && props.baseline === props.entry.result.id}>
+          {" "}
+          <small>baseline</small>
+        </Show>
+        <Show when={props.entry.extra}>
+          <br />
+          <small>extra test day, not counted for the test week</small>
+        </Show>
+      </td>
+      <td class="r num">
+        <b>{props.entry.result ? formatValue(props.entry.result.value) : "—"}</b>
+        <Show when={props.entry.result && props.entry.result.history.length > 1}>
+          <br />
+          <small>edited</small>
+        </Show>
+        <Show when={props.entry.reason}>
+          <br />
+          <small>skipped: {props.entry.reason}</small>
+        </Show>
+      </td>
+      <td class="r">{props.entry.result ? `rev ${props.entry.result.protocolRevision}` : ""}</td>
+      <td class="r">
+        <Show when={props.entry.result}>
+          {(result) => (
+            <button
+              type="button"
+              class="plain compact"
+              aria-label={`Correct ${monthDay(props.entry.day.date)} result`}
+              onClick={() => props.onCorrect(result())}
+            >
+              Correct
+            </button>
+          )}
+        </Show>
+      </td>
+    </tr>
   );
 }

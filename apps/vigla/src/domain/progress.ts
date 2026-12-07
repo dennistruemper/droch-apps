@@ -1,4 +1,5 @@
 import { cadenceWeeks } from "./events.ts";
+import { compareHlc } from "./hlc.ts";
 import type { Goal, Projection, Result, TestDay, Track } from "./projection.ts";
 
 const dayMs = 86400000;
@@ -61,57 +62,120 @@ export function openTestDay(projection: Projection): TestDay | null {
   return open.at(-1) ?? null;
 }
 
+/** A due week from the anchor up to this week: counted, missed, or still open. */
+export type DueWeek =
+  | { week: string; state: "done"; testDayId: string }
+  | { week: string; state: "missed" }
+  | { week: string; state: "open" };
+
+export type ScheduleStatus =
+  /** This week is a due week without a counted test day. */
+  | { kind: "due"; week: string }
+  /** The most recent due week passed without a counted test day; a test day still counts for it. */
+  | { kind: "overdue"; since: string }
+  /** No test day can count before `week`, `weeksUntil` (≥ 1) weeks from this week. */
+  | { kind: "next"; week: string; weeksUntil: number };
+
 export type Schedule = {
   everyWeeks: number;
   /** Monday of the first due week; null until a test day or an explicit cadence exists. */
   anchorWeek: string | null;
   lastTestDate: string | null;
-  /** Monday of the earliest due week no test day satisfies; overdue when in the past. */
-  dueWeek: string;
-  /** Whole weeks from this week to `dueWeek`; 0 this week, negative when overdue. */
-  weeksUntil: number;
+  status: ScheduleStatus;
+  /** Due weeks from the anchor up to the most recent one, oldest first. */
+  weeks: DueWeek[];
+  /** Completed test days that count for a due week, by test day ID: the due week's Monday. */
+  counted: ReadonlyMap<string, string>;
 };
 
 /**
  * Test weeks are every N-th ISO week from the anchor week (by default the week of the
- * first completed test day). The grid never moves. Completed test days in date order
- * satisfy due weeks: a day in or after unsatisfied due weeks satisfies all of them (in
- * the week, or late), and a day before the next due week satisfies that one (early).
+ * first completed test day). The grid never moves. A completed test day can only
+ * count for the most recent due week on or before its own week, and exactly one test
+ * day counts per due week: the first by HLC. A late test day therefore catches up
+ * only on the most recent missed due week; earlier ones stay missed. Test days before
+ * the anchor, or in a due period that already has one, count for nothing.
  */
 export function schedule(projection: Projection, today: string): Schedule {
-  const dates = [...projection.testDays.values()]
-    .filter((day) => day.completed)
-    .map((day) => day.date)
-    .sort();
-
+  const completed = [...projection.testDays.values()].filter((day) => day.completed);
+  const dates = completed.map((day) => day.date).sort();
   const everyWeeks = projection.cadence?.everyWeeks ?? cadenceWeeks.default;
   const anchorWeek = projection.cadence?.anchorWeek ?? (dates[0] ? weekStart(dates[0]) : null);
   const lastTestDate = dates.at(-1) ?? null;
   const thisWeek = weekStart(today);
+  const counted = new Map<string, string>();
 
   if (!anchorWeek)
-    return { everyWeeks, anchorWeek, lastTestDate, dueWeek: thisWeek, weeksUntil: 0 };
+    return {
+      everyWeeks,
+      anchorWeek,
+      lastTestDate,
+      status: { kind: "due", week: thisWeek },
+      weeks: [],
+      counted,
+    };
 
-  // Due weeks 0 … satisfied-1 are satisfied; satisfaction always grows as a prefix.
-  let satisfied = 0;
+  const dueWeek = (index: number) => addDays(anchorWeek, index * everyWeeks * 7);
 
-  for (const date of dates) {
-    const week = weeksBetween(anchorWeek, weekStart(date));
-    const latestDue = week >= 0 ? Math.floor(week / everyWeeks) : -1;
+  /** The most recent due index on or before a week, or -1 before the anchor. */
+  const dueIndex = (week: string) => {
+    const offset = weeksBetween(anchorWeek, week);
 
-    if (latestDue >= satisfied) satisfied = latestDue + 1;
-    else if (week < 0 || week % everyWeeks !== 0) satisfied++;
+    return offset < 0 ? -1 : Math.floor(offset / everyWeeks);
+  };
+
+  const byIndex = new Map<number, string>();
+
+  for (const day of completed.sort((a, b) => compareHlc(a.startedAt, b.startedAt))) {
+    const index = dueIndex(weekStart(day.date));
+
+    if (index < 0 || byIndex.has(index)) continue;
+    byIndex.set(index, day.id);
+    counted.set(day.id, dueWeek(index));
   }
 
-  const dueWeek = addDays(anchorWeek, satisfied * everyWeeks * 7);
+  const current = dueIndex(thisWeek);
 
-  return {
-    everyWeeks,
-    anchorWeek,
-    lastTestDate,
-    dueWeek,
-    weeksUntil: weeksBetween(thisWeek, dueWeek),
-  };
+  const weeks = Array.from({ length: current + 1 }, (_, index): DueWeek => {
+    const testDayId = byIndex.get(index);
+    const week = dueWeek(index);
+
+    if (testDayId) return { week, state: "done", testDayId };
+
+    return index < current ? { week, state: "missed" } : { week, state: "open" };
+  });
+
+  let status: ScheduleStatus;
+
+  if (current >= 0 && !byIndex.has(current)) {
+    const week = dueWeek(current);
+    status = week === thisWeek ? { kind: "due", week } : { kind: "overdue", since: week };
+  } else {
+    const week = dueWeek(current + 1);
+    status = { kind: "next", week, weeksUntil: weeksBetween(thisWeek, week) };
+  }
+
+  return { everyWeeks, anchorWeek, lastTestDate, status, weeks, counted };
+}
+
+/**
+ * Whether a new test day may start today: only in a due week without a counted test
+ * day (or after it, while it is the most recent due week), and only when no test day
+ * is already open. Early test days are never possible.
+ */
+export function testDayStart(
+  projection: Projection,
+  today: string,
+):
+  | { ok: true }
+  | { ok: false; reason: "open" }
+  | { ok: false; reason: "not-due"; nextWeek: string } {
+  if (openTestDay(projection)) return { ok: false, reason: "open" };
+  const { status } = schedule(projection, today);
+
+  return status.kind === "next"
+    ? { ok: false, reason: "not-due", nextWeek: status.week }
+    : { ok: true };
 }
 
 export type Cell =
