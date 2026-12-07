@@ -4,7 +4,13 @@ import { createRouter } from "@solidjs/router";
 import type { User } from "@repo/shared/contracts/auth";
 import type { AccountControls } from "@repo/shared/account";
 import { localIso, presetEvents, project, type EventDraft } from "../domain/index.ts";
-import { openEventStore, type EventStore, type StoredRecord } from "./event-store.ts";
+import {
+  isFinallyRejected,
+  isPending,
+  openEventStore,
+  type EventStore,
+  type StoredRecord,
+} from "./event-store.ts";
 import {
   init as syncInit,
   update as syncUpdate,
@@ -38,17 +44,16 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   const [message, setMessage] = createSignal("");
   const [update, setUpdate] = createSignal<UpdateState>({ kind: "none" });
 
+  // Events the server refused for good leave the projection; retryable ones stay.
   const projection = createMemo(() =>
     project(
       records()
-        .filter((record) => !record.rejected)
+        .filter((record) => !isFinallyRejected(record))
         .map((record) => record.event),
     ),
   );
 
-  const pending = createMemo(
-    () => records().filter((record) => record.serverSeq === undefined && !record.rejected).length,
-  );
+  const pending = createMemo(() => records().filter(isPending).length);
 
   let store: EventStore | null = null;
   let current = syncInit();
@@ -97,7 +102,9 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         const active = store;
 
         if (!active) return;
-        void withSyncLock(props.user.id, () => runSync(active, controller.signal))
+        void withSyncLock(props.user.id, () =>
+          runSync(active, { userId: props.user.id, signal: controller.signal }),
+        )
           .then(async (outcome) => {
             await reload();
             dispatch({ kind: "finished", requestId: command.requestId, outcome, now: Date.now() });
@@ -127,7 +134,11 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         clearTimeout(retryTimer);
         break;
       case "expire-session":
-        props.account.expire();
+        props.account.expire(
+          command.reason === "wrong-account"
+            ? `This browser is now signed in to another account. Sign in as ${props.user.name} to sync this log; its changes stay on this device.`
+            : undefined,
+        );
         break;
       case "notify-tabs":
         notifyTabs();

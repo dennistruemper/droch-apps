@@ -1,4 +1,4 @@
-import type { RejectionReason } from "../contracts/index.ts";
+import type { FinalRejection } from "../contracts/index.ts";
 
 export type SyncStatus =
   | { kind: "idle" }
@@ -13,11 +13,16 @@ export type SyncOutcome =
       kind: "synced";
       pulled: number;
       acknowledged: number;
-      rejected: { id: string; reason: RejectionReason }[];
+      /** Rejected for good in this sync; the records carry the flag from now on. */
+      rejected: { id: string; reason: FinalRejection }[];
+      /** The server did not know some event types; those events stay pending. */
+      serverBehind: boolean;
       serverTime: number;
     }
   | { kind: "offline" }
   | { kind: "unauthorized" }
+  /** The browser's session belongs to another user than this device log. */
+  | { kind: "wrong-account" }
   | { kind: "outdated" }
   | { kind: "failed"; message: string };
 
@@ -32,7 +37,8 @@ export type Model = {
   /** Set after the first successful round of this session (presets wait for it). */
   synced: boolean;
   clockSkewMs: number | null;
-  rejected: { id: string; reason: RejectionReason }[];
+  /** The last sync found events the server cannot read yet; they wait pending. */
+  serverBehind: boolean;
   error: string;
 };
 
@@ -47,7 +53,7 @@ export type Command =
   | { kind: "sync"; requestId: number }
   | { kind: "schedule-retry"; at: number }
   | { kind: "cancel-retry" }
-  | { kind: "expire-session" }
+  | { kind: "expire-session"; reason: "expired" | "wrong-account" }
   | { kind: "notify-tabs" }
   | { kind: "first-sync-complete" };
 
@@ -68,7 +74,7 @@ export function init(): Model {
     lastSyncedAt: null,
     synced: false,
     clockSkewMs: null,
-    rejected: [],
+    serverBehind: false,
     error: "",
   };
 }
@@ -120,8 +126,6 @@ export function update(model: Model, message: Message): Transition {
 
       switch (outcome.kind) {
         case "synced": {
-          const known = new Set(model.rejected.map((rejection) => rejection.id));
-
           const next: Model = {
             ...model,
             status: { kind: "idle" },
@@ -129,15 +133,14 @@ export function update(model: Model, message: Message): Transition {
             lastSyncedAt: message.now,
             synced: true,
             clockSkewMs: outcome.serverTime - message.now,
-            rejected: [
-              ...model.rejected,
-              ...outcome.rejected.filter((rejection) => !known.has(rejection.id)),
-            ],
+            serverBehind: outcome.serverBehind,
             error: "",
           };
 
           const commands: Command[] = [
-            ...(outcome.pulled || outcome.acknowledged ? [{ kind: "notify-tabs" } as const] : []),
+            ...(outcome.pulled || outcome.acknowledged || outcome.rejected.length
+              ? [{ kind: "notify-tabs" } as const]
+              : []),
             ...(model.synced ? [] : [{ kind: "first-sync-complete" } as const]),
           ];
 
@@ -150,10 +153,17 @@ export function update(model: Model, message: Message): Transition {
         case "offline":
           return { model: { ...model, status: { kind: "offline" }, again: false }, commands: [] };
         case "unauthorized":
-          // Pending events stay on the device; signing in again resumes syncing.
+        case "wrong-account":
+          // Pending events stay on the device untouched; signing in again as this
+          // log's user resumes syncing.
           return {
             model: { ...model, status: { kind: "signed-out" }, again: false },
-            commands: [{ kind: "expire-session" }],
+            commands: [
+              {
+                kind: "expire-session",
+                reason: outcome.kind === "unauthorized" ? "expired" : "wrong-account",
+              },
+            ],
           };
         case "outdated":
           return {

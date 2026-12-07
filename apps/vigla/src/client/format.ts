@@ -1,4 +1,5 @@
 import { addDays } from "../domain/index.ts";
+import type { FinalRejection } from "../contracts/index.ts";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -9,6 +10,31 @@ const utc = (date: string) => new Date(`${date}T12:00:00Z`);
 
 /** "1 change", "3 changes". */
 export const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`;
+
+const areas: Record<string, string> = {
+  metric: "Metric",
+  track: "Track",
+  goal: "Goal",
+  exercise: "Exercise",
+  schedule: "Test cadence",
+  test: "Test day",
+  training: "Training",
+};
+
+/** "Training: set logged" for "training.set-logged". */
+export function eventLabel(type: string) {
+  const [area = "", fact = ""] = type.split(".");
+
+  return `${areas[area] ?? area}: ${fact.replaceAll("-", " ")}`;
+}
+
+const rejectionTexts: Record<FinalRejection, string> = {
+  invalid: "not valid",
+  "too-large": "too large",
+  "id-conflict": "another entry has the same ID",
+};
+
+export const rejectionText = (reason: FinalRejection) => rejectionTexts[reason];
 
 export const monthShort = (date: string) => months[utc(date).getUTCMonth()]!;
 export const monthDay = (date: string) => `${monthShort(date)} ${utc(date).getUTCDate()}`;

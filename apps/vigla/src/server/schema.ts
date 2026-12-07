@@ -16,3 +16,12 @@ export const events = sqliteTable(
   },
   (table) => [index("events_actor_seq").on(table.actorId, table.serverSeq)],
 );
+
+/**
+ * One row naming this log. The migration creates it with a random ID once, so a
+ * reset or restored file has a different ID and devices push everything again.
+ */
+export const serverLog = sqliteTable("server_log", {
+  key: integer("key").primaryKey(),
+  logId: text("log_id").notNull(),
+});

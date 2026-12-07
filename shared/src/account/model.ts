@@ -31,7 +31,8 @@ export type Message =
   | { kind: "resend" }
   | { kind: "change-email" }
   | { kind: "sign-out" }
-  | { kind: "session-expired" }
+  /** `error` replaces the default expired-session text, e.g. for another account. */
+  | { kind: "session-expired"; error?: string }
   | { kind: "retry-session" }
   | { kind: "session-loaded"; id: number; user: User | null }
   | { kind: "unreachable"; id: number; error: string }
@@ -130,7 +131,7 @@ export function update(model: Model, message: Message): Transition {
               ...model,
               screen: { kind: "email", email: "" },
               pending: null,
-              error: expiredMessage,
+              error: message.error ?? expiredMessage,
               cachedUser: null,
             },
             commands: [],

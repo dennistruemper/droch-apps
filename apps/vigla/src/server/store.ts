@@ -3,7 +3,7 @@ import { and, asc, eq, gt } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
 import { envelopeSchema, parseHlc, readPayload, type Envelope } from "../domain/index.ts";
 import { syncLimits, type RejectionReason, type StoredEvent } from "../contracts/index.ts";
-import { events } from "./schema.ts";
+import { events, serverLog } from "./schema.ts";
 
 type Database = ReturnType<typeof connectDatabase>["db"];
 
@@ -48,7 +48,7 @@ export function createEventStore(db: Database, options: { now?: () => number } =
               ? raw.id.slice(0, 80)
               : "";
 
-          if (JSON.stringify(raw ?? null).length > syncLimits.eventBytes) {
+          if (Buffer.byteLength(JSON.stringify(raw ?? null)) > syncLimits.eventBytes) {
             outcome.rejected.push({ id: rawId, reason: "too-large" });
             continue;
           }
@@ -144,6 +144,14 @@ export function createEventStore(db: Database, options: { now?: () => number } =
         cursor: page.at(-1)?.serverSeq ?? cursor,
         hasMore: rows.length > limit,
       };
+    },
+    /** The random identity the migration gave this log file. */
+    logId() {
+      const row = db.select({ logId: serverLog.logId }).from(serverLog).get();
+
+      if (!row) throw new Error("The Vigla log has no identity; run the migrations.");
+
+      return row.logId;
     },
     /** Erasure removes all of a user's rows; sequence numbers are never reused. */
     erase(userId: string) {

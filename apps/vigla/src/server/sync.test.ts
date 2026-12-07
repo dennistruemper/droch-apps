@@ -89,8 +89,16 @@ function fixture() {
     });
   }
 
-  async function syncOk(token: string, cursor: number, push: unknown[]) {
-    const response = await sync(token, { cursor, push, build: "test" });
+  type Account = Awaited<ReturnType<typeof signIn>>;
+
+  async function syncOk(account: Account, cursor: number, push: unknown[]) {
+    const response = await sync(account.token, {
+      expectedUserId: account.user.id,
+      cursor,
+      push,
+      build: "test",
+    });
+
     expect(response.status).toBe(200);
 
     return syncResponseSchema.parse(await response.json());
@@ -116,7 +124,7 @@ describe("Vigla sync endpoint", () => {
     const alice = await f.signIn("alice");
     const pushed = f.events(alice.user.id, [goal("a"), goal("b")]);
 
-    const first = await f.syncOk(alice.token, 0, pushed);
+    const first = await f.syncOk(alice, 0, pushed);
     expect(first.acknowledged).toEqual([
       { id: pushed[0]!.id, serverSeq: 1 },
       { id: pushed[1]!.id, serverSeq: 2 },
@@ -125,23 +133,23 @@ describe("Vigla sync endpoint", () => {
     expect(first).toMatchObject({ cursor: 2, hasMore: false, rejected: [] });
 
     // A retry after a lost response stores nothing twice.
-    const retry = await f.syncOk(alice.token, 2, [...pushed].reverse());
+    const retry = await f.syncOk(alice, 2, [...pushed].reverse());
     expect(retry.acknowledged).toEqual([
       { id: pushed[1]!.id, serverSeq: 2 },
       { id: pushed[0]!.id, serverSeq: 1 },
     ]);
     expect(retry.events).toEqual([]);
-    expect((await f.syncOk(alice.token, 0, [])).events).toHaveLength(2);
+    expect((await f.syncOk(alice, 0, [])).events).toHaveLength(2);
   });
 
   it("rejects a different event under an existing id and keeps the stored one", async () => {
     const f = fixture();
     const alice = await f.signIn("alice");
     const [original] = f.events(alice.user.id, [goal("a")]);
-    await f.syncOk(alice.token, 0, [original]);
+    await f.syncOk(alice, 0, [original]);
 
     const forged = { ...original!, payload: { goalId: "changed" } };
-    const result = await f.syncOk(alice.token, 0, [forged]);
+    const result = await f.syncOk(alice, 0, [forged]);
     expect(result.rejected).toEqual([{ id: original!.id, reason: "id-conflict" }]);
     expect(result.events.map((stored) => stored.event)).toEqual([original]);
   });
@@ -163,7 +171,7 @@ describe("Vigla sync endpoint", () => {
       { type: "training.session-finished", payload: { sessionId: "s", notes: "x".repeat(1000) } },
     ])[0]!;
 
-    const result = await f.syncOk(alice.token, 0, [
+    const result = await f.syncOk(alice, 0, [
       own,
       foreign,
       { ...unknown!, type: "test.heart-rate-recorded" },
@@ -191,7 +199,7 @@ describe("Vigla sync endpoint", () => {
 
     for (let batch = 0; batch < 6; batch++)
       await f.syncOk(
-        alice.token,
+        alice,
         0,
         f.events(
           alice.user.id,
@@ -201,14 +209,14 @@ describe("Vigla sync endpoint", () => {
       );
 
     const bobsEvent = f.events(bob.user.id, [goal("bob")]);
-    await f.syncOk(bob.token, 0, bobsEvent);
+    await f.syncOk(bob, 0, bobsEvent);
 
     let cursor = 0;
     const pages: { size: number; hasMore: boolean }[] = [];
     const seen = new Set<string>();
 
     for (let more = true; more;) {
-      const page = await f.syncOk(alice.token, cursor, []);
+      const page = await f.syncOk(alice, cursor, []);
       pages.push({ size: page.events.length, hasMore: page.hasMore });
 
       for (const stored of page.events) {
@@ -227,21 +235,67 @@ describe("Vigla sync endpoint", () => {
     ]);
     expect(seen.size).toBe(1200);
     expect(seen.has(bobsEvent[0]!.id)).toBe(false);
-    expect((await f.syncOk(bob.token, 0, [])).events.map((stored) => stored.event)).toEqual(
-      bobsEvent,
-    );
+    expect((await f.syncOk(bob, 0, [])).events.map((stored) => stored.event)).toEqual(bobsEvent);
 
     // Bob cannot claim or overwrite one of Alice's identities.
     const stolen = { ...bobsEvent[0]!, id: formatHlc(1, 0, "device0aa") };
-    const [aliceFirst] = (await f.syncOk(alice.token, 0, [])).events;
-    const clash = await f.syncOk(bob.token, 0, [{ ...stolen, id: aliceFirst!.event.id }]);
+    const [aliceFirst] = (await f.syncOk(alice, 0, [])).events;
+    const clash = await f.syncOk(bob, 0, [{ ...stolen, id: aliceFirst!.event.id }]);
     expect(clash.rejected).toEqual([{ id: aliceFirst!.event.id, reason: "id-conflict" }]);
+  });
+
+  it("answers 409 without pushing or pulling when the session belongs to another user", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+    await f.syncOk(bob, 0, f.events(bob.user.id, [goal("bob")]));
+
+    // Alice's tab syncs after Bob signed in elsewhere on this browser.
+    const response = await f.sync(bob.token, {
+      expectedUserId: alice.user.id,
+      cursor: 0,
+      push: f.events(alice.user.id, [goal("alice")]),
+      build: "test",
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).not.toHaveProperty("events");
+    expect((await f.syncOk(alice, 0, [])).events).toEqual([]);
+    expect((await f.syncOk(bob, 0, [])).events).toHaveLength(1);
+  });
+
+  it("measures the per-event limit in UTF-8 bytes", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+
+    const [event] = f.events(alice.user.id, [
+      { type: "training.session-finished", payload: { sessionId: "s" } },
+    ]);
+
+    // 3000 characters but 9000 bytes: too large, although the UTF-16 length fits.
+    const result = await f.syncOk(alice, 0, [
+      { ...event!, payload: { sessionId: "s", notes: "€".repeat(3000) } },
+    ]);
+
+    expect(result.rejected).toEqual([{ id: event!.id, reason: "too-large" }]);
+  });
+
+  it("identifies its log so devices notice a reset server file", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const first = await f.syncOk(alice, 0, []);
+    expect(first.logId).toMatch(/^[0-9a-f]{32}$/);
+    expect((await f.syncOk(alice, 0, [])).logId).toBe(first.logId);
+
+    const fresh = createEventStore(database("vigla").db);
+    expect(fresh.logId()).toMatch(/^[0-9a-f]{32}$/);
+    expect(fresh.logId()).not.toBe(first.logId);
   });
 
   it("guards authentication, origin, size, request shape and readiness", async () => {
     const f = fixture();
     const alice = await f.signIn("alice");
-    const body = { cursor: 0, push: [], build: "test" };
+    const body = { expectedUserId: alice.user.id, cursor: 0, push: [], build: "test" };
     expect((await f.sync(null, body)).status).toBe(401);
     expect((await f.sync("f".repeat(64), body)).status).toBe(401);
     expect((await f.sync(alice.token, body, { Origin: "https://evil.example" })).status).toBe(403);
@@ -275,7 +329,7 @@ describe("Vigla sync endpoint", () => {
   it("renews the shared session cookie only past half its lifetime", async () => {
     const f = fixture();
     const alice = await f.signIn("alice");
-    const body = { cursor: 0, push: [], build: "test" };
+    const body = { expectedUserId: alice.user.id, cursor: 0, push: [], build: "test" };
     const fresh = await f.sync(alice.token, body);
     expect(fresh.headers.get("set-cookie")).toBeNull();
 

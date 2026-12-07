@@ -29,8 +29,22 @@ export const rejectionReasons = [
 
 export type RejectionReason = (typeof rejectionReasons)[number];
 
+/**
+ * Rejections a retry cannot fix. The others stay pending and are pushed again:
+ * `unknown-type` means the server runs an older build, `actor-mismatch` another account.
+ */
+export const finalRejections = ["invalid", "too-large", "id-conflict"] as const;
+
+export type FinalRejection = (typeof finalRejections)[number];
+
+export function isFinalRejection(reason: RejectionReason | undefined): reason is FinalRejection {
+  return finalRejections.some((final) => final === reason);
+}
+
 /** Envelope fields are checked per event on the server so one bad event cannot fail a push. */
 export const syncRequestSchema = z.strictObject({
+  /** The user whose device log this is; a different session user gets 409. */
+  expectedUserId: z.uuid(),
   cursor: z.number().int().min(0),
   push: z.array(z.unknown()).max(syncLimits.pushEvents),
   build: z.string().min(1).max(64),
@@ -46,6 +60,8 @@ export const storedEventSchema = z.strictObject({
 export type StoredEvent = z.infer<typeof storedEventSchema>;
 
 export const syncResponseSchema = z.strictObject({
+  /** Identity of the server's log; a new value means it was reset or restored. */
+  logId: z.string().min(1).max(64),
   acknowledged: z.array(z.strictObject({ id: z.string(), serverSeq: z.number().int().min(1) })),
   rejected: z.array(z.strictObject({ id: z.string(), reason: z.enum(rejectionReasons) })),
   events: z.array(storedEventSchema),

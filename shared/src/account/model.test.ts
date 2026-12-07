@@ -199,5 +199,8 @@ describe("offline-capable sign-in", () => {
     expect(expired.model.cachedUser).toBeNull();
     expect(expired.model.error).toMatch(/kept/);
     expect(update(expired.model, { kind: "session-expired" }).model).toBe(expired.model);
+
+    const explained = update(online.model, { kind: "session-expired", error: "Sign in as Vera." });
+    expect(explained.model.error).toBe("Sign in as Vera.");
   });
 });

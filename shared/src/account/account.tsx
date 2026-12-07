@@ -6,8 +6,8 @@ import { execute } from "./commands.ts";
 
 export type AccountControls = {
   signOut: () => Promise<void>;
-  /** Report a rejected session (HTTP 401) without another request. */
-  expire: () => void;
+  /** Report a rejected session (HTTP 401) without another request, optionally explaining why. */
+  expire: (message?: string) => void;
   /** Re-check an offline session when the connection returns. */
   retry: () => void;
   offline: () => boolean;
@@ -103,7 +103,10 @@ export function Account(props: {
 
   const controls: AccountControls = {
     signOut,
-    expire: () => void dispatch({ kind: "session-expired" }),
+    expire: (message) =>
+      void dispatch(
+        message ? { kind: "session-expired", error: message } : { kind: "session-expired" },
+      ),
     retry: () => void dispatch({ kind: "retry-session" }),
     offline: () => {
       const value = screen();

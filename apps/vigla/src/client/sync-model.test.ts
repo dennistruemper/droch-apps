@@ -6,6 +6,7 @@ const synced = (extra: Partial<Extract<SyncOutcome, { kind: "synced" }>> = {}): 
   pulled: 0,
   acknowledged: 0,
   rejected: [],
+  serverBehind: false,
   serverTime: 1000,
   ...extra,
 });
@@ -74,21 +75,26 @@ describe("sync model", () => {
     ).toEqual([]);
   });
 
-  it("keeps pending work on 401 and stops syncing until signed in again", () => {
-    const first = syncing();
+  it("pauses on 401 or another account's session until signed in again", () => {
+    for (const [kind, reason] of [
+      ["unauthorized", "expired"],
+      ["wrong-account", "wrong-account"],
+    ] as const) {
+      const first = syncing();
 
-    const denied = update(first.model, {
-      kind: "finished",
-      requestId: 1,
-      outcome: { kind: "unauthorized" },
-      now: 1,
-    });
+      const denied = update(first.model, {
+        kind: "finished",
+        requestId: 1,
+        outcome: { kind },
+        now: 1,
+      });
 
-    expect(denied.model.status).toEqual({ kind: "signed-out" });
-    expect(denied.commands).toEqual([{ kind: "expire-session" }]);
+      expect(denied.model.status).toEqual({ kind: "signed-out" });
+      expect(denied.commands).toEqual([{ kind: "expire-session", reason }]);
 
-    for (const reason of ["manual", "online", "interval", "append"] as const)
-      expect(update(denied.model, { kind: "trigger", reason }).model).toBe(denied.model);
+      for (const trigger of ["manual", "online", "interval", "append"] as const)
+        expect(update(denied.model, { kind: "trigger", reason: trigger }).model).toBe(denied.model);
+    }
   });
 
   it("backs off with growing, capped delays and retries at once on real signals", () => {
@@ -125,25 +131,29 @@ describe("sync model", () => {
     expect(offline.commands).toEqual([{ kind: "cancel-retry" }]);
   });
 
-  it("records rejected events once and stops for an outdated client", () => {
-    const rejection = { id: "0000000000001:0000:phone001", reason: "invalid" as const };
+  it("shows a server older than the app until a sync without unknown types", () => {
     const first = syncing();
 
-    const done = update(first.model, {
+    const behind = update(first.model, {
       kind: "finished",
       requestId: 1,
-      outcome: synced({ rejected: [rejection], acknowledged: 1 }),
+      outcome: synced({ serverBehind: true }),
       now: 5,
     });
 
-    const twice = update(syncing(done.model).model, {
+    expect(behind.model.serverBehind).toBe(true);
+
+    // Final rejections changed the device log, so other tabs re-read it.
+    const rejected = update(syncing(behind.model).model, {
       kind: "finished",
       requestId: 2,
-      outcome: synced({ rejected: [rejection] }),
+      outcome: synced({ rejected: [{ id: "0000000000001:0000:phone001", reason: "invalid" }] }),
       now: 6,
     });
 
-    expect(twice.model.rejected).toEqual([rejection]);
+    expect(rejected.model.serverBehind).toBe(false);
+    expect(rejected.commands).toContainEqual({ kind: "notify-tabs" });
+    const twice = rejected;
 
     const outdated = update(syncing(twice.model).model, {
       kind: "finished",

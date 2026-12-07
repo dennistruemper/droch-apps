@@ -84,6 +84,11 @@ export function createRoutes(options?: ViglaOptions) {
 
     if (!request.success) return c.json({ error: "Invalid sync request" }, 400);
 
+    // A tab of one user syncing with another user's cookie (shared browser) must
+    // neither push into nor pull from the other account.
+    if (request.data.expectedUserId !== session.user.id)
+      return c.json({ error: "This browser is signed in to another account." }, 409);
+
     const pushed = store.push(session.user.id, request.data.push);
 
     if (pushed.skewed)
@@ -93,6 +98,7 @@ export function createRoutes(options?: ViglaOptions) {
 
     return c.json(
       syncResponseSchema.parse({
+        logId: store.logId(),
         acknowledged: pushed.acknowledged,
         rejected: pushed.rejected,
         ...pulled,

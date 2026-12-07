@@ -3,8 +3,9 @@ import type { JSX } from "@solidjs/web";
 import { useLocation } from "@solidjs/router";
 import { deviceOf } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
-import type { StoredRecord } from "./event-store.ts";
-import { changes, monthDay, relativeTime } from "./format.ts";
+import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
+import { isFinalRejection } from "../contracts/index.ts";
+import { changes, eventLabel, monthDay, rejectionText, relativeTime } from "./format.ts";
 
 /** A bottom sheet on the native modal dialog: focus containment, Escape and backdrop close. */
 export function Sheet(props: {
@@ -92,6 +93,16 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
   const skew = () => vigla.sync().clockSkewMs;
   const known = createMemo(() => devices(vigla.records()));
 
+  const notSynced = createMemo(() =>
+    vigla
+      .records()
+      .flatMap((record) =>
+        isFinallyRejected(record) && isFinalRejection(record.rejected)
+          ? [{ record, reason: record.rejected }]
+          : [],
+      ),
+  );
+
   return (
     <Sheet open={props.open} title="Sync" onClose={props.onClose}>
       <article class="stack strong">
@@ -121,6 +132,11 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         <Show when={vigla.sync().status.kind === "outdated-client"}>
           <small>The server uses a newer version. Reload the app to keep syncing.</small>
         </Show>
+        <Show when={vigla.sync().serverBehind}>
+          <small>
+            The server is older than this app. Some changes wait on this device until it is updated.
+          </small>
+        </Show>
       </article>
       <Show when={Math.abs(skew() ?? 0) > 2 * 60 * 1000}>
         <p role="alert" class="note">
@@ -128,10 +144,26 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
           {Math.round(Math.abs(skew() ?? 0) / 60000)} minutes. Check the date and time settings.
         </p>
       </Show>
-      <Show when={vigla.sync().rejected.length}>
-        <p role="alert" class="note">
-          {vigla.sync().rejected.length} changes were not accepted by the server and are not shown.
-        </p>
+      <Show when={notSynced().length}>
+        <div>
+          <h4 class="sec-h">Not synced</h4>
+          <p class="note">
+            The server refused these changes for good. They stay on this device but are not shown.
+          </p>
+          <ul class="not-synced">
+            <For each={notSynced()}>
+              {(entry) => (
+                <li>
+                  <span>
+                    {eventLabel(entry.record.event.type)} ·{" "}
+                    {monthDay(entry.record.event.occurredAt.slice(0, 10))}
+                  </span>
+                  <small>{rejectionText(entry.reason)}</small>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
       </Show>
       <Show when={vigla.projection().unknown.length}>
         <p role="alert" class="note">

@@ -6,11 +6,18 @@ import {
   type EventDraft,
   type HlcState,
 } from "../domain/index.ts";
-import type { RejectionReason, StoredEvent } from "../contracts/index.ts";
+import {
+  isFinalRejection,
+  type FinalRejection,
+  type RejectionReason,
+  type StoredEvent,
+} from "../contracts/index.ts";
 
 /**
  * A device record. Only `event` is immutable; `serverSeq` is set on
  * acknowledgement and `tags`/`rejected` are derived and can be rebuilt.
+ * `rejected` holds only final reasons (older records may hold others, which
+ * count as pending).
  */
 export type StoredRecord = {
   event: Envelope;
@@ -19,7 +26,17 @@ export type StoredRecord = {
   rejected?: RejectionReason;
 };
 
-type Meta = { deviceId: string; hlc: HlcState; cursor: number };
+/** Not yet on the server and still to be pushed. */
+export function isPending(record: StoredRecord) {
+  return record.serverSeq === undefined && !isFinalRejection(record.rejected);
+}
+
+/** Refused for good by the server; hidden from the projection, listed as not synced. */
+export function isFinallyRejected(record: StoredRecord) {
+  return isFinalRejection(record.rejected);
+}
+
+type Meta = { deviceId: string; hlc: HlcState; cursor: number; logId: string | null };
 
 const metaKey = "device";
 
@@ -83,9 +100,13 @@ export async function openEventStore(userId: string) {
   async function readMeta(store: IDBObjectStore): Promise<Meta> {
     const value: unknown = await promised(store.get(metaKey));
 
-    return isMeta(value)
-      ? value
-      : { deviceId: newDeviceId(), hlc: { wall: 0, counter: 0 }, cursor: 0 };
+    if (!isMeta(value))
+      return { deviceId: newDeviceId(), hlc: { wall: 0, counter: 0 }, cursor: 0, logId: null };
+
+    return {
+      ...value,
+      logId: "logId" in value && typeof value.logId === "string" ? value.logId : null,
+    };
   }
 
   return {
@@ -106,6 +127,36 @@ export async function openEventStore(userId: string) {
     },
     async cursor() {
       return (await readMeta(db.transaction("meta").objectStore("meta"))).cursor;
+    },
+    /** The server log this device last synced with; null before the first sync. */
+    async logId() {
+      return (await readMeta(db.transaction("meta").objectStore("meta"))).logId;
+    },
+    /**
+     * Remember the server's log ID. When it replaces a known one, the server file was
+     * reset or restored: forget every acknowledgement and the cursor so all events are
+     * pushed and pulled again (pushes are idempotent).
+     */
+    async adoptLog(logId: string, reset: boolean) {
+      const transaction = db.transaction(["events", "meta"], "readwrite");
+      const metaStore = transaction.objectStore("meta");
+      const meta = await readMeta(metaStore);
+
+      if (reset) {
+        const events = transaction.objectStore("events");
+        const records: StoredRecord[] = await promised(events.getAll());
+
+        for (const record of records)
+          if (record.serverSeq !== undefined)
+            events.put({
+              event: record.event,
+              tags: record.tags,
+              ...(record.rejected ? { rejected: record.rejected } : {}),
+            } satisfies StoredRecord);
+      }
+
+      metaStore.put({ ...meta, logId, cursor: reset ? 0 : meta.cursor }, metaKey);
+      await completed(transaction);
     },
     /**
      * Advance the HLC and write the new events in one readwrite transaction, which
@@ -130,11 +181,12 @@ export async function openEventStore(userId: string) {
 
       return stamped.events satisfies DomainEvent[];
     },
-    async pending(limit: number): Promise<Envelope[]> {
+    /** The oldest pending events, without those this sync round already holds back. */
+    async pending(limit: number, skip: ReadonlySet<string> = new Set()): Promise<Envelope[]> {
       const records = await this.all();
 
       return records
-        .filter((record) => record.serverSeq === undefined && !record.rejected)
+        .filter((record) => isPending(record) && !skip.has(record.event.id))
         .map((record) => record.event)
         .sort((a, b) => (a.id < b.id ? -1 : 1))
         .slice(0, limit);
@@ -145,7 +197,7 @@ export async function openEventStore(userId: string) {
      */
     async applySync(
       acknowledged: readonly { id: string; serverSeq: number }[],
-      rejected: readonly { id: string; reason: RejectionReason }[],
+      rejected: readonly { id: string; reason: FinalRejection }[],
       pulled: readonly StoredEvent[],
       cursor: number,
     ) {
