@@ -125,12 +125,32 @@ HLC order, client-side projections only and no server read models.
 
 ### Test days
 
-A test day is due every 28 days. Each test day covers all active goals; a goal is
-either recorded or explicitly skipped with a reason. Results can only be
-recorded on a test day; there are no informal attempts.
+Each test day covers all active goals; a goal is either recorded or explicitly
+skipped with a reason. Results can only be recorded on a test day; there are no
+informal attempts.
 
 **Why:** complete test days are comparable, and testing a favourite metric more
 often cannot distort the picture.
+
+### Test weeks
+
+Test days are organised by ISO weeks (Monday to Sunday). A test is due in every
+N-th week; N is set in Manage from 4 to 10 weeks and defaults to 4. The anchor is
+the week of the first test day unless the cadence event sets one. The grid of due
+weeks stays fixed to the anchor.
+
+- A completed test day anywhere in a due week satisfies that week.
+- A late test day satisfies the overdue week (and any earlier missed ones).
+- An early test day, before the due week, satisfies the next unsatisfied due week.
+
+Today shows "Test week: this week", "Next test week: week of <Monday> (in N
+weeks)" or "Test week: overdue since week of <Monday>".
+`schedule.test-cadence-set` carries `{everyWeeks, anchorWeek}` (a Monday). It
+replaced `{everyDays, anchorDate}` in version 1 before the first release, without
+an upcaster.
+
+**Why:** a week is easier to plan around than an exact day, and early or late
+test days should not shift or double the schedule.
 
 ### Information, not evaluation
 
@@ -195,6 +215,42 @@ Server sync is the backup. An export of the raw event log can be added later.
 A track has at most one active goal. A reached or abandoned goal is retired, and
 the next goal is set afterwards; a mistyped goal is voided. Goals stay in the
 history and charts show one target line per track.
+
+### Only valid events are created
+
+The UI never creates an invalid event. Every form enforces the payload schema's
+bounds, taken from the shared `limits` in `src/domain/events.ts`, shows an inline
+message and does not submit. In addition, `append` validates every draft against
+its payload schema and the envelope, and refuses events over the per-event size
+limit. A refusal is a bug, shown as a toast; nothing is written.
+
+### Sync safety
+
+- **Another account's cookie.** Each sync names the device log's user
+  (`expectedUserId`). When the session belongs to someone else, the server answers
+  409 before pushing or pulling. The client handles it like a signed-out session:
+  syncing pauses, pending events stay untouched, and sign-in asks for that user.
+- **Oversized pushes.** On 413 the client halves the push batch down to one event;
+  one event still too large alone is rejected as `too-large`. The next sync starts
+  with the full batch. The server measures each event in UTF-8 bytes.
+- **Final and retryable rejections.** `invalid`, `too-large` and `id-conflict` are
+  final: the events leave the projection and are listed under "Not synced".
+  `unknown-type` and `actor-mismatch` stay pending and visible and are retried;
+  `unknown-type` shows "The server is older than this app".
+- **Server log identity.** The Vigla SQLite file holds a random log ID created once
+  by a migration, and every sync response includes it. When it differs from the
+  one a device stored, the device resets its cursor to 0, clears all `serverSeq`
+  acknowledgements and pushes all its events again (pushes are idempotent by
+  digest). The first sync only stores it.
+
+### Repeated definitions
+
+A repeated `track.defined` or `metric.defined` for an existing ID changes nothing.
+Only the first in HLC order creates the entity; later changes come only from
+revise and rename events.
+
+**Why:** presets seeded on two devices must not undo a protocol revision or a
+rename that sorts between them.
 
 ### Fixed, interleaved test order
 

@@ -18,7 +18,7 @@ done and what remains.
 | Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`. The "pays onto a goal" relation, many-to-many.                                                                                                                                                                            |
 | Training session | Logged sets: exercise, reps or seconds, optional extra load in kg (negative for assistance), optional RPE 1–10 and optional note. Never a test result.                                                                                                                        |
 | Test day         | Test of all active goals in a fixed order. Each goal is recorded or explicitly skipped. Results exist only on test days.                                                                                                                                                      |
-| Schedule         | Every 28 days from an anchor date. Drives "test due".                                                                                                                                                                                                                         |
+| Schedule         | Every N-th ISO week (4–10, default 4) from an anchor week. Drives "test week".                                                                                                                                                                                                |
 
 Initial tracks, as presets with deterministic IDs such as `preset:push-up-standard`:
 
@@ -54,7 +54,8 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `exercise.defined {exerciseId, name, notes?}`, `exercise.renamed`, `exercise.archived`
 - `exercise.contribution-set {exerciseId, trackId, weight}` and
   `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
-- `schedule.test-cadence-set {everyDays, anchorDate}`
+- `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
+  Monday)
 
 **Testing:**
 
@@ -96,7 +97,8 @@ inputs, so a balance score can be added later without new events.
   grouped, without converting between variants. Colour is never the only signal.
 - **Training distribution:** sets per goal over the last 28 days, counting primary
   contributions fully and secondary ones half, shown as a chart without warnings.
-- **Schedule:** when the next test day is due, or how overdue it is.
+- **Schedule:** the test week this week, the next test week, or the week it is
+  overdue since.
 
 ## 4. Local-first client and sync
 
@@ -127,12 +129,14 @@ and the Origin check; the body is limited to 512 KiB.
 
 ```ts
 type SyncRequest = {
+  expectedUserId: string; // the device log's user; another session user gets 409
   cursor: number; // last serverSeq seen, 0 = from start
   push: Envelope[]; // pending events, at most 200, HLC order
   build: string;
 };
 
 type SyncResponse = {
+  logId: string; // the server log's identity; a change means reset or restored
   acknowledged: { id: Hlc; serverSeq: number }[];
   rejected: {
     id: Hlc;
@@ -151,8 +155,16 @@ type SyncResponse = {
   retries idempotent. A different digest is `id-conflict`.
 - **Pull:** after the push, page until `hasMore` is false. The client stores the
   pulled events and the new cursor in one IndexedDB transaction.
-- **Rejected events** leave the projection and appear in a "not synced" notice.
-  With a shared catalogue, a rejection means a bug or tampering.
+- **Rejected events:** `invalid`, `too-large` and `id-conflict` are final; the
+  events leave the projection and are listed under "Not synced". With a shared
+  catalogue, they mean a bug or tampering. `unknown-type` (an older server) and
+  `actor-mismatch` stay pending and are retried.
+- **Account mismatch:** a 409 keeps the pending events and asks to sign in as the
+  log's user.
+- **Oversized pushes:** a 413 halves the batch down to one event; a single event
+  still too large is rejected as `too-large`.
+- **Server reset:** a changed `logId` makes the device forget its acknowledgements
+  and cursor and push and pull everything again.
 - **When:** on start, 1.5 s after an append, on `online`, when the page becomes
   visible and every 60 s while visible. One tab syncs at a time through
   `navigator.locks`; a `BroadcastChannel` tells other tabs to re-read.
@@ -294,8 +306,9 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   end-to-end test against the production stack.
 - **From phases 3 and 4, as the dummy needs them:** exercises with primary and
   secondary contributions (add, edit, archive), session logging with sets, the
-  week strip, session list and 28-day distribution; the default 28-day cadence
-  with "due", "overdue" and "next test"; per-track charts with the target line,
+  week strip, session list and 28-day distribution; test weeks every 4 to 10 ISO
+  weeks with "this week", "overdue since" and "next test week", and the cadence
+  setting in Manage; per-track charts with the target line,
   protocol-revision markers and dashed variant series; the goal table.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
@@ -306,8 +319,8 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   projection exist); editing notes, load and RPE of an existing session; the
   12-hour rule for sessions left open (the logger always finishes sessions, so
   none arise yet).
-- **Phase 4:** editing the cadence and anchor (`schedule.test-cadence-set` exists
-  in the catalogue but has no UI); creating variant tracks, revising a protocol
+- **Phase 4:** choosing the anchor week in the UI (the cadence is editable; the
+  anchor stays the first test week or the current week); creating variant tracks, revising a protocol
   and renaming or archiving metrics in the UI.
 - **Phase 5:** unchanged.
 - **Smaller gaps:** the meta store does not hold the last user or build ID (the

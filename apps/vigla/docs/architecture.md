@@ -12,7 +12,7 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`.             |
 | `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                              |
-| `src/server/`    | `schema.ts` (events table), `store.ts` (push, pull, erase), `index.ts` (`createRoutes`).                                                                                        |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                |
 | `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. |
 | `public/`        | `manifest.webmanifest` and icons.                                                                                                                                               |
 
@@ -29,17 +29,23 @@ cached user and a `rememberUser` callback that stores the last user through
   is the local ISO time with offset; its first ten characters are the local date.
 - **Catalogue.** `readPayload` validates a payload with the schema for its version
   and upcasts it to the latest version. Unknown types or versions are kept raw and
-  reported as `unknown` in the projection.
+  reported as `unknown` in the projection. The schemas take their bounds from the
+  exported `limits` and `cadenceWeeks`, which the client forms use too.
+  `stampEvents` throws `InvalidEventError` for a draft or envelope its schema
+  rejects, so an invalid event cannot be created.
 - **Projection.** `project(events)` sorts by HLC and folds. It never throws.
-  Definitions use last edit wins by HLC. A void always wins. A later `goal.set`
+  Definitions use last edit wins by HLC; only the first `track.defined` or
+  `metric.defined` for an ID counts, later ones change nothing. A void always wins. A later `goal.set`
   retires the previous active goal on the same track as `replaced`. The latest
   skip or result decides a test-day entry. Events for unknown entities are kept as
   orphans. Permutation tests check that the arrival order does not matter.
 - **Presets.** Seven metrics and tracks with deterministic `preset:` IDs and the
   fixed interleaved test order. The client emits them once, after the first sync
   confirms an empty log; concurrent seeding collapses on the shared IDs.
-- **Progress.** `goalSummary`, `goalTable`, `schedule` (28 days from the first
-  completed test day unless a cadence event sets an anchor) and
+- **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
+  default, from the week of the first completed test day unless a cadence event
+  sets the cadence and anchor week; completed test days satisfy due weeks in, after
+  or before them as described in the decisions) and
   `trainingDistribution` (primary sets count 1, secondary 0.5). Everything takes
   `today` as an argument.
 
@@ -48,12 +54,18 @@ cached user and a `rememberUser` callback that stores the last user through
 - One `events` table in `vigla.sqlite`, `server_seq` autoincrement, unique HLC `id`,
   raw payload JSON and a SHA-256 digest of the canonical event. A trigger aborts
   every `UPDATE`.
+- A one-row `server_log` table holds a random log ID that the migration creates
+  once. A reset or new file gets a new ID. A file restored from a backup keeps the
+  backup's ID; after such a restore, give the row a new random ID so devices push
+  again.
 - `POST /api/vigla/sync`: no-store, 503 until ready, Origin check (403), body
-  limit 512 KiB (413), session required (401), request schema (400). Push and
-  pull run in one transaction per request. Each pushed event is classified as
-  acknowledged (new or identical retry) or rejected (`invalid`, `unknown-type`,
-  `actor-mismatch`, `id-conflict`, `too-large`). Pull returns up to 500 of the
-  user's events after the cursor. The response is validated before sending.
+  limit 512 KiB (413), session required (401), request schema (400), and 409 when
+  `expectedUserId` is not the session user, before anything is pushed or pulled.
+  Push and pull run in one transaction per request. Each pushed event is
+  classified as acknowledged (new or identical retry) or rejected (`invalid`,
+  `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8 KiB of
+  UTF-8). Pull returns up to 500 of the user's events after the cursor. Every
+  response carries the `logId` and is validated before sending.
 - The route calls the shared `renewSession`. When the shared auth service extends
   the session, the cookie is set again.
 - `erase(userId)` deletes a user's rows. No HTTP route exposes it yet.
@@ -64,11 +76,14 @@ cached user and a `rememberUser` callback that stores the last user through
 
 `event-store.ts` opens `droch-vigla-<userId>` with an `events` store (key
 `event.id`, unique `serverSeq` index) and a `meta` store (device ID, HLC state,
-cursor). `append` stamps drafts and writes them with the new HLC state in one
-transaction. `applySync` writes acknowledgements, rejections, pulled events, the
-merged HLC and the cursor in one transaction. A record is
-`{ event, tags, serverSeq?, rejected? }`; `rejected` is derived from the server's
-answer and removes the event from the projection.
+cursor, server log ID). `append` validates the drafts, stamps them, checks each
+event's UTF-8 size and writes them with the new HLC state in one transaction; an
+invalid event aborts it. `applySync` writes acknowledgements, final rejections,
+pulled events, the merged HLC and the cursor in one transaction. `adoptLog`
+stores a new server log ID and, when it replaces another, clears every
+`serverSeq` and the cursor. A record is `{ event, tags, serverSeq?, rejected? }`;
+`rejected` holds a final reason from the server and removes the event from the
+projection. Such events are listed under "Not synced" in the sync sheet.
 
 The app keeps all records in a signal and re-projects in memory after each append
 or sync. This is fast enough for the expected volume (about 15k events a year).
@@ -80,19 +95,31 @@ or sync. This is fast enough for the expected volume (about 15k events a year).
 deduplicates triggers while a request runs, ignores stale completions by request
 ID and backs off from 1 s up to 60 s. `sync-commands.ts` runs the push/pull loop
 under `navigator.locks` (`vigla-sync-<userId>`) and validates every response.
+Each request names the log's user. A 413 halves the push batch for the rest of
+that sync, down to one event, which is then rejected as `too-large`. Retryable
+rejections (`unknown-type`, `actor-mismatch`) stay pending and are held back for
+the rest of the sync; `unknown-type` shows "The server is older than this app".
+A changed log ID discards that answer, resets the device log's acknowledgements
+and cursor, and pushes and pulls everything again.
 
 Triggers: start, 1.5 s after the first unsynced append, `online`, the page becoming
 visible, and every 60 s while visible. After a sync that changed data, a
 `BroadcastChannel` tells this user's other tabs to re-read the log. A 401 keeps
-local events and returns to sign-in with the shared expired-session message.
+local events and returns to sign-in with the shared expired-session message. A
+409 does the same with a message asking to sign in as this log's user.
 
 ### Screens
 
 The router has base `/vigla` and the routes `/`, `/training`, `/training/log`,
 `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
 `test-day-model.ts` (steps, drafts, stopwatch, skip with reason, summary,
-completion with a pending guard) and `sync-model.ts`. Forms build events through
-the pure helpers in `forms.ts`. Sheets use native `<dialog>` elements.
+completion with a pending guard; Save stops a running stopwatch) and
+`sync-model.ts`. Forms build events through the pure helpers in `forms.ts`, which
+check the schema bounds. Every other save (goal, correction, void, exercise,
+archive, cadence, session, starting a test day) goes through `save-model.ts`: one
+append in flight per form, buttons disabled while saving, stale completions
+ignored and failures shown as a toast; `save-action.ts` is its adapter. Manage
+sets the test cadence (4–10 weeks). Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
@@ -124,13 +151,18 @@ connection.
 
 ## Tests
 
-- Domain: HLC, catalogue and upcasting, projection invariants (order permutations,
-  last edit wins, void wins, concurrent goals, orphans, unknown events, protocol
-  revisions), the lifecycle of every entity type, progress values.
-- Server: idempotent push, ID conflicts, per-event rejection, paging, user
-  isolation, guards, session renewal cookie, the update trigger and erasure.
-- Client: sync model races and backoff, the sync loop and lock, test-day
-  transitions, form event builders, chart geometry, formatting, and the service
+- Domain: HLC, catalogue and upcasting, refusing invalid drafts, projection
+  invariants (order permutations, last edit wins, void wins, concurrent goals,
+  orphans, unknown events, protocol revisions, repeated definitions), the
+  lifecycle of every entity type, progress values and the week schedule (in-week,
+  late, early and repeated test days, cadences 4–10).
+- Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
+  paging, user isolation, 409 for another account's session, the log ID, guards,
+  session renewal cookie, the update trigger and erasure.
+- Client: sync model races and backoff, the sync loop (413 halving, final and
+  retryable rejections, log ID reset) and lock, test-day transitions including
+  saving a running stopwatch, the save model (double taps, stale completions),
+  form event builders at the schema bounds, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
   The build step is tested against a temporary build output.
 - Browser (`e2e/vigla.spec.ts`, production stack): sign-in, presets, goals, a
