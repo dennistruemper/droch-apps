@@ -1,3 +1,4 @@
+import { cadenceWeeks } from "./events.ts";
 import type { Goal, Projection, Result, TestDay, Track } from "./projection.ts";
 
 const dayMs = 86400000;
@@ -11,7 +12,16 @@ export function daysBetween(from: string, to: string) {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / dayMs);
 }
 
-export const defaultCadenceDays = 28;
+/** The Monday of the ISO week (Monday–Sunday) that contains a date. */
+export function weekStart(date: string) {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+
+  return addDays(date, -((weekday + 6) % 7));
+}
+
+export function weeksBetween(fromWeek: string, toWeek: string) {
+  return Math.round(daysBetween(fromWeek, toWeek) / 7);
+}
 
 export function trackName(projection: Projection, trackId: string) {
   const track = projection.tracks.get(trackId);
@@ -52,31 +62,56 @@ export function openTestDay(projection: Projection): TestDay | null {
 }
 
 export type Schedule = {
-  everyDays: number;
-  anchorDate: string | null;
+  everyWeeks: number;
+  /** Monday of the first due week; null until a test day or an explicit cadence exists. */
+  anchorWeek: string | null;
   lastTestDate: string | null;
-  nextDue: string;
-  /** Negative when overdue. */
-  daysUntil: number;
+  /** Monday of the earliest due week no test day satisfies; overdue when in the past. */
+  dueWeek: string;
+  /** Whole weeks from this week to `dueWeek`; 0 this week, negative when overdue. */
+  weeksUntil: number;
 };
 
-/** Test days are due every N days from an anchor; the first test day is the default anchor. */
+/**
+ * Test weeks are every N-th ISO week from the anchor week (by default the week of the
+ * first completed test day). The grid never moves. Completed test days in date order
+ * satisfy due weeks: a day in or after unsatisfied due weeks satisfies all of them (in
+ * the week, or late), and a day before the next due week satisfies that one (early).
+ */
 export function schedule(projection: Projection, today: string): Schedule {
-  const history = [...projection.testDays.values()]
+  const dates = [...projection.testDays.values()]
     .filter((day) => day.completed)
-    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+    .map((day) => day.date)
+    .sort();
 
-  const everyDays = projection.cadence?.everyDays ?? defaultCadenceDays;
-  const anchorDate = projection.cadence?.anchorDate ?? history[0]?.date ?? null;
-  const lastTestDate = history.at(-1)?.date ?? null;
+  const everyWeeks = projection.cadence?.everyWeeks ?? cadenceWeeks.default;
+  const anchorWeek = projection.cadence?.anchorWeek ?? (dates[0] ? weekStart(dates[0]) : null);
+  const lastTestDate = dates.at(-1) ?? null;
+  const thisWeek = weekStart(today);
 
-  if (!anchorDate) return { everyDays, anchorDate, lastTestDate, nextDue: today, daysUntil: 0 };
+  if (!anchorWeek)
+    return { everyWeeks, anchorWeek, lastTestDate, dueWeek: thisWeek, weeksUntil: 0 };
 
-  const after = lastTestDate && lastTestDate >= anchorDate ? lastTestDate : addDays(anchorDate, -1);
-  const periods = Math.floor(daysBetween(anchorDate, after) / everyDays) + 1;
-  const nextDue = addDays(anchorDate, Math.max(0, periods) * everyDays);
+  // Due weeks 0 … satisfied-1 are satisfied; satisfaction always grows as a prefix.
+  let satisfied = 0;
 
-  return { everyDays, anchorDate, lastTestDate, nextDue, daysUntil: daysBetween(today, nextDue) };
+  for (const date of dates) {
+    const week = weeksBetween(anchorWeek, weekStart(date));
+    const latestDue = week >= 0 ? Math.floor(week / everyWeeks) : -1;
+
+    if (latestDue >= satisfied) satisfied = latestDue + 1;
+    else if (week < 0 || week % everyWeeks !== 0) satisfied++;
+  }
+
+  const dueWeek = addDays(anchorWeek, satisfied * everyWeeks * 7);
+
+  return {
+    everyWeeks,
+    anchorWeek,
+    lastTestDate,
+    dueWeek,
+    weeksUntil: weeksBetween(thisWeek, dueWeek),
+  };
 }
 
 export type Cell =

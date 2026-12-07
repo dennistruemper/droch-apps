@@ -108,7 +108,7 @@ export function Training() {
 
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
-  const dueToday = () => schedule(vigla.projection(), vigla.today()).daysUntil <= 0;
+  const dueToday = () => schedule(vigla.projection(), vigla.today()).weeksUntil <= 0;
 
   return (
     <Screen>

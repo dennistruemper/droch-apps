@@ -11,6 +11,9 @@ const utc = (date: string) => new Date(`${date}T12:00:00Z`);
 /** "1 change", "3 changes". */
 export const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`;
 
+/** "1 week", "3 weeks". */
+export const weeks = (count: number) => `${count} ${count === 1 ? "week" : "weeks"}`;
+
 const areas: Record<string, string> = {
   metric: "Metric",
   track: "Track",

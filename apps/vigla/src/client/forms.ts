@@ -1,6 +1,9 @@
 import {
+  cadenceWeeks,
   limits,
   localIso,
+  weekStart,
+  type Schedule,
   type Contribution,
   type EventDraft,
   type Goal,
@@ -268,6 +271,34 @@ export function voidResultEvents(
       {
         type: "test.result-voided",
         payload: { resultId: result.id, ...(text ? { reason: text } : {}) },
+      },
+    ],
+  };
+}
+
+/** Set the test cadence; the anchor week stays, or becomes this week before any test day. */
+export function cadenceEvents(
+  current: Pick<Schedule, "everyWeeks" | "anchorWeek">,
+  explicit: boolean,
+  everyWeeks: string,
+  today: string,
+): Checked<EventDraft[]> {
+  const value = Number(everyWeeks);
+
+  if (!Number.isInteger(value) || value < cadenceWeeks.min || value > cadenceWeeks.max)
+    return {
+      ok: false,
+      error: `Choose every ${cadenceWeeks.min} to ${cadenceWeeks.max} weeks.`,
+    };
+
+  if (explicit && value === current.everyWeeks) return { ok: true, value: [] };
+
+  return {
+    ok: true,
+    value: [
+      {
+        type: "schedule.test-cadence-set",
+        payload: { everyWeeks: value, anchorWeek: current.anchorWeek ?? weekStart(today) },
       },
     ],
   };

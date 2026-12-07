@@ -8,6 +8,7 @@ import {
   type Goal,
 } from "../domain/index.ts";
 import {
+  cadenceEvents,
   correctionEvents,
   exerciseEvents,
   goalEvents,
@@ -228,6 +229,7 @@ describe("form bounds", () => {
   const result = { id: "r" };
   const reps = { kind: "reps" as const, rubric: null };
   const duration = { kind: "duration" as const, rubric: null };
+  const current = { everyWeeks: 4, anchorWeek: "2026-11-30" };
 
   // Each pair is the largest accepted input and the smallest refused one.
   const cases: [string, () => Checked<EventDraft[]>, () => Checked<EventDraft[]>][] = [
@@ -307,6 +309,11 @@ describe("form bounds", () => {
       () => voidResultEvents(result, "r".repeat(limits.reason)),
       () => voidResultEvents(result, "r".repeat(limits.reason + 1)),
     ],
+    [
+      "cadence",
+      () => cadenceEvents(current, true, "10", "2026-12-07"),
+      () => cadenceEvents(current, true, "11", "2026-12-07"),
+    ],
   ];
 
   it.each(cases)(
@@ -333,5 +340,22 @@ describe("form bounds", () => {
         },
       ],
     });
+  });
+
+  it("keeps the anchor week when the cadence changes and anchors at this week otherwise", () => {
+    expect(cadenceEvents(current, true, "6", "2027-02-10")).toEqual({
+      ok: true,
+      value: [
+        {
+          type: "schedule.test-cadence-set",
+          payload: { everyWeeks: 6, anchorWeek: "2026-11-30" },
+        },
+      ],
+    });
+    expect(cadenceEvents(current, true, "4", "2027-02-10")).toEqual({ ok: true, value: [] });
+    // Before any test day the anchor is this week (Monday 2026-12-07).
+    expect(
+      cadenceEvents({ everyWeeks: 4, anchorWeek: null }, false, "4", "2026-12-10"),
+    ).toMatchObject({ value: [{ payload: { everyWeeks: 4, anchorWeek: "2026-12-07" } }] });
   });
 });

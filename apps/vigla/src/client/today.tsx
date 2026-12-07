@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   activeGoals,
+  addDays,
   daysBetween,
   goalTable,
   openTestDay,
@@ -22,6 +23,7 @@ import {
   monthShort,
   relativeTime,
   signed,
+  weeks,
 } from "./format.ts";
 
 function CellValue(props: { cell: Cell }) {
@@ -100,15 +102,10 @@ export function Today() {
     }));
   }
 
-  const dueLabel = () => {
-    const days = due().daysUntil;
-
-    if (days === 0) return "Test day · due today";
-
-    return days < 0
-      ? `Test day · overdue by ${-days} ${days === -1 ? "day" : "days"}`
-      : "Next test day";
-  };
+  const dueLabel = () =>
+    due().weeksUntil < 0
+      ? `Test week: overdue since week of ${monthDay(due().dueWeek)}`
+      : "Test week: this week";
 
   return (
     <Screen>
@@ -132,18 +129,20 @@ export function Today() {
           when={open()}
           fallback={
             <Show
-              when={due().daysUntil <= 0}
+              when={due().weeksUntil <= 0}
               fallback={
                 <article class="due done">
                   <span class="kicker">
                     {due().lastTestDate
                       ? `Test day · last on ${monthDay(due().lastTestDate!)}`
-                      : dueLabel()}
+                      : "Test week"}
                   </span>
-                  <h2>Next test {monthDay(due().nextDue)}</h2>
+                  <h2>
+                    Next test week: week of {monthDay(due().dueWeek)} (in {weeks(due().weeksUntil)})
+                  </h2>
                   <p class="note">
-                    Every {due().everyDays} days. In {due().daysUntil}{" "}
-                    {due().daysUntil === 1 ? "day" : "days"}.
+                    A test week every {weeks(due().everyWeeks)}, Monday to Sunday (
+                    {monthDay(due().dueWeek)} – {monthDay(addDays(due().dueWeek, 6))}).
                   </p>
                 </article>
               }

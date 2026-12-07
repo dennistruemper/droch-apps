@@ -80,7 +80,7 @@ describe("projection lifecycles", () => {
           { type: "metric.defined", payload: { metricId: "preset:push-up", name: "Push-up" } },
           {
             type: "schedule.test-cadence-set",
-            payload: { everyDays: 21, anchorDate: "2026-12-01" },
+            payload: { everyWeeks: 6, anchorWeek: "2026-11-30" },
           },
         ],
       ),
@@ -106,7 +106,7 @@ describe("projection lifecycles", () => {
       archived: true,
     });
     expect([...projection.exercises.get("e1")!.contributions]).toEqual([[hang, "secondary"]]);
-    expect(projection.cadence).toEqual({ everyDays: 21, anchorDate: "2026-12-01" });
+    expect(projection.cadence).toEqual({ everyWeeks: 6, anchorWeek: "2026-11-30" });
     expect(projection.orphans).toEqual([]);
   });
 

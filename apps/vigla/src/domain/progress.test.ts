@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stampEvents, type DomainEvent, type EventDraft } from "./events.ts";
+import { readPayload, stampEvents, type DomainEvent, type EventDraft } from "./events.ts";
 import { presetEvents } from "./presets.ts";
 import { project } from "./projection.ts";
 import { addDays, goalTable, schedule, trackName, trainingDistribution } from "./progress.ts";
@@ -165,35 +165,82 @@ describe("goal progress", () => {
 });
 
 describe("test schedule", () => {
-  it("is due immediately before the first test day", () => {
-    expect(schedule(project([]), "2026-12-06")).toMatchObject({
-      nextDue: "2026-12-06",
-      daysUntil: 0,
+  const due = (events: readonly DomainEvent[], today: string) => {
+    const { dueWeek, weeksUntil } = schedule(project(events), today);
+
+    return { dueWeek, weeksUntil };
+  };
+
+  it("is due this week before the first test day", () => {
+    expect(schedule(project([]), "2026-12-10")).toMatchObject({
+      everyWeeks: 4,
+      anchorWeek: null,
+      dueWeek: "2026-12-07",
+      weeksUntil: 0,
     });
   });
 
-  it("repeats every 28 days from the first test day and reports overdue days", () => {
-    const projection = project(history().events);
-    expect(schedule(projection, "2026-11-20")).toMatchObject({
-      anchorDate: "2026-09-13",
+  it("repeats every 4 ISO weeks from the week of the first test day", () => {
+    // Test days on Sundays 2026-09-13, 10-11 and 11-08: weeks 0, 4 and 8.
+    const { events } = history();
+    expect(schedule(project(events), "2026-11-20")).toMatchObject({
+      anchorWeek: "2026-09-07",
       lastTestDate: "2026-11-08",
-      nextDue: "2026-12-06",
-      daysUntil: 16,
+      dueWeek: "2026-11-30",
+      weeksUntil: 2,
     });
-    expect(schedule(projection, "2026-12-09").daysUntil).toBe(-3);
+    expect(due(events, "2026-12-06")).toEqual({ dueWeek: "2026-11-30", weeksUntil: 0 });
+    expect(due(events, "2026-12-09")).toEqual({ dueWeek: "2026-11-30", weeksUntil: -1 });
   });
 
-  it("keeps the anchor cadence after a late test day and honours an explicit cadence", () => {
+  it("counts a test day anywhere in the due week, and only once", () => {
+    const { events, write } = history();
+    testDay(write, "dec", "2026-12-06", [[pushUps, 39]]);
+    expect(due(events, "2026-12-06")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 4 });
+
+    // A second test day in the same, satisfied week does not count for the next one.
+    testDay(write, "dec-again", "2026-12-01", [[pushUps, 40]]);
+    expect(due(events, "2026-12-07").dueWeek).toBe("2026-12-28");
+  });
+
+  it("lets a late test day satisfy the overdue weeks without moving the grid", () => {
     const { events, write } = history();
     testDay(write, "dec", "2026-12-09", [[pushUps, 39]]);
-    expect(schedule(project(events), "2026-12-10").nextDue).toBe("2027-01-03");
-    write("2026-12-10", [
-      { type: "schedule.test-cadence-set", payload: { everyDays: 14, anchorDate: "2026-12-14" } },
+    expect(due(events, "2026-12-10")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 3 });
+
+    // Missing two test weeks: one late test day catches up on both.
+    const missed = history();
+    testDay(missed.write, "jan", "2027-01-06", [[pushUps, 39]]);
+    expect(due(missed.events, "2027-01-06")).toEqual({ dueWeek: "2027-01-25", weeksUntil: 3 });
+  });
+
+  it("lets an early test day satisfy the next due week", () => {
+    const { events, write } = history();
+    // Thursday of the week before the test week of 2026-11-30.
+    testDay(write, "early", "2026-11-26", [[pushUps, 39]]);
+    expect(due(events, "2026-11-27")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 5 });
+    expect(due(events, "2026-12-01")).toEqual({ dueWeek: "2026-12-28", weeksUntil: 4 });
+  });
+
+  it("honours an explicit cadence of 4 to 10 weeks and its anchor week", () => {
+    const { events, write } = log();
+    write("2026-11-28", [
+      { type: "schedule.test-cadence-set", payload: { everyWeeks: 6, anchorWeek: "2026-11-30" } },
     ]);
-    expect(schedule(project(events), "2026-12-10")).toMatchObject({
-      nextDue: "2026-12-14",
-      everyDays: 14,
+    expect(schedule(project(events), "2026-11-28")).toMatchObject({
+      everyWeeks: 6,
+      anchorWeek: "2026-11-30",
+      dueWeek: "2026-11-30",
+      weeksUntil: 1,
     });
+    testDay(write, "first", "2026-12-02", [[pushUps, 20]]);
+    expect(due(events, "2026-12-02")).toEqual({ dueWeek: "2027-01-11", weeksUntil: 6 });
+
+    const cadence = (everyWeeks: number, anchorWeek = "2026-11-30") =>
+      readPayload("schedule.test-cadence-set", 1, { everyWeeks, anchorWeek }).ok;
+
+    expect([3, 4, 10, 11].map((weeks) => cadence(weeks))).toEqual([false, true, true, false]);
+    expect(cadence(4, "2026-12-01")).toBe(false);
   });
 });
 

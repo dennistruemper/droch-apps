@@ -111,7 +111,7 @@ export type Projection = {
   trackOrder: readonly string[];
   goals: ReadonlyMap<string, Goal>;
   exercises: ReadonlyMap<string, Exercise>;
-  cadence: { everyDays: number; anchorDate: string } | null;
+  cadence: { everyWeeks: number; anchorWeek: string } | null;
   testDays: ReadonlyMap<string, TestDay>;
   results: ReadonlyMap<string, Result>;
   sessions: ReadonlyMap<string, Session>;
@@ -347,7 +347,7 @@ export function project(events: readonly Envelope[]): Projection {
       }
 
       case "schedule.test-cadence-set":
-        cadence = { everyDays: event.payload.everyDays, anchorDate: event.payload.anchorDate };
+        cadence = { everyWeeks: event.payload.everyWeeks, anchorWeek: event.payload.anchorWeek };
         break;
       case "test.day-started":
         if (testDays.has(event.payload.testDayId)) {

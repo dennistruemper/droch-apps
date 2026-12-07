@@ -1,10 +1,17 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { AppSettings } from "@repo/shared/settings";
-import { schedule, trackName } from "../domain/index.ts";
+import { cadenceWeeks, schedule, trackName } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { ExerciseSheet, GoalSheet } from "./sheets.tsx";
-import { changes, formatValue, monthDay, monthDayYear, relativeTime } from "./format.ts";
+import { cadenceEvents } from "./forms.ts";
+import { createSaveAction } from "./save-action.ts";
+import { changes, formatValue, monthDay, monthDayYear, relativeTime, weeks } from "./format.ts";
+
+const cadenceChoices = Array.from(
+  { length: cadenceWeeks.max - cadenceWeeks.min + 1 },
+  (_, index) => cadenceWeeks.min + index,
+);
 
 export function Manage() {
   const vigla = useContext(ViglaContext);
@@ -40,7 +47,21 @@ export function Manage() {
     [...vigla.projection().exercises.values()].filter((entry) => !entry.archived),
   );
 
-  const cadence = () => schedule(vigla.projection(), vigla.today());
+  const cadence = createMemo(() => schedule(vigla.projection(), vigla.today()));
+  const savedWeeks = createMemo(() => String(cadence().everyWeeks));
+  const [everyWeeks, setEveryWeeks] = createSignal(() => savedWeeks());
+
+  const cadenceAction = createSaveAction<"cadence">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: () => vigla.toast("Test cadence saved"),
+  });
+
+  function saveCadence() {
+    cadenceAction.submit("cadence", () =>
+      cadenceEvents(cadence(), vigla.projection().cadence !== null, everyWeeks(), vigla.today()),
+    );
+  }
 
   return (
     <Screen>
@@ -99,6 +120,36 @@ export function Manage() {
       </section>
 
       <section>
+        <h2 class="sec-h">Test cadence</h2>
+        <article class="stack">
+          <label>
+            Test week every
+            <select
+              value={everyWeeks()}
+              onChange={(event) => setEveryWeeks(event.currentTarget.value)}
+            >
+              <For each={cadenceChoices}>
+                {(count) => <option value={String(count)}>{weeks(count)}</option>}
+              </For>
+            </select>
+          </label>
+          <small>
+            Weeks run Monday to Sunday, counted from{" "}
+            {cadence().anchorWeek
+              ? `the week of ${monthDayYear(cadence().anchorWeek!)}`
+              : "the week of your first test day"}
+            . A test day anywhere in a test week counts; an early one counts for the next test week.
+          </small>
+          <Show when={cadenceAction.error()}>
+            <p role="alert">{cadenceAction.error()}</p>
+          </Show>
+          <button type="button" class="ghost" disabled={cadenceAction.busy()} onClick={saveCadence}>
+            Save cadence
+          </button>
+        </article>
+      </section>
+
+      <section>
         <h2 class="sec-h">Sync &amp; devices</h2>
         <article class="stack">
           <div class="sync-line">
@@ -141,13 +192,6 @@ export function Manage() {
             Sign out
           </button>
         </article>
-        <small>
-          Test cadence: every {cadence().everyDays} days
-          {cadence().anchorDate
-            ? ` from ${monthDayYear(cadence().anchorDate!)}`
-            : ", starting with your first test day"}
-          .
-        </small>
         <a class="plain-link" href="/">
           ← All apps
         </a>

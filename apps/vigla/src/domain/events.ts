@@ -30,9 +30,18 @@ export const limits = {
   plannedTracks: 40,
 } as const;
 
+/** Test weeks repeat every N ISO weeks. */
+export const cadenceWeeks = { min: 4, max: 10, default: 4 } as const;
+
 const name = z.string().trim().min(1).max(limits.name);
 const note = z.string().max(limits.note);
 const dateSchema = z.iso.date();
+
+/** The Monday that starts an ISO week. */
+const mondaySchema = dateSchema.refine(
+  (date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1,
+  "Expected the Monday of an ISO week",
+);
 
 const rubricSchema = z
   .array(z.string().trim().min(1).max(limits.criterion))
@@ -103,8 +112,8 @@ export const payloadSchemas = {
   }),
   "exercise.contribution-removed": z.strictObject({ exerciseId: idSchema, trackId: idSchema }),
   "schedule.test-cadence-set": z.strictObject({
-    everyDays: z.number().int().min(7).max(91),
-    anchorDate: dateSchema,
+    everyWeeks: z.number().int().min(cadenceWeeks.min).max(cadenceWeeks.max),
+    anchorWeek: mondaySchema,
   }),
   "test.day-started": z.strictObject({
     testDayId: idSchema,
