@@ -1139,3 +1139,13 @@
   gap: var(--space-sm);
   margin-top: var(--space-sm);
 }
+
+/* Score goal slider */
+.score-target {
+  display: grid;
+  gap: var(--space-sm);
+}
+.score-target input[type="range"] {
+  width: 100%;
+  accent-color: currentColor;
+}

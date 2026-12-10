@@ -49,6 +49,21 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
   const [baseline, setBaseline] = createSignal(() => savedBaseline());
   const [confirm, setConfirm] = createSignal<"none" | "retire" | "void">("none");
 
+  /** Score tracks pick a target from 1 to the rubric maximum on a slider. */
+  const scoreMax = createMemo(() => {
+    const current = track();
+
+    return current?.kind === "score" && current.rubric?.length ? current.rubric.length * 2 : null;
+  });
+
+  const scoreTarget =(maximum: number) => {
+    const value = Number(target());
+
+    return Number.isInteger(value) && value >= 1 && value <= maximum
+      ? String(value)
+      : String(maximum);
+  };
+
   const action = createSaveAction<"set" | "change" | "reached" | "abandoned" | "void">({
     append: (drafts) => vigla.append(drafts),
     toast: vigla.toast,
@@ -71,7 +86,7 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
       goalEvents(
         {
           trackId: props.trackId,
-          target: target(),
+          target: scoreMax() ? scoreTarget(scoreMax()!) : target(),
           targetDate: targetDate(),
           baselineResultId: baseline(),
         },
@@ -97,14 +112,38 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
 
   return (
     <>
-      <label>
-        Target ({track()?.unit})
-        <input
-          inputmode="decimal"
-          value={target()}
-          onInput={(event) => setTarget(event.currentTarget.value)}
-        />
-      </label>
+      <Show
+        when={scoreMax()}
+        fallback={
+          <label>
+            Target ({track()?.unit})
+            <input
+              inputmode="decimal"
+              value={target()}
+              onInput={(event) => setTarget(event.currentTarget.value)}
+            />
+          </label>
+        }
+      >
+        {(maximum) => (
+          <label class="score-target">
+            <span>
+              Target: <strong>{scoreTarget(maximum())}</strong> of {maximum()} points
+            </span>
+            <input
+              type="range"
+              min="1"
+              max={maximum()}
+              step="1"
+              value={scoreTarget(maximum())}
+              onInput={(event) => setTarget(event.currentTarget.value)}
+            />
+            <span class="note">
+              {track()?.rubric?.length} criteria, each scored 0 (no), 1 (partly) or 2 (yes).
+            </span>
+          </label>
+        )}
+      </Show>
       <label>
         Target date
         <input
