@@ -62,7 +62,7 @@ export function openTestDay(projection: Projection): TestDay | null {
   return open.at(-1) ?? null;
 }
 
-/** A due week from the anchor up to this week: counted, missed, or still open. */
+/** A due week up to this week: counted, missed, or still open. */
 export type DueWeek =
   | { week: string; state: "done"; testDayId: string }
   | { week: string; state: "missed" }
@@ -77,85 +77,169 @@ export type ScheduleStatus =
   | { kind: "next"; week: string; weeksUntil: number };
 
 export type Schedule = {
+  /** The cadence that applies this week. */
   everyWeeks: number;
-  /** Monday of the first due week; null until a test day or an explicit cadence exists. */
-  anchorWeek: string | null;
+  /** Monday of the week from which the current cadence applies; null before any test day or change. */
+  since: string | null;
   lastTestDate: string | null;
   status: ScheduleStatus;
-  /** Due weeks from the anchor up to the most recent one, oldest first. */
+  /** Every due week up to the most recent one, oldest first, across all cadence changes. */
   weeks: DueWeek[];
   /** Completed test days that count for a due week, by test day ID: the due week's Monday. */
   counted: ReadonlyMap<string, string>;
 };
 
 /**
- * Test weeks are every N-th ISO week from the anchor week (by default the week of the
- * first completed test day). The grid never moves. A completed test day can only
- * count for the most recent due week on or before its own week, and exactly one test
- * day counts per due week: the first by HLC. A late test day therefore catches up
- * only on the most recent missed due week; earlier ones stay missed. Test days before
- * the anchor, or in a due period that already has one, count for nothing.
+ * A stretch of weeks with one cadence, from `from` up to the next segment's `from`.
+ * Its due weeks are the weeks on the grid `phase ± k·everyWeeks` within that stretch.
+ */
+type Segment = { from: string; phase: string; everyWeeks: number };
+
+/** The first week on or after `week` on a segment's grid. */
+function gridWeekFrom(segment: Segment, week: string) {
+  const steps = Math.ceil(weeksBetween(segment.phase, week) / segment.everyWeeks);
+
+  return addDays(segment.phase, steps * segment.everyWeeks * 7);
+}
+
+/**
+ * Cadence segments in week order. Before any change, the default cadence runs from
+ * the week of the first completed test day. Each change (in HLC order) starts a new
+ * grid from its own week; it replaces segments starting in or after that week and
+ * leaves earlier weeks on the grid they had.
+ */
+function cadenceSegments(projection: Projection, firstTestWeek: string | null) {
+  const segments: Segment[] = firstTestWeek
+    ? [{ from: firstTestWeek, phase: firstTestWeek, everyWeeks: cadenceWeeks.default }]
+    : [];
+
+  for (const change of projection.cadenceChanges) {
+    const from = weekStart(change.date);
+
+    while (segments.length && segments.at(-1)!.from >= from) segments.pop();
+    segments.push({ from, phase: change.anchorWeek, everyWeeks: change.everyWeeks });
+  }
+
+  return segments;
+}
+
+/** Due weeks on or before `until` (a Monday), oldest first. */
+function dueWeeksUntil(segments: readonly Segment[], until: string) {
+  const weeks: string[] = [];
+
+  segments.forEach((segment, index) => {
+    const end = segments[index + 1]?.from;
+
+    for (
+      let week = gridWeekFrom(segment, segment.from);
+      week <= until && (!end || week < end);
+      week = addDays(week, segment.everyWeeks * 7)
+    )
+      weeks.push(week);
+  });
+
+  return weeks;
+}
+
+/** The first due week after `week`, or null without any segment. */
+function nextDueWeek(segments: readonly Segment[], week: string) {
+  const after = addDays(week, 7);
+
+  for (const [index, segment] of segments.entries()) {
+    const end = segments[index + 1]?.from;
+    const candidate = gridWeekFrom(segment, segment.from > after ? segment.from : after);
+
+    if (!end || candidate < end) return candidate;
+  }
+
+  return null;
+}
+
+/**
+ * Test weeks are every N-th ISO week, 4 by default from the week of the first
+ * completed test day. A cadence change applies from the week it was made: weeks
+ * before it keep the grid they had, so past due weeks never move. A completed test
+ * day can only count for the most recent due week on or before its own week, and
+ * exactly one test day counts per due week: the first by HLC. A late test day
+ * therefore catches up only on the most recent missed due week; earlier ones stay
+ * missed. Test days before the first due week, or in a due period that already has
+ * one, count for nothing.
  */
 export function schedule(projection: Projection, today: string): Schedule {
-  const completed = [...projection.testDays.values()].filter((day) => day.completed);
+  const completed = [...projection.testDays.values()]
+    .filter((day) => day.completed)
+    .sort((a, b) => compareHlc(a.startedAt, b.startedAt));
+
   const dates = completed.map((day) => day.date).sort();
-  const everyWeeks = projection.cadence?.everyWeeks ?? cadenceWeeks.default;
-  const anchorWeek = projection.cadence?.anchorWeek ?? (dates[0] ? weekStart(dates[0]) : null);
   const lastTestDate = dates.at(-1) ?? null;
   const thisWeek = weekStart(today);
+  const segments = cadenceSegments(projection, dates[0] ? weekStart(dates[0]) : null);
+  const current = segments.findLast((segment) => segment.from <= thisWeek) ?? segments[0];
+  const everyWeeks = current?.everyWeeks ?? cadenceWeeks.default;
+  const since = current?.from ?? null;
   const counted = new Map<string, string>();
 
-  if (!anchorWeek)
+  if (!segments.length)
     return {
       everyWeeks,
-      anchorWeek,
+      since,
       lastTestDate,
       status: { kind: "due", week: thisWeek },
       weeks: [],
       counted,
     };
 
-  const dueWeek = (index: number) => addDays(anchorWeek, index * everyWeeks * 7);
+  const lastTestWeek = lastTestDate ? weekStart(lastTestDate) : thisWeek;
+  const due = dueWeeksUntil(segments, lastTestWeek > thisWeek ? lastTestWeek : thisWeek);
+  const byWeek = new Map<string, string>();
 
-  /** The most recent due index on or before a week, or -1 before the anchor. */
-  const dueIndex = (week: string) => {
-    const offset = weeksBetween(anchorWeek, week);
+  for (const day of completed) {
+    const week = weekStart(day.date);
+    const dueWeek = due.findLast((entry) => entry <= week);
 
-    return offset < 0 ? -1 : Math.floor(offset / everyWeeks);
-  };
-
-  const byIndex = new Map<number, string>();
-
-  for (const day of completed.sort((a, b) => compareHlc(a.startedAt, b.startedAt))) {
-    const index = dueIndex(weekStart(day.date));
-
-    if (index < 0 || byIndex.has(index)) continue;
-    byIndex.set(index, day.id);
-    counted.set(day.id, dueWeek(index));
+    if (!dueWeek || byWeek.has(dueWeek)) continue;
+    byWeek.set(dueWeek, day.id);
+    counted.set(day.id, dueWeek);
   }
 
-  const current = dueIndex(thisWeek);
+  const past = due.filter((week) => week <= thisWeek);
 
-  const weeks = Array.from({ length: current + 1 }, (_, index): DueWeek => {
-    const testDayId = byIndex.get(index);
-    const week = dueWeek(index);
+  const weeks = past.map((week, index): DueWeek => {
+    const testDayId = byWeek.get(week);
 
     if (testDayId) return { week, state: "done", testDayId };
 
-    return index < current ? { week, state: "missed" } : { week, state: "open" };
+    return index < past.length - 1 ? { week, state: "missed" } : { week, state: "open" };
   });
 
+  const latest = past.at(-1);
   let status: ScheduleStatus;
 
-  if (current >= 0 && !byIndex.has(current)) {
-    const week = dueWeek(current);
-    status = week === thisWeek ? { kind: "due", week } : { kind: "overdue", since: week };
-  } else {
-    const week = dueWeek(current + 1);
+  if (latest && !byWeek.has(latest))
+    status =
+      latest === thisWeek ? { kind: "due", week: latest } : { kind: "overdue", since: latest };
+  else {
+    const week = nextDueWeek(segments, thisWeek)!;
     status = { kind: "next", week, weeksUntil: weeksBetween(thisWeek, week) };
   }
 
-  return { everyWeeks, anchorWeek, lastTestDate, status, weeks, counted };
+  return { everyWeeks, since, lastTestDate, status, weeks, counted };
+}
+
+/**
+ * The due week a cadence change made today anchors its new grid at. After a counted
+ * due week, the next one follows the new cadence from it (or is this week if that is
+ * already past); a counted test day this week stays on the new grid. Otherwise, with
+ * a due, overdue or no test week yet, the new grid starts with this week.
+ */
+export function cadenceAnchor(current: Schedule, everyWeeks: number, today: string) {
+  const thisWeek = weekStart(today);
+  const last = current.weeks.at(-1);
+
+  if (last?.state !== "done") return thisWeek;
+  const next = addDays(last.week, everyWeeks * 7);
+
+  return next > thisWeek ? next : thisWeek;
 }
 
 /**

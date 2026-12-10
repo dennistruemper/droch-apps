@@ -1,10 +1,10 @@
 import {
   activeGoals,
+  cadenceAnchor,
   cadenceWeeks,
   testDayStart,
   limits,
   localIso,
-  weekStart,
   type Schedule,
   type Contribution,
   type EventDraft,
@@ -279,10 +279,12 @@ export function voidResultEvents(
   };
 }
 
-/** Set the test cadence; the anchor week stays, or becomes this week before any test day. */
+/**
+ * Change the test cadence from this week on. Nothing changes when the cadence is the
+ * one already in effect; earlier weeks keep their grid (see `cadenceAnchor`).
+ */
 export function cadenceEvents(
-  current: Pick<Schedule, "everyWeeks" | "anchorWeek">,
-  explicit: boolean,
+  current: Schedule,
   everyWeeks: string,
   today: string,
 ): Checked<EventDraft[]> {
@@ -294,14 +296,14 @@ export function cadenceEvents(
       error: `Choose every ${cadenceWeeks.min} to ${cadenceWeeks.max} weeks.`,
     };
 
-  if (explicit && value === current.everyWeeks) return { ok: true, value: [] };
+  if (value === current.everyWeeks) return { ok: true, value: [] };
 
   return {
     ok: true,
     value: [
       {
         type: "schedule.test-cadence-set",
-        payload: { everyWeeks: value, anchorWeek: current.anchorWeek ?? weekStart(today) },
+        payload: { everyWeeks: value, anchorWeek: cadenceAnchor(current, value, today) },
       },
     ],
   };

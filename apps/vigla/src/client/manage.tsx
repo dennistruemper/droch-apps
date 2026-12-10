@@ -58,9 +58,7 @@ export function Manage() {
   });
 
   function saveCadence() {
-    cadenceAction.submit("cadence", () =>
-      cadenceEvents(cadence(), vigla.projection().cadence !== null, everyWeeks(), vigla.today()),
-    );
+    cadenceAction.submit("cadence", () => cadenceEvents(cadence(), everyWeeks(), vigla.today()));
   }
 
   return (
@@ -134,11 +132,13 @@ export function Manage() {
             </select>
           </label>
           <small>
-            Weeks run Monday to Sunday, counted from{" "}
-            {cadence().anchorWeek
-              ? `the week of ${monthDayYear(cadence().anchorWeek!)}`
-              : "the week of your first test day"}
-            . A test day anywhere in a test week counts; an early one counts for the next test week.
+            Weeks run Monday to Sunday.{" "}
+            {cadence().since
+              ? `This cadence applies from the week of ${monthDayYear(cadence().since!)}.`
+              : "The first test week is the week of your first test day."}{" "}
+            A test day anywhere in a test week counts; a late one counts only for the most recent
+            missed test week. A new cadence applies from this week on, counted from your last test
+            week; earlier weeks keep the cadence they had.
           </small>
           <Show when={cadenceAction.error()}>
             <p role="alert">{cadenceAction.error()}</p>

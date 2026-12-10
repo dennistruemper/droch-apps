@@ -104,6 +104,15 @@ export type TrainingSet = {
   voided: boolean;
 };
 
+export type CadenceChange = {
+  id: string;
+  /** Local date of the change; the new grid applies from this date's ISO week. */
+  date: string;
+  everyWeeks: number;
+  /** A due week of the new grid (Monday). */
+  anchorWeek: string;
+};
+
 export type Projection = {
   metrics: ReadonlyMap<string, Metric>;
   tracks: ReadonlyMap<string, Track>;
@@ -111,7 +120,8 @@ export type Projection = {
   trackOrder: readonly string[];
   goals: ReadonlyMap<string, Goal>;
   exercises: ReadonlyMap<string, Exercise>;
-  cadence: { everyWeeks: number; anchorWeek: string } | null;
+  /** Every cadence change in HLC order; each applies from the week of its own date. */
+  cadenceChanges: readonly CadenceChange[];
   testDays: ReadonlyMap<string, TestDay>;
   results: ReadonlyMap<string, Result>;
   sessions: ReadonlyMap<string, Session>;
@@ -147,7 +157,7 @@ export function project(events: readonly Envelope[]): Projection {
   const sets = new Map<string, TrainingSet>();
   const unknown: Envelope[] = [];
   const orphans: DomainEvent[] = [];
-  let cadence: Projection["cadence"] = null;
+  const cadenceChanges: CadenceChange[] = [];
 
   for (const raw of canonicalOrder(events)) {
     const event = upcast(raw);
@@ -348,7 +358,12 @@ export function project(events: readonly Envelope[]): Projection {
       }
 
       case "schedule.test-cadence-set":
-        cadence = { everyWeeks: event.payload.everyWeeks, anchorWeek: event.payload.anchorWeek };
+        cadenceChanges.push({
+          id: event.id,
+          date,
+          everyWeeks: event.payload.everyWeeks,
+          anchorWeek: event.payload.anchorWeek,
+        });
         break;
       case "test.day-started":
         if (testDays.has(event.payload.testDayId)) {
@@ -556,7 +571,7 @@ export function project(events: readonly Envelope[]): Projection {
     trackOrder: [...presets, ...definitionOrder.filter((id) => !presets.includes(id))],
     goals,
     exercises,
-    cadence,
+    cadenceChanges,
     testDays,
     results,
     sessions,

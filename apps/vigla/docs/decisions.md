@@ -135,9 +135,21 @@ often cannot distort the picture.
 ### Test weeks
 
 Test days are organised by ISO weeks (Monday to Sunday). A test is due in every
-N-th week; N is set in Manage from 4 to 10 weeks and defaults to 4. The anchor is
-the week of the first test day unless the cadence event sets one. The grid of due
-weeks stays fixed to the anchor.
+N-th week; N is set in Manage from 4 to 10 weeks and defaults to 4. Without a
+cadence change the grid starts at the week of the first completed test day.
+
+A cadence change applies only from the week it was made (the local date of the
+event). Weeks before it keep the grid they had, so past due weeks, counted test
+days and missed weeks never change. Each change starts a new grid segment from
+its own week; changes apply in HLC order, and a later one replaces segments that
+start in or after its week. The first due week of the new segment is:
+
+- after a counted due week D: D plus the new cadence, or this week if that is
+  already past. A test day counted this week stays counted for this week;
+- otherwise (this week due, overdue, or no test day yet): this week. A missed
+  due week before the change stays missed.
+
+Choosing the same cadence again changes nothing.
 
 - Exactly one test day counts per due week.
 - A test day can only start in a due week, or later if that due week was missed:
@@ -156,11 +168,17 @@ test week: week of <Monday> (in N weeks)" without a start button. The goal page
 lists missed due weeks as "missed" between its test days.
 `schedule.test-cadence-set` carries `{everyWeeks, anchorWeek}` (a Monday). It
 replaced `{everyDays, anchorDate}` in version 1 before the first release, without
-an upcaster.
+an upcaster. `anchorWeek` is one due week of the new grid, chosen by the client as
+above; the grid runs every `everyWeeks` weeks through it, but only from the week
+of the event's own date onward. Before the first release the anchor was the
+original anchor and a change re-gridded all history; version 1 changed meaning in
+place, without a new version, because it was still unreleased.
 
 **Why:** a week is easier to plan around than an exact day. One test day per due
 week keeps test days comparable and evenly spaced; late test days must not shift
-the grid or catch up on weeks long past.
+the grid or catch up on weeks long past. Re-gridding history on a cadence change
+turned past test days into "missed" or uncounted weeks; continuing from the last
+counted week matches "the next test is N weeks after the last one".
 
 ### Information, not evaluation
 
@@ -247,11 +265,14 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   final: the events leave the projection and are listed under "Not synced".
   `unknown-type` and `actor-mismatch` stay pending and visible and are retried;
   `unknown-type` shows "The server is older than this app".
-- **Server log identity.** The Vigla SQLite file holds a random log ID created once
-  by a migration, and every sync response includes it. When it differs from the
-  one a device stored, the device resets its cursor to 0, clears all `serverSeq`
+- **Server log identity.** The Vigla SQLite file holds a random log ID created
+  by a migration, and every sync response includes it. When the row is missing,
+  the server creates a new random ID on the next request (insert if absent, then
+  read, so concurrent requests agree). When it differs from the one a device
+  stored, the device resets its cursor to 0, clears all `serverSeq`
   acknowledgements and pushes all its events again (pushes are idempotent by
-  digest). The first sync only stores it.
+  digest). The first sync only stores it. To make every device push again after
+  a restore, an operator deletes the `server_log` row; no hand-written ID is needed.
 
 ### Repeated definitions
 

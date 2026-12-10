@@ -7,6 +7,7 @@ import {
   stampEvents,
   type EventDraft,
   type Goal,
+  type Schedule,
 } from "../domain/index.ts";
 import {
   cadenceEvents,
@@ -231,7 +232,22 @@ describe("form bounds", () => {
   const result = { id: "r" };
   const reps = { kind: "reps" as const, rubric: null };
   const duration = { kind: "duration" as const, rubric: null };
-  const current = { everyWeeks: 4, anchorWeek: "2026-11-30" };
+
+  // A 4-week grid whose latest test week, 2026-11-30, has a counted test day.
+  const current: Schedule = {
+    everyWeeks: 4,
+    since: "2026-11-02",
+    lastTestDate: "2026-12-02",
+    status: { kind: "next", week: "2026-12-28", weeksUntil: 3 },
+    weeks: [
+      { week: "2026-11-02", state: "done", testDayId: "nov" },
+      { week: "2026-11-30", state: "done", testDayId: "dec" },
+    ],
+    counted: new Map([
+      ["nov", "2026-11-02"],
+      ["dec", "2026-11-30"],
+    ]),
+  };
 
   // Each pair is the largest accepted input and the smallest refused one.
   const cases: [string, () => Checked<EventDraft[]>, () => Checked<EventDraft[]>][] = [
@@ -313,8 +329,8 @@ describe("form bounds", () => {
     ],
     [
       "cadence",
-      () => cadenceEvents(current, true, "10", "2026-12-07"),
-      () => cadenceEvents(current, true, "11", "2026-12-07"),
+      () => cadenceEvents(current, "10", "2026-12-07"),
+      () => cadenceEvents(current, "11", "2026-12-07"),
     ],
   ];
 
@@ -344,21 +360,34 @@ describe("form bounds", () => {
     });
   });
 
-  it("keeps the anchor week when the cadence changes and anchors at this week otherwise", () => {
-    expect(cadenceEvents(current, true, "6", "2027-02-10")).toEqual({
+  it("continues a new cadence from the last counted test week, or from this week", () => {
+    // The next test week follows six weeks after the counted week of 2026-11-30.
+    expect(cadenceEvents(current, "6", "2026-12-10")).toEqual({
       ok: true,
       value: [
         {
           type: "schedule.test-cadence-set",
-          payload: { everyWeeks: 6, anchorWeek: "2026-11-30" },
+          payload: { everyWeeks: 6, anchorWeek: "2027-01-11" },
         },
       ],
     });
-    expect(cadenceEvents(current, true, "4", "2027-02-10")).toEqual({ ok: true, value: [] });
-    // Before any test day the anchor is this week (Monday 2026-12-07).
-    expect(
-      cadenceEvents({ everyWeeks: 4, anchorWeek: null }, false, "4", "2026-12-10"),
-    ).toMatchObject({ value: [{ payload: { everyWeeks: 4, anchorWeek: "2026-12-07" } }] });
+    expect(cadenceEvents(current, "4", "2027-02-10")).toEqual({ ok: true, value: [] });
+    // When that week has already passed, this week (Monday 2027-02-08) is the test week.
+    expect(cadenceEvents(current, "6", "2027-02-10")).toMatchObject({
+      value: [{ payload: { everyWeeks: 6, anchorWeek: "2027-02-08" } }],
+    });
+
+    // Before any test day, or with a due test week still open, the grid starts this week.
+    const empty: Schedule = {
+      ...current,
+      since: null,
+      weeks: [],
+      status: { kind: "due", week: "2026-12-07" },
+    };
+
+    expect(cadenceEvents(empty, "6", "2026-12-10")).toMatchObject({
+      value: [{ payload: { everyWeeks: 6, anchorWeek: "2026-12-07" } }],
+    });
   });
 });
 

@@ -43,10 +43,12 @@ cached user and a `rememberUser` callback that stores the last user through
   fixed interleaved test order. The client emits them once, after the first sync
   confirms an empty log; concurrent seeding collapses on the shared IDs.
 - **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
-  default, from the week of the first completed test day unless a cadence event
-  sets the cadence and anchor week; it returns the status for Today, every due week
-  so far as done, missed or open, and which test day counts for which week; see
-  the decisions), `testDayStart` (whether a test day may start today, which the
+  default, from the week of the first completed test day; each cadence event, in
+  HLC order, starts a grid segment from the week of its own date through its
+  anchor week, and earlier weeks keep their grid; it returns the status for Today,
+  every due week so far as done, missed or open, and which test day counts for
+  which week; see the decisions), `cadenceAnchor` (the anchor week a change made
+  today uses), `testDayStart` (whether a test day may start today, which the
   start form re-checks at submit time) and `trainingDistribution` (primary sets
   count 1, secondary 0.5). Everything takes `today` as an argument.
 
@@ -55,16 +57,15 @@ cached user and a `rememberUser` callback that stores the last user through
 - One `events` table in `vigla.sqlite`, `server_seq` autoincrement, unique HLC `id`,
   raw payload JSON and a SHA-256 digest of the canonical event. A trigger aborts
   every `UPDATE`.
-- A one-row `server_log` table holds a random log ID that the migration creates
-  once. A reset or new SQLite file gets a new log ID automatically. Vigla has no
-  backup mechanism. If an older copy of the Vigla database is ever restored by
-  hand, the restore procedure must delete the `server_log` row and insert a new one
-  with a new random log ID, with the server stopped:
-  `DELETE FROM server_log; INSERT INTO server_log (key, log_id) VALUES (1, lower(hex(randomblob(16))));`.
-  The migration that created the row does not run again, and the server refuses
-  to sync without the row. Devices then see the new log ID and upload all their
-  events again. Without this step, devices keep their acknowledgements and never
-  re-send the events the older copy lacks.
+- A one-row `server_log` table holds a random log ID that the migration creates.
+  When the row is missing, the store creates a new random ID on the next request
+  (randomness injected; insert if absent, then read, so concurrent requests agree).
+  A reset or new SQLite file gets a new log ID automatically. Vigla has no backup
+  mechanism. To force all clients to re-push after a restore, delete the
+  `server_log` row (`DELETE FROM server_log;`); the server creates a new ID on the
+  next request. Devices then see the new log ID and upload all their events
+  again. Without this step, devices keep their acknowledgements and never re-send
+  the events the older copy lacks.
 - `POST /api/vigla/sync`: no-store, 503 until ready, Origin check (403), body
   limit 512 KiB (413), session required (401), request schema (400), and 409 when
   `expectedUserId` is not the session user, before anything is pushed or pulled.
@@ -129,7 +130,7 @@ ignored and failures shown as a toast; `save-action.ts` is its adapter. Today of
 "Start test day" only when `testDayStart` allows it, and the submit checks it again. The
 goal page lists missed due weeks between its test days and marks extra test days
 that do not count for a week. Manage
-sets the test cadence (4–10 weeks). Sheets use native `<dialog>` elements.
+sets the test cadence (4–10 weeks) from this week on; earlier weeks keep theirs. Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
@@ -166,9 +167,12 @@ connection.
   orphans, unknown events, protocol revisions, repeated definitions), the
   lifecycle of every entity type, progress values and the week schedule (in-week,
   late after a missed week, several missed weeks, no early start, a second and a
-  synced duplicate test day in one week, cadences 4–10).
+  synced duplicate test day in one week, cadences 4–10, and cadence changes: past
+  history kept, missed weeks on both sides of a change, a late test right after
+  one, a test day in the change week, the latest change by HLC).
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
-  paging, user isolation, 409 for another account's session, the log ID, guards,
+  paging, user isolation, 409 for another account's session, the log ID and its
+  recreation after the row is deleted (also by two racing connections), guards,
   session renewal cookie, the update trigger and erasure.
 - Client: sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including

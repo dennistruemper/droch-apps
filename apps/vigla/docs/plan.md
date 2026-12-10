@@ -18,7 +18,7 @@ done and what remains.
 | Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`. The "pays onto a goal" relation, many-to-many.                                                                                                                                                                            |
 | Training session | Logged sets: exercise, reps or seconds, optional extra load in kg (negative for assistance), optional RPE 1–10 and optional note. Never a test result.                                                                                                                        |
 | Test day         | Test of all active goals in a fixed order. Each goal is recorded or explicitly skipped. Results exist only on test days.                                                                                                                                                      |
-| Schedule         | Every N-th ISO week (4–10, default 4) from an anchor week. One test day counts per due week; no early tests; a late one counts for the most recent missed week only. Drives "test week".                                                                                      |
+| Schedule         | Every N-th ISO week (4–10, default 4). A cadence change applies from its own week; earlier weeks keep their grid. One test day counts per due week; no early tests; a late one counts for the most recent missed week only. Drives "test week".                               |
 
 Initial tracks, as presets with deterministic IDs such as `preset:push-up-standard`:
 
@@ -55,7 +55,7 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `exercise.contribution-set {exerciseId, trackId, weight}` and
   `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
 - `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
-  Monday)
+  Monday and a due week of the new grid, which applies from the event's week on)
 
 **Testing:**
 
@@ -165,7 +165,8 @@ type SyncResponse = {
 - **Oversized pushes:** a 413 halves the batch down to one event; a single event
   still too large is rejected as `too-large`.
 - **Server reset:** a changed `logId` makes the device forget its acknowledgements
-  and cursor and push and pull everything again.
+  and cursor and push and pull everything again. The server creates a new `logId`
+  when its row is missing, so deleting the row after a restore is enough.
 - **When:** on start, 1.5 s after an append, on `online`, when the page becomes
   visible and every 60 s while visible. One tab syncs at a time through
   `navigator.locks`; a `BroadcastChannel` tells other tabs to re-read.
@@ -310,7 +311,7 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   week strip, session list and 28-day distribution; test weeks every 4 to 10 ISO
   weeks with "this week", "overdue since" and "next test week", one counted test
   day per due week, no early start, missed weeks in the goal history, and the cadence
-  setting in Manage; per-track charts with the target line,
+  setting in Manage, which applies from the week of the change; per-track charts with the target line,
   protocol-revision markers and dashed variant series; the goal table.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
@@ -321,8 +322,8 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   projection exist); editing notes, load and RPE of an existing session; the
   12-hour rule for sessions left open (the logger always finishes sessions, so
   none arise yet).
-- **Phase 4:** choosing the anchor week in the UI (the cadence is editable; the
-  anchor stays the first test week or the current week); creating variant tracks, revising a protocol
+- **Phase 4:** choosing the anchor week in the UI (the cadence is editable; a
+  change continues from the last counted test week or starts this week); creating variant tracks, revising a protocol
   and renaming or archiving metrics in the UI.
 - **Phase 5:** unchanged.
 - **Smaller gaps:** the meta store does not hold the last user or build ID (the

@@ -106,7 +106,7 @@ describe("projection lifecycles", () => {
       archived: true,
     });
     expect([...projection.exercises.get("e1")!.contributions]).toEqual([[hang, "secondary"]]);
-    expect(projection.cadence).toEqual({ everyWeeks: 6, anchorWeek: "2026-11-30" });
+    expect(projection.cadenceChanges).toMatchObject([{ everyWeeks: 6, anchorWeek: "2026-11-30" }]);
     expect(projection.orphans).toEqual([]);
   });
 
