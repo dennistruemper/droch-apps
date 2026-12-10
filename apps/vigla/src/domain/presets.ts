@@ -1,4 +1,4 @@
-import type { EquipmentKind, EventDraft, PayloadOf } from "./events.ts";
+import type { EquipmentKind, EventDraft, ExerciseUnit, PayloadOf } from "./events.ts";
 import type { Contribution, Projection } from "./projection.ts";
 
 type Preset = {
@@ -170,6 +170,8 @@ type ExercisePreset = {
   goals: Partial<Record<GoalKey, Contribution>>;
   /** All of the groups, one of each; `[]` is floor only. */
   equipment: EquipmentKind[][];
+  /** Holds, hangs, stretches and carries are timed; everything else counts reps. */
+  unit: ExerciseUnit;
 };
 
 const full = "primary" as const;
@@ -179,6 +181,7 @@ function exercise(
   name: string,
   goals: ExercisePreset["goals"],
   equipment: EquipmentKind[][] = [],
+  unit: ExerciseUnit = "reps",
 ): ExercisePreset {
   const slug = name
     .toLowerCase()
@@ -186,7 +189,7 @@ function exercise(
     .replaceAll(/[^a-z0-9]+/g, "-")
     .replaceAll(/^-|-$/g, "");
 
-  return { id: `preset:exercise-${slug}`, name, goals, equipment };
+  return { id: `preset:exercise-${slug}`, name, goals, equipment, unit };
 }
 
 /**
@@ -195,10 +198,13 @@ function exercise(
  */
 export const exercisePresets: readonly ExercisePreset[] = [
   exercise("Squat form practice", { squatForm: full }),
-  exercise("Deep squat hold", { squatForm: half, squatHold: full }),
-  exercise("Assisted deep squat hold", { squatForm: full, squatHold: full }, [
-    ["door-frame", "rings-trx"],
-  ]),
+  exercise("Deep squat hold", { squatForm: half, squatHold: full }, [], "seconds"),
+  exercise(
+    "Assisted deep squat hold",
+    { squatForm: full, squatHold: full },
+    [["door-frame", "rings-trx"]],
+    "seconds",
+  ),
   exercise("Goblet squat", { squatForm: full, squatHold: half, bwSquats: half }, [
     ["kettlebell", "dumbbell"],
   ]),
@@ -207,17 +213,22 @@ export const exercisePresets: readonly ExercisePreset[] = [
   exercise("Heel-elevated squat", { squatForm: full, squatHold: half }, [["heel-wedge"]]),
   exercise("Tempo squat", { squatForm: full, bwSquats: half }),
   exercise("Knee-to-wall ankle rocks", { squatForm: full, squatHold: half }, [["wall"]]),
-  exercise("Elevated calf stretch", { squatForm: full, squatHold: half }, [["wall", "heel-wedge"]]),
+  exercise(
+    "Elevated calf stretch",
+    { squatForm: full, squatHold: half },
+    [["wall", "heel-wedge"]],
+    "seconds",
+  ),
   exercise("90/90 hip switches", { squatForm: full, squatHold: half, horseStance: half }),
-  exercise("Frog stretch", { squatForm: full, squatHold: half, horseStance: half }),
+  exercise("Frog stretch", { squatForm: full, squatHold: half, horseStance: half }, [], "seconds"),
   exercise("Cossack squat", { squatForm: full, squatHold: half, horseStance: half }),
-  exercise("Dead hang", { hang: full, pullUps: half }, [["pull-up-bar"]]),
+  exercise("Dead hang", { hang: full, pullUps: half }, [["pull-up-bar"]], "seconds"),
   exercise("Scapular pull-ups", { hang: half, pullUps: full }, [["pull-up-bar"]]),
-  exercise("One-arm assisted hang", { hang: full }, [["pull-up-bar"]]),
-  exercise("Towel hang", { hang: full }, [["pull-up-bar"], ["towel"]]),
-  exercise("Flexed-arm hang", { hang: full, pullUps: half }, [["pull-up-bar"]]),
+  exercise("One-arm assisted hang", { hang: full }, [["pull-up-bar"]], "seconds"),
+  exercise("Towel hang", { hang: full }, [["pull-up-bar"], ["towel"]], "seconds"),
+  exercise("Flexed-arm hang", { hang: full, pullUps: half }, [["pull-up-bar"]], "seconds"),
   exercise("Negative pull-ups", { hang: half, pullUps: full }, [["pull-up-bar"]]),
-  exercise("Farmer's carry", { hang: full }, [["kettlebell", "dumbbell"]]),
+  exercise("Farmer's carry", { hang: full }, [["kettlebell", "dumbbell"]], "seconds"),
   exercise("Pull-ups", { pullUps: full }, [["pull-up-bar"]]),
   exercise("Chin-ups", { pullUps: full }, [["pull-up-bar"]]),
   exercise("Band-assisted pull-ups", { pullUps: full }, [["pull-up-bar"], ["band"]]),
@@ -227,19 +238,27 @@ export const exercisePresets: readonly ExercisePreset[] = [
   exercise("Incline push-ups", { pushUps: full }, [["box-bench-chair", "wall"]]),
   exercise("Decline push-ups", { pushUps: full }, [["box-bench-chair"]]),
   exercise("Pike push-ups", { pushUps: full }),
-  exercise("Push-up plank hold", { pushUps: full }),
+  exercise("Push-up plank hold", { pushUps: full }, [], "seconds"),
   exercise("Dips", { pushUps: full }, [["dip-bars", "box-bench-chair"]]),
-  exercise("Plank", { pushUps: half, horseStance: half }),
+  exercise("Plank", { pushUps: half, horseStance: half }, [], "seconds"),
   exercise("Bodyweight squats", { bwSquats: full }),
   exercise("Jump squats", { bwSquats: full }),
   exercise("Lunges", { bwSquats: full }),
   exercise("Step-ups", { bwSquats: full }, [["box-bench-chair"]]),
   exercise("Bulgarian split squat", { bwSquats: full, horseStance: half }, [["box-bench-chair"]]),
-  exercise("Wall sit", { bwSquats: half, horseStance: full }, [["wall"]]),
-  exercise("Horse stance hold", { horseStance: full }),
+  exercise("Wall sit", { bwSquats: half, horseStance: full }, [["wall"]], "seconds"),
+  exercise("Horse stance hold", { horseStance: full }, [], "seconds"),
   exercise("Sumo squat with pause", { horseStance: full }),
-  exercise("Isometric split squat hold", { horseStance: full }),
+  exercise("Isometric split squat hold", { horseStance: full }, [], "seconds"),
 ];
+
+/**
+ * The unit of a preset exercise, for definitions written before exercises had a
+ * unit. Null for the user's own exercises.
+ */
+export function presetExerciseUnit(exerciseId: string): ExerciseUnit | null {
+  return exercisePresets.find((preset) => preset.id === exerciseId)?.unit ?? null;
+}
 
 /** Event drafts that seed an empty log; the caller stamps them with HLCs. */
 export function presetEvents(): EventDraft[] {
@@ -271,7 +290,12 @@ export function missingPresetEvents(projection: Projection | null): EventDraft[]
     if (projection?.exercises.has(preset.id) || names.has(preset.name.toLowerCase())) continue;
     drafts.push({
       type: "exercise.defined",
-      payload: { exerciseId: preset.id, name: preset.name, equipment: preset.equipment },
+      payload: {
+        exerciseId: preset.id,
+        name: preset.name,
+        equipment: preset.equipment,
+        unit: preset.unit,
+      },
     });
 
     for (const key of goalKeys) {

@@ -1,7 +1,13 @@
 import { compareHlc, type Hlc } from "./hlc.ts";
 import { localDate, type Envelope } from "./envelope.ts";
-import { upcast, type DomainEvent, type EquipmentKind, type PayloadOf } from "./events.ts";
-import { presetTrackOrder } from "./presets.ts";
+import {
+  upcast,
+  type DomainEvent,
+  type EquipmentKind,
+  type ExerciseUnit,
+  type PayloadOf,
+} from "./events.ts";
+import { presetExerciseUnit, presetTrackOrder } from "./presets.ts";
 
 export type TrackKind = PayloadOf<"track.defined">["kind"];
 
@@ -54,6 +60,8 @@ export type Exercise = {
   contributions: ReadonlyMap<string, Contribution>;
   /** All of the groups, one kind of each; `[]` needs only the floor. */
   equipment: readonly (readonly EquipmentKind[])[];
+  /** What its sets record. */
+  unit: ExerciseUnit;
 };
 
 /** One of the user's own pieces of equipment, e.g. "Kettlebell" with 10 kg. */
@@ -108,6 +116,8 @@ export type Session = {
   startedAt: string;
   finishedAt: string | null;
   notes: string | null;
+  /** Goals the session focuses on; the last change by HLC wins. */
+  focusTrackIds: readonly string[];
   setIds: string[];
 };
 
@@ -120,6 +130,8 @@ export type TrainingSet = {
   rpe: number | null;
   note: string | null;
   date: string;
+  /** Domain time the set was logged. */
+  loggedAt: string;
   edited: boolean;
   voided: boolean;
 };
@@ -352,8 +364,18 @@ export function project(events: readonly Envelope[]): Projection {
             archived: false,
             contributions: new Map(),
             equipment: event.payload.equipment,
+            // Definitions written before units existed: presets keep their unit, others count reps.
+            unit: event.payload.unit ?? presetExerciseUnit(event.payload.exerciseId) ?? "reps",
           });
         break;
+
+      case "exercise.unit-set": {
+        const exercise = exercises.get(event.payload.exerciseId);
+
+        if (exercise) exercises.set(exercise.id, { ...exercise, unit: event.payload.unit });
+        else orphan();
+        break;
+      }
 
       case "exercise.equipment-set": {
         const exercise = exercises.get(event.payload.exerciseId);
@@ -578,9 +600,19 @@ export function project(events: readonly Envelope[]): Projection {
             startedAt: event.occurredAt,
             finishedAt: null,
             notes: null,
+            focusTrackIds: event.payload.focusTrackIds ?? [],
             setIds: [],
           });
         break;
+      case "training.session-focus-set": {
+        const session = sessions.get(event.payload.sessionId);
+
+        if (session)
+          sessions.set(session.id, { ...session, focusTrackIds: event.payload.focusTrackIds });
+        else orphan();
+        break;
+      }
+
       case "training.set-logged": {
         const session = sessions.get(event.payload.sessionId);
 
@@ -602,6 +634,7 @@ export function project(events: readonly Envelope[]): Projection {
           rpe: event.payload.rpe ?? null,
           note: event.payload.note ?? null,
           date: localDate(session.startedAt),
+          loggedAt: event.occurredAt,
           edited: false,
           voided: false,
         });

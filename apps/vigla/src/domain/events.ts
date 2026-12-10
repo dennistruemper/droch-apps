@@ -63,6 +63,11 @@ const reason = z.string().trim().min(1).max(limits.reason);
 
 export const trackKinds = ["reps", "duration", "score"] as const;
 
+/** What a set of an exercise records: repetitions or seconds. */
+export const exerciseUnits = ["reps", "seconds"] as const;
+
+export type ExerciseUnit = (typeof exerciseUnits)[number];
+
 /**
  * Equipment an exercise can need. The floor is always available and never listed:
  * a requirement of `[]` means floor only.
@@ -141,7 +146,10 @@ export const payloadSchemas = {
     notes: note.optional(),
     // Added before the first release; definitions without it need only the floor.
     equipment: equipmentRequirement.default([]),
+    // Added before the first release; the projection derives a missing unit.
+    unit: z.enum(exerciseUnits).optional(),
   }),
+  "exercise.unit-set": z.strictObject({ exerciseId: idSchema, unit: z.enum(exerciseUnits) }),
   "exercise.equipment-set": z.strictObject({
     exerciseId: idSchema,
     equipment: equipmentRequirement,
@@ -209,7 +217,15 @@ export const payloadSchemas = {
     resultId: idSchema,
     reason: z.string().trim().max(limits.reason).optional(),
   }),
-  "training.session-started": z.strictObject({ sessionId: idSchema }),
+  "training.session-started": z.strictObject({
+    sessionId: idSchema,
+    // Goals this session focuses on, to narrow the exercise picker; optional.
+    focusTrackIds: z.array(idSchema).max(limits.plannedTracks).optional(),
+  }),
+  "training.session-focus-set": z.strictObject({
+    sessionId: idSchema,
+    focusTrackIds: z.array(idSchema).max(limits.plannedTracks),
+  }),
   "training.set-logged": z
     .strictObject({
       setId: idSchema,
