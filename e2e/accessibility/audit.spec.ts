@@ -212,4 +212,14 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await scan(page, info, "goal-detail");
   await page.getByRole("link", { name: "Training" }).click();
   await scan(page, info, "training");
+  await page.getByRole("button", { name: "Exercises" }).click();
+  await scan(page, info, "training-exercises");
+  await page.getByRole("link", { name: "Manage", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add equipment" }).click();
+  await page.getByRole("combobox", { name: "Kind" }).selectOption("kettlebell");
+  await scan(page, info, "equipment-sheet");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: /^Push-ups Needs/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "+ Add equipment" }).click();
+  await scan(page, info, "exercise-sheet");
 });
