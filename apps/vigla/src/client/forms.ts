@@ -119,10 +119,20 @@ export function goalEvents(
   input: { trackId: string; target: string; targetDate: string; baselineResultId: string },
   active: Goal | null,
   goalId: string,
+  track: Pick<Track, "kind" | "rubric"> | null = null,
 ): Checked<EventDraft[]> {
   const target = parseNumber(input.target);
+  const scoreMax = track?.kind === "score" && track.rubric?.length ? track.rubric.length * 2 : null;
 
-  if (!input.target.trim() || !Number.isFinite(target) || target < 0 || target > limits.resultValue)
+  if (scoreMax !== null) {
+    if (!Number.isInteger(target) || target < 1 || target > scoreMax)
+      return { ok: false, error: `Choose a target from 1 to ${scoreMax} points.` };
+  } else if (
+    !input.target.trim() ||
+    !Number.isFinite(target) ||
+    target < 0 ||
+    target > limits.resultValue
+  )
     return { ok: false, error: `Enter a target from 0 to ${limits.resultValue}.` };
   const targetDate = input.targetDate || null;
   const baselineResultId = input.baselineResultId || null;

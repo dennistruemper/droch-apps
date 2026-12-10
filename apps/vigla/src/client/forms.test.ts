@@ -145,6 +145,26 @@ describe("goal editor", () => {
       goalEvents({ trackId: "t", target: "", targetDate: "", baselineResultId: "" }, goal, "x").ok,
     ).toBe(false);
   });
+
+  it("limits score targets to 1 to the rubric maximum", () => {
+    const track = { kind: "score" as const, rubric: ["a", "b", "c", "d", "e"] };
+
+    const target = (value: string) =>
+      goalEvents(
+        { trackId: "t", target: value, targetDate: "", baselineResultId: "" },
+        null,
+        "g",
+        track,
+      ).ok;
+
+    expect([target("0"), target("1"), target("10"), target("11"), target("2.5")]).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
 });
 
 describe("exercise editor", () => {

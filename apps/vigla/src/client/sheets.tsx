@@ -92,6 +92,7 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
         },
         active(),
         crypto.randomUUID(),
+        track() ?? null,
       ),
     );
   }
