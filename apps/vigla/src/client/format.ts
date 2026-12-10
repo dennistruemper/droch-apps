@@ -91,3 +91,6 @@ export function relativeTime(time: number | null, now: number) {
 
   return monthDay(localToday(time));
 }
+
+/** "18:04", the local clock time a domain time was written with. */
+export const clockTime = (occurredAt: string) => occurredAt.slice(11, 16);

@@ -1115,6 +1115,37 @@
   justify-content: space-between;
 }
 
+/* The exercise of a set: opens the picker sheet. */
+.vigla button.pick {
+  justify-content: space-between;
+  font-weight: 600;
+  text-align: left;
+}
+
+.vigla button.pick::after {
+  content: "›" / "";
+  font-size: var(--font-size-lg);
+}
+
+.vigla details.today-equipment {
+  padding: 0 var(--space-md);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.vigla details.today-equipment > summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.vigla details.today-equipment[open] {
+  padding-bottom: var(--space-md);
+}
+
 .vigla .cont {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9rem;

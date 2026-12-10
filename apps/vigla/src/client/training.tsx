@@ -1,9 +1,11 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
-import { useNavigate, useSearchParams } from "@solidjs/router";
+import { useSearchParams } from "@solidjs/router";
 import {
   filterExercises,
-  limits,
   localDate,
+  minutesBetween,
+  openSession,
+  sessionEnd,
   requirementText,
   testDayStart,
   trackName,
@@ -14,9 +16,8 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
-import { sessionEvents, type SetRow } from "./forms.ts";
-import { createSaveAction } from "./save-action.ts";
 import {
+  clockTime,
   dayOfMonth,
   formatValue,
   monthDay,
@@ -34,8 +35,6 @@ const views: readonly { view: View; label: string }[] = [
   { view: "exercises", label: "Exercises" },
   { view: "distribution", label: "Distribution" },
 ];
-
-const openSessionHours = 12;
 
 function amountText(set: TrainingSet) {
   return set.amount.kind === "reps"
@@ -89,14 +88,9 @@ function groups(projection: Projection, session: Session) {
   });
 }
 
-function minutes(session: Session) {
-  const start = Date.parse(session.startedAt);
-
-  const end = session.finishedAt
-    ? Date.parse(session.finishedAt)
-    : start + openSessionHours * 3600000;
-
-  return Math.max(0, Math.round((end - start) / 60000));
+/** A session never finished counts until its last set. */
+function minutes(projection: Projection, session: Session) {
+  return minutesBetween(session.startedAt, sessionEnd(projection, session));
 }
 
 export function Training() {
@@ -130,6 +124,7 @@ export function Training() {
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
   const dueToday = () => testDayStart(vigla.projection(), vigla.today()).ok;
+  const running = createMemo(() => openSession(vigla.projection(), vigla.now()));
 
   return (
     <Screen>
@@ -253,9 +248,27 @@ export function Training() {
             </a>
           </article>
         </Show>
-        <a role="button" href="/vigla/training/log">
-          + Log session
-        </a>
+        <Show
+          when={running()}
+          fallback={
+            <a role="button" href="/vigla/training/log">
+              + Start session
+            </a>
+          }
+        >
+          {(open) => (
+            <article class="due">
+              <span class="kicker">
+                {open().stale
+                  ? "Session not finished"
+                  : `Session running since ${clockTime(open().session.startedAt)}`}
+              </span>
+              <a role="button" href="/vigla/training/log">
+                {open().stale ? "Finish or discard" : "Continue session"}
+              </a>
+            </article>
+          )}
+        </Show>
         <section>
           <h2 class="sec-h">{selected() ? "Selected day" : "Recent sessions"}</h2>
           <For
@@ -273,7 +286,11 @@ export function Training() {
                     {weekday(localDate(session.startedAt))},{" "}
                     {monthDay(localDate(session.startedAt))}
                   </h3>
-                  <small>{minutes(session)} min</small>
+                  <small>
+                    {running()?.session.id === session.id && !running()!.stale
+                      ? "running"
+                      : `${minutes(vigla.projection(), session)} min`}
+                  </small>
                 </div>
                 <ul>
                   <For each={groups(vigla.projection(), session)}>
@@ -347,234 +364,5 @@ function ExerciseList() {
         </article>
       </Show>
     </section>
-  );
-}
-
-let rowCounter = 0;
-
-function newRow(previous?: SetRow): SetRow {
-  rowCounter++;
-
-  return {
-    key: `row-${rowCounter}`,
-    exerciseId: previous?.exerciseId ?? "",
-    unit: previous?.unit ?? "reps",
-    amount: "",
-    load: previous?.load ?? "",
-    rpe: "",
-    note: "",
-  };
-}
-
-export function LogSession() {
-  const vigla = useContext(ViglaContext);
-  const navigate = useNavigate();
-  const [date, setDate] = createSignal(() => vigla.today());
-  const [length, setLength] = createSignal("30");
-  const [rows, setRows] = createSignal<SetRow[]>([newRow()]);
-
-  const action = createSaveAction<{ sets: number }>({
-    append: (drafts) => vigla.append(drafts),
-    toast: vigla.toast,
-    onDone: ({ sets }) => {
-      vigla.toast(`Session with ${sets} ${sets === 1 ? "set" : "sets"} saved`);
-      navigate("/vigla/training");
-    },
-  });
-
-  const filter = createMemo(() => filterExercises(vigla.projection(), vigla.today()));
-  const exercises = createMemo(() => [...filter().shown, ...filter().hidden]);
-
-  const change = (key: string, patch: Partial<SetRow>) =>
-    setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
-
-  /** Duration goals suggest seconds as the unit for their exercises. */
-  const unitFor = (exerciseId: string): SetRow["unit"] => {
-    const exercise = vigla.projection().exercises.get(exerciseId);
-
-    const primary = [...(exercise?.contributions ?? [])].find(
-      ([, weight]) => weight === "primary",
-    )?.[0];
-
-    return primary && vigla.projection().tracks.get(primary)?.kind === "duration"
-      ? "seconds"
-      : "reps";
-  };
-
-  function save() {
-    action.submit({ sets: rows().length }, () => {
-      const time = new Date();
-      const isToday = date() === vigla.today();
-
-      return sessionEvents(
-        { date: date(), minutes: length(), rows: rows() },
-        { sessionId: crypto.randomUUID(), setIds: rows().map(() => crypto.randomUUID()) },
-        {
-          time: isToday
-            ? `${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}:00`
-            : "12:00:00",
-          offsetMinutes: -time.getTimezoneOffset(),
-        },
-      );
-    });
-  }
-
-  return (
-    <Screen title="Log session" back="/vigla/training">
-      <Show
-        when={exercises().length}
-        fallback={
-          <article class="stack">
-            <p>Add exercises first, then log their sets here.</p>
-            <a role="button" href="/vigla/manage">
-              Manage exercises
-            </a>
-          </article>
-        }
-      >
-        <div class="row">
-          <label class="grow">
-            Date
-            <input
-              type="date"
-              value={date()}
-              max={vigla.today()}
-              onInput={(event) => setDate(event.currentTarget.value)}
-            />
-          </label>
-          <label class="minutes">
-            Minutes
-            <input
-              inputmode="numeric"
-              value={length()}
-              onInput={(event) => setLength(event.currentTarget.value)}
-            />
-          </label>
-        </div>
-        <Show when={filter().hidden.length}>
-          <p class="note">
-            {filter().hidden.length} exercises need equipment you did not select today; they are
-            listed last.
-          </p>
-        </Show>
-        <section>
-          <h2 class="sec-h">Sets</h2>
-          <For each={rows()} keyed={(row) => row.key}>
-            {(row, index) => (
-              <article class="set">
-                <div class="hd">
-                  <b>Set {index() + 1}</b>
-                  <button
-                    type="button"
-                    class="plain compact"
-                    disabled={rows().length === 1}
-                    onClick={() =>
-                      setRows((current) => current.filter((entry) => entry.key !== row().key))
-                    }
-                  >
-                    Remove
-                  </button>
-                </div>
-                <label>
-                  Exercise
-                  <select
-                    value={row().exerciseId}
-                    onChange={(event) =>
-                      change(row().key, {
-                        exerciseId: event.currentTarget.value,
-                        unit: unitFor(event.currentTarget.value),
-                      })
-                    }
-                  >
-                    <option value="">Choose…</option>
-                    <For each={filter().shown}>
-                      {(exercise) => <option value={exercise.id}>{exercise.name}</option>}
-                    </For>
-                    <Show when={filter().hidden.length}>
-                      <optgroup label="Not possible with today's equipment">
-                        <For each={filter().hidden}>
-                          {(exercise) => <option value={exercise.id}>{exercise.name}</option>}
-                        </For>
-                      </optgroup>
-                    </Show>
-                  </select>
-                </label>
-                <div class="seg" role="group" aria-label={`Set ${index() + 1} unit`}>
-                  <button
-                    type="button"
-                    aria-pressed={row().unit === "reps" ? "true" : "false"}
-                    onClick={() => change(row().key, { unit: "reps" })}
-                  >
-                    Reps
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={row().unit === "seconds" ? "true" : "false"}
-                    onClick={() => change(row().key, { unit: "seconds" })}
-                  >
-                    Seconds
-                  </button>
-                </div>
-                <div class="g2">
-                  <label>
-                    {row().unit === "reps" ? "Reps" : "Seconds"}
-                    <input
-                      inputmode="decimal"
-                      value={row().amount}
-                      onInput={(event) => change(row().key, { amount: event.currentTarget.value })}
-                    />
-                  </label>
-                  <label>
-                    Extra load, kg
-                    <input
-                      inputmode="decimal"
-                      placeholder="−10 = assist"
-                      value={row().load}
-                      onInput={(event) => change(row().key, { load: event.currentTarget.value })}
-                    />
-                  </label>
-                </div>
-                <div class="g2">
-                  <label>
-                    RPE (optional)
-                    <select
-                      value={row().rpe}
-                      onChange={(event) => change(row().key, { rpe: event.currentTarget.value })}
-                    >
-                      <option value="">—</option>
-                      <For each={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}>
-                        {(value) => <option value={String(value)}>{value}</option>}
-                      </For>
-                    </select>
-                  </label>
-                  <label>
-                    Note
-                    <input
-                      placeholder="optional"
-                      maxlength={limits.note}
-                      value={row().note}
-                      onInput={(event) => change(row().key, { note: event.currentTarget.value })}
-                    />
-                  </label>
-                </div>
-              </article>
-            )}
-          </For>
-        </section>
-        <button
-          type="button"
-          class="ghost"
-          onClick={() => setRows((current) => [...current, newRow(current.at(-1))])}
-        >
-          + Add set
-        </button>
-        <Show when={action.error()}>
-          <p role="alert">{action.error()}</p>
-        </Show>
-        <button type="button" disabled={action.busy()} onClick={save}>
-          Finish session
-        </button>
-      </Show>
-    </Screen>
   );
 }

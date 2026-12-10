@@ -5,6 +5,7 @@ import {
   addDays,
   daysBetween,
   goalTable,
+  openSession,
   openTestDay,
   schedule,
   trackName,
@@ -18,6 +19,7 @@ import { createSaveAction } from "./save-action.ts";
 import { testDayStartEvents } from "./forms.ts";
 import {
   changes,
+  clockTime,
   formatValue,
   longDay,
   monthDay,
@@ -60,6 +62,7 @@ export function Today() {
   const open = createMemo(() => openTestDay(vigla.projection()));
   const due = createMemo(() => schedule(vigla.projection(), vigla.today()));
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
+  const running = createMemo(() => openSession(vigla.projection(), vigla.now()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
 
   const headers = createMemo(() => {
@@ -113,6 +116,20 @@ export function Today() {
 
   return (
     <Screen>
+      <Show when={running()}>
+        {(open) => (
+          <article class="due">
+            <span class="kicker">
+              {open().stale
+                ? "Training session not finished"
+                : `Session running since ${clockTime(open().session.startedAt)}`}
+            </span>
+            <a role="button" href="/vigla/training/log">
+              {open().stale ? "Finish or discard" : "Continue session"}
+            </a>
+          </article>
+        )}
+      </Show>
       <Show
         when={goals().length}
         fallback={

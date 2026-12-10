@@ -9,7 +9,10 @@ import {
   trackKinds,
   weightedEquipmentKinds,
   type EquipmentKind,
+  type ExerciseUnit,
+  type PayloadOf,
   type TrackKind,
+  type TrainingSet,
   type Schedule,
   type Contribution,
   type EventDraft,
@@ -20,28 +23,134 @@ import {
 } from "../domain/index.ts";
 import { monthDay } from "./format.ts";
 
-export type SetRow = {
-  key: string;
+/** One set as typed; the exercise decides whether `amount` is reps or seconds. */
+export type SetInput = {
   exerciseId: string;
-  unit: "reps" | "seconds";
   amount: string;
   load: string;
   rpe: string;
   note: string;
 };
 
+export type SetRow = SetInput & { key: string };
+
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const parseNumber = (text: string) => Number(text.trim().replace(",", ".").replace("−", "-"));
 
+type SetFields = Omit<PayloadOf<"training.set-logged">, "setId" | "sessionId" | "exerciseId">;
+
+/** "Reps" or "Seconds", the label of a set's amount field. */
+export const unitLabel = (unit: ExerciseUnit) => (unit === "reps" ? "Reps" : "Seconds");
+
+/** "Set 2: enter reps…" with a label, "Enter reps…" without one. */
+const explain = (label: string, text: string) =>
+  label ? label + text : text.charAt(0).toUpperCase() + text.slice(1);
+
+/** Check a set's amount, load, RPE and note against the event schema's bounds. */
+function setFields(
+  input: Omit<SetInput, "exerciseId">,
+  unit: ExerciseUnit,
+  label: string,
+): Checked<SetFields> {
+  const amount = parseNumber(input.amount);
+  const maximum = unit === "reps" ? limits.reps : limits.seconds;
+
+  if (!input.amount.trim() || !Number.isFinite(amount) || amount < 0 || amount > maximum)
+    return { ok: false, error: explain(label, `enter ${unit} from 0 to ${maximum}.`) };
+
+  if (unit === "reps" && !Number.isInteger(amount))
+    return { ok: false, error: explain(label, `reps are whole numbers.`) };
+  const load = input.load.trim() ? parseNumber(input.load) : null;
+
+  if (load !== null && (!Number.isFinite(load) || Math.abs(load) > limits.loadKg))
+    return {
+      ok: false,
+      error: explain(label, `extra load is up to ${limits.loadKg} kg, negative for assistance.`),
+    };
+  const rpe = input.rpe ? Number(input.rpe) : null;
+
+  if (rpe !== null && (!Number.isInteger(rpe) || rpe < limits.rpe.min || rpe > limits.rpe.max))
+    return { ok: false, error: explain(label, `RPE is ${limits.rpe.min} to ${limits.rpe.max}.`) };
+  const note = input.note.trim();
+
+  if (note.length > limits.note)
+    return { ok: false, error: explain(label, `keep the note to ${limits.note} characters.`) };
+
+  return {
+    ok: true,
+    value: {
+      ...(unit === "reps" ? { reps: amount } : { seconds: Math.round(amount * 10) / 10 }),
+      ...(load === null ? {} : { loadKg: load }),
+      ...(rpe === null ? {} : { rpe }),
+      ...(note ? { note } : {}),
+    },
+  };
+}
+
 /**
- * Events for one logged session. The duration is encoded as the time between
- * the start and finish events, which both carry domain time.
+ * One set of the running session, logged now. `unit` is the exercise's unit, or null
+ * when the exercise is unknown. `label` prefixes errors, e.g. "Set 2: ".
+ */
+export function setEvents(
+  input: SetInput,
+  unit: ExerciseUnit | null,
+  ids: { setId: string; sessionId: string },
+  label = "",
+): Checked<EventDraft[]> {
+  if (!input.exerciseId || !unit)
+    return { ok: false, error: explain(label, `choose an exercise.`) };
+  const fields = setFields(input, unit, label);
+
+  if (!fields.ok) return fields;
+
+  return {
+    ok: true,
+    value: [
+      {
+        type: "training.set-logged",
+        payload: { ...ids, exerciseId: input.exerciseId, ...fields.value },
+      },
+    ],
+  };
+}
+
+/** Correct a logged set; only changed fields become an event. The unit stays the set's. */
+export function setCorrectionEvents(
+  set: Pick<TrainingSet, "id" | "amount" | "loadKg" | "rpe" | "note">,
+  input: Omit<SetInput, "exerciseId">,
+): Checked<EventDraft[]> {
+  const fields = setFields(input, set.amount.kind, "");
+
+  if (!fields.ok) return fields;
+  const { reps, seconds, loadKg, rpe, note } = fields.value;
+  const amount = set.amount.kind === "reps" ? set.amount.reps : set.amount.seconds;
+
+  const changes = {
+    ...(reps !== undefined && reps !== amount ? { reps } : {}),
+    ...(seconds !== undefined && seconds !== amount ? { seconds } : {}),
+    ...((loadKg ?? null) === set.loadKg ? {} : { loadKg: loadKg ?? null }),
+    ...((rpe ?? null) === set.rpe ? {} : { rpe: rpe ?? null }),
+    ...((note ?? null) === set.note ? {} : { note: note ?? null }),
+  };
+
+  return {
+    ok: true,
+    value: Object.keys(changes).length
+      ? [{ type: "training.set-corrected", payload: { setId: set.id, ...changes } }]
+      : [],
+  };
+}
+
+/**
+ * Events for a past session written at once. The duration is encoded as the time
+ * between the start and finish events, which both carry domain time.
  */
 export function sessionEvents(
-  input: { date: string; minutes: string; rows: readonly SetRow[] },
+  input: { date: string; minutes: string; rows: readonly SetInput[] },
   ids: { sessionId: string; setIds: readonly string[] },
   clock: { time: string; offsetMinutes: number },
+  unitOf: (exerciseId: string) => ExerciseUnit | null,
 ): Checked<EventDraft[]> {
   const minutes = Number(input.minutes);
 
@@ -52,53 +161,19 @@ export function sessionEvents(
 
   if (!input.rows.length) return { ok: false, error: "Add at least one set." };
   const start = Date.parse(`${input.date}T${clock.time}Z`) - clock.offsetMinutes * 60000;
+  const startedAt = localIso(start, clock.offsetMinutes);
   const sets: EventDraft[] = [];
 
   for (const [index, row] of input.rows.entries()) {
-    const label = `Set ${index + 1}`;
-    const amount = parseNumber(row.amount);
+    const set = setEvents(
+      row,
+      row.exerciseId ? unitOf(row.exerciseId) : null,
+      { setId: ids.setIds[index]!, sessionId: ids.sessionId },
+      `Set ${index + 1}: `,
+    );
 
-    if (!row.exerciseId) return { ok: false, error: `${label}: choose an exercise.` };
-
-    const maximum = row.unit === "reps" ? limits.reps : limits.seconds;
-
-    if (!row.amount.trim() || !Number.isFinite(amount) || amount < 0 || amount > maximum)
-      return {
-        ok: false,
-        error: `${label}: enter ${row.unit === "reps" ? "reps" : "seconds"} from 0 to ${maximum}.`,
-      };
-
-    if (row.unit === "reps" && !Number.isInteger(amount))
-      return { ok: false, error: `${label}: reps are whole numbers.` };
-    const load = row.load.trim() ? parseNumber(row.load) : null;
-
-    if (load !== null && (!Number.isFinite(load) || Math.abs(load) > limits.loadKg))
-      return {
-        ok: false,
-        error: `${label}: extra load is up to ${limits.loadKg} kg, negative for assistance.`,
-      };
-    const rpe = row.rpe ? Number(row.rpe) : null;
-
-    if (rpe !== null && (!Number.isInteger(rpe) || rpe < limits.rpe.min || rpe > limits.rpe.max))
-      return { ok: false, error: `${label}: RPE is ${limits.rpe.min} to ${limits.rpe.max}.` };
-    const note = row.note.trim();
-
-    if (note.length > limits.note)
-      return { ok: false, error: `${label}: keep the note to ${limits.note} characters.` };
-
-    sets.push({
-      type: "training.set-logged",
-      payload: {
-        setId: ids.setIds[index]!,
-        sessionId: ids.sessionId,
-        exerciseId: row.exerciseId,
-        ...(row.unit === "reps" ? { reps: amount } : { seconds: Math.round(amount * 10) / 10 }),
-        ...(load === null ? {} : { loadKg: load }),
-        ...(rpe === null ? {} : { rpe }),
-        ...(note ? { note } : {}),
-      },
-      occurredAt: localIso(start, clock.offsetMinutes),
-    });
+    if (!set.ok) return set;
+    sets.push(...set.value.map((draft) => ({ ...draft, occurredAt: startedAt })));
   }
 
   return {
@@ -107,7 +182,7 @@ export function sessionEvents(
       {
         type: "training.session-started",
         payload: { sessionId: ids.sessionId },
-        occurredAt: localIso(start, clock.offsetMinutes),
+        occurredAt: startedAt,
       },
       ...sets,
       {
@@ -216,6 +291,7 @@ export function exerciseEvents(
     name: string;
     contributions: ReadonlyMap<string, Contribution | null>;
     equipment: readonly (readonly EquipmentKind[])[];
+    unit: ExerciseUnit;
   },
 ): Checked<EventDraft[]> {
   const name = input.name.trim();
@@ -239,11 +315,22 @@ export function exerciseEvents(
   if (!existing)
     events.push({
       type: "exercise.defined",
-      payload: { exerciseId: input.exerciseId, name, equipment: equipment.value },
+      payload: {
+        exerciseId: input.exerciseId,
+        name,
+        equipment: equipment.value,
+        unit: input.unit,
+      },
     });
   else {
     if (existing.name !== name)
       events.push({ type: "exercise.renamed", payload: { exerciseId: input.exerciseId, name } });
+
+    if (existing.unit !== input.unit)
+      events.push({
+        type: "exercise.unit-set",
+        payload: { exerciseId: input.exerciseId, unit: input.unit },
+      });
 
     if (!sameRequirement(existing.equipment, equipment.value))
       events.push({

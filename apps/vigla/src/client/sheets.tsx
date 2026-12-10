@@ -2,10 +2,12 @@ import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import {
   equipmentKinds,
   equipmentLabels,
+  exerciseUnits,
   limits,
   trackName,
   type Contribution,
   type EquipmentKind,
+  type ExerciseUnit,
   type Result,
   type TrackKind,
 } from "../domain/index.ts";
@@ -16,6 +18,7 @@ import {
   exerciseEvents,
   goalEvents,
   trackEvents,
+  unitLabel,
   voidResultEvents,
 } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
@@ -403,8 +406,10 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
     equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
   });
 
+  const savedUnit = createMemo((): ExerciseUnit => existing()?.unit ?? "reps");
   const [name, setName] = createSignal(() => savedName());
   const [weights, setWeights] = createSignal(() => savedWeights());
+  const [unit, setUnit] = createSignal(() => savedUnit());
 
   const [groups, setGroups] = createSignal<EquipmentGroup[]>(() =>
     savedEquipment().map((kinds) => newGroup(kinds)),
@@ -447,6 +452,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
         name: name(),
         contributions: weights(),
         equipment: groups().map((group) => group.kinds),
+        unit: unit(),
       }),
     );
   }
@@ -468,6 +474,24 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
           onInput={(event) => setName(event.currentTarget.value)}
         />
       </label>
+      <div class="stack">
+        <h4 class="sec-h" id="exercise-unit">
+          Sets record
+        </h4>
+        <div class="seg" role="group" aria-labelledby="exercise-unit">
+          <For each={exerciseUnits}>
+            {(entry) => (
+              <button
+                type="button"
+                aria-pressed={unit() === entry ? "true" : "false"}
+                onClick={() => setUnit(entry)}
+              >
+                {unitLabel(entry)}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
       <div>
         <h4 class="sec-h">Pays onto</h4>
         <For each={tracks()}>

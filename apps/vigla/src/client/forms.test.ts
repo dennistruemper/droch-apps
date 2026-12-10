@@ -17,6 +17,7 @@ import {
   exerciseEvents,
   goalEvents,
   sessionEvents,
+  setCorrectionEvents,
   testDayStartEvents,
   todayEquipmentEvents,
   trackEvents,
@@ -28,7 +29,6 @@ import {
 const row = (extra: Partial<SetRow> = {}): SetRow => ({
   key: "a",
   exerciseId: "e1",
-  unit: "reps",
   amount: "12",
   load: "",
   rpe: "",
@@ -36,7 +36,11 @@ const row = (extra: Partial<SetRow> = {}): SetRow => ({
   ...extra,
 });
 
-describe("session log", () => {
+/** "e1" counts reps, "h1" is a timed hold; anything else is unknown. */
+const unitOf = (exerciseId: string) =>
+  exerciseId === "e1" ? "reps" : exerciseId === "h1" ? "seconds" : null;
+
+describe("past session log", () => {
   const ids = { sessionId: "s", setIds: ["x", "y"] };
   const clock = { time: "18:30:00", offsetMinutes: 60 };
 
@@ -47,11 +51,12 @@ describe("session log", () => {
         minutes: "35",
         rows: [
           row(),
-          row({ unit: "seconds", amount: "45,5", load: "−10", rpe: "7", note: " band " }),
+          row({ exerciseId: "h1", amount: "45,5", load: "−10", rpe: "7", note: " band " }),
         ],
       },
       ids,
       clock,
+      unitOf,
     );
 
     expect(result).toEqual({
@@ -68,11 +73,12 @@ describe("session log", () => {
           occurredAt: "2026-12-04T18:30:00.000+01:00",
         },
         {
+          // The exercise decides the unit: a hold records seconds.
           type: "training.set-logged",
           payload: {
             setId: "y",
             sessionId: "s",
-            exerciseId: "e1",
+            exerciseId: "h1",
             seconds: 45.5,
             loadKg: -10,
             rpe: 7,
@@ -90,21 +96,55 @@ describe("session log", () => {
   });
 
   it.each([
+    [{ date: "" }, /Choose a date/],
     [{ minutes: "0" }, /minutes/],
+    [{ minutes: "601" }, /minutes/],
     [{ rows: [] }, /at least one set/],
     [{ rows: [row({ amount: "" })] }, /Set 1: enter reps/],
     [{ rows: [row({ amount: "2.5" })] }, /whole numbers/],
-    [{ rows: [row({ exerciseId: "" })] }, /exercise/],
-    [{ rows: [row({ load: "heavy" })] }, /extra load/],
+    [{ rows: [row({ exerciseId: "" })] }, /Set 1: choose an exercise/],
+    [{ rows: [row({ exerciseId: "gone" })] }, /Set 1: choose an exercise/],
+    [{ rows: [row(), row({ load: "heavy" })] }, /Set 2: extra load/],
     [{ rows: [row({ amount: "15000" })] }, /reps from 0 to 10000/],
   ])("explains invalid input %#", (change, error) => {
     const result = sessionEvents(
       { date: "2026-12-04", minutes: "30", rows: [row()], ...change },
       ids,
       clock,
+      unitOf,
     );
 
     expect(result.ok ? "" : result.error).toMatch(error);
+  });
+});
+
+describe("set corrections", () => {
+  const set = {
+    id: "x",
+    amount: { kind: "reps" as const, reps: 8 },
+    loadKg: 5,
+    rpe: null,
+    note: "slow",
+  };
+
+  it("emits only changed fields, in the set's own unit, and nothing when unchanged", () => {
+    expect(setCorrectionEvents(set, { amount: "8", load: "5", rpe: "", note: "slow" })).toEqual({
+      ok: true,
+      value: [],
+    });
+    expect(setCorrectionEvents(set, { amount: "10", load: "", rpe: "7", note: "" })).toEqual({
+      ok: true,
+      value: [
+        {
+          type: "training.set-corrected",
+          payload: { setId: "x", reps: 10, loadKg: null, rpe: 7, note: null },
+        },
+      ],
+    });
+    expect(setCorrectionEvents(set, { amount: "8.5", load: "5", rpe: "", note: "slow" })).toEqual({
+      ok: false,
+      error: "Reps are whole numbers.",
+    });
   });
 });
 
@@ -229,6 +269,7 @@ describe("exercise editor", () => {
           ["pull", "secondary"],
         ]),
         equipment: [],
+        unit: "reps",
       }),
     ).toEqual({
       ok: true,
@@ -247,6 +288,7 @@ describe("exercise editor", () => {
         name: " ",
         contributions: new Map([["hang", "primary"]]),
         equipment: [],
+        unit: "reps",
       }).ok,
     ).toBe(false);
   });
@@ -282,6 +324,7 @@ describe("exercise goals and equipment", () => {
       name: exercise.name,
       contributions: new Map(contributions),
       equipment: equipment.filter((group) => group.length),
+      unit: exercise.unit,
     });
 
   it("refuses an exercise without any linked goal", () => {
@@ -291,6 +334,7 @@ describe("exercise goals and equipment", () => {
         name: "Crawl",
         contributions: new Map(),
         equipment: [],
+        unit: "reps",
       }),
     ).toEqual({ ok: false, error: "Link at least one goal, as full or half." });
 
@@ -312,6 +356,7 @@ describe("exercise goals and equipment", () => {
           ["rings-trx", "low-bar", "rings-trx"],
           ["low-bar", "rings-trx"],
         ],
+        unit: "reps",
       }),
     ).toMatchObject({
       ok: true,
@@ -328,6 +373,7 @@ describe("exercise goals and equipment", () => {
         name: exercise.name,
         contributions: new Map(),
         equipment: [["wall"]],
+        unit: exercise.unit,
       }),
     ).toEqual({
       ok: true,
@@ -342,6 +388,7 @@ describe("exercise goals and equipment", () => {
         name: exercise.name,
         contributions: new Map(),
         equipment: [["wall"], []],
+        unit: exercise.unit,
       }),
     ).toEqual({ ok: false, error: "Equipment 2: choose at least one item, or remove it." });
   });
@@ -488,6 +535,7 @@ describe("form bounds", () => {
       { date: "2026-12-04", minutes: "30", rows: [row(patch)] },
       { sessionId: "s", setIds: ["x"] },
       { time: "18:30:00", offsetMinutes: 60 },
+      unitOf,
     );
 
   const result = { id: "r" };
@@ -519,8 +567,8 @@ describe("form bounds", () => {
     ],
     [
       "seconds",
-      () => session({ unit: "seconds", amount: String(limits.seconds) }),
-      () => session({ unit: "seconds", amount: String(limits.seconds + 0.1) }),
+      () => session({ exerciseId: "h1", amount: String(limits.seconds) }),
+      () => session({ exerciseId: "h1", amount: String(limits.seconds + 0.1) }),
     ],
     [
       "load",
@@ -566,6 +614,7 @@ describe("form bounds", () => {
           name: "n".repeat(limits.name),
           contributions: new Map([[pushUps, "primary"]]),
           equipment: [],
+          unit: "reps",
         }),
       () =>
         exerciseEvents(presetProjection, {
@@ -573,6 +622,7 @@ describe("form bounds", () => {
           name: "n".repeat(limits.name + 1),
           contributions: new Map([[pushUps, "primary"]]),
           equipment: [],
+          unit: "reps",
         }),
     ],
     [
@@ -720,6 +770,36 @@ describe("test day start", () => {
     expect(testDayStartEvents(project(open), "2026-12-29", "d3")).toEqual({
       ok: false,
       error: "A test day is already in progress.",
+    });
+  });
+});
+
+describe("exercise unit", () => {
+  const plank = presetProjection.exercises.get("preset:exercise-plank")!;
+
+  it("stores the unit with a new exercise and changes it with its own event", () => {
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: "new",
+        name: "Hollow hold",
+        contributions: new Map([[pushUps, "secondary"]]),
+        equipment: [],
+        unit: "seconds",
+      }),
+    ).toMatchObject({ ok: true, value: [{ payload: { unit: "seconds" } }, {}] });
+
+    expect(plank.unit).toBe("seconds");
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: plank.id,
+        name: plank.name,
+        contributions: new Map(),
+        equipment: [],
+        unit: "reps",
+      }),
+    ).toEqual({
+      ok: true,
+      value: [{ type: "exercise.unit-set", payload: { exerciseId: plank.id, unit: "reps" } }],
     });
   });
 });
