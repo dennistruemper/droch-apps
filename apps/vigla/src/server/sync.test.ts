@@ -10,6 +10,7 @@ import { formatHlc, stampEvents, type EventDraft } from "../domain/index.ts";
 import { syncResponseSchema } from "../contracts/index.ts";
 import { createRoutes } from "./index.ts";
 import { createEventStore } from "./store.ts";
+import { serverLog } from "./schema.ts";
 
 const origin = "http://localhost:4000";
 const cleanup: (() => void)[] = [];
@@ -290,6 +291,46 @@ describe("Vigla sync endpoint", () => {
     const fresh = createEventStore(database("vigla").db);
     expect(fresh.logId()).toMatch(/^[0-9a-f]{32}$/);
     expect(fresh.logId()).not.toBe(first.logId);
+  });
+
+  it("creates a new log ID on the next request after the row was deleted", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const first = await f.syncOk(alice, 0, []);
+
+    // A restore: the operator deletes the row and every device must push again.
+    f.vigla.db.delete(serverLog).run();
+    const second = await f.syncOk(alice, 0, []);
+    expect(second.logId).toMatch(/^[0-9a-f]{32}$/);
+    expect(second.logId).not.toBe(first.logId);
+    expect((await f.syncOk(alice, 0, [])).logId).toBe(second.logId);
+  });
+
+  it("agrees on one new log ID when two connections recreate it at once", () => {
+    const root = mkdtempSync(join(tmpdir(), "vigla-log-"));
+    migrateDatabase(root, "vigla", resolve("migrations/vigla"));
+    const one = connectDatabase(root, "vigla");
+    const two = connectDatabase(root, "vigla");
+    cleanup.push(() => {
+      one.close();
+      two.close();
+      rmSync(root, { recursive: true, force: true });
+    });
+    one.db.delete(serverLog).run();
+
+    const other = createEventStore(two.db, { newLogId: () => "b".repeat(32) });
+
+    // The other connection inserts between this store's read and its insert.
+    const racing = createEventStore(one.db, {
+      newLogId: () => {
+        expect(other.logId()).toBe("b".repeat(32));
+
+        return "a".repeat(32);
+      },
+    });
+
+    expect(racing.logId()).toBe("b".repeat(32));
+    expect(other.logId()).toBe("b".repeat(32));
   });
 
   it("guards authentication, origin, size, request shape and readiness", async () => {

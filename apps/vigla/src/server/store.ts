@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
 import { envelopeSchema, parseHlc, readPayload, type Envelope } from "../domain/index.ts";
@@ -33,8 +33,18 @@ export type PushOutcome = {
 
 const skewLimit = 10 * 60 * 1000;
 
-export function createEventStore(db: Database, options: { now?: () => number } = {}) {
+/** A new log identity in the migration's format: 32 lowercase hex characters. */
+function randomLogId() {
+  return randomBytes(16).toString("hex");
+}
+
+export function createEventStore(
+  db: Database,
+  options: { now?: () => number; newLogId?: () => string } = {},
+) {
   const now = options.now ?? Date.now;
+  const newLogId = options.newLogId ?? randomLogId;
+  const readLogId = () => db.select({ logId: serverLog.logId }).from(serverLog).get()?.logId;
 
   return {
     /** Validate and store pushed events in one transaction. Retries are idempotent. */
@@ -145,13 +155,23 @@ export function createEventStore(db: Database, options: { now?: () => number } =
         hasMore: rows.length > limit,
       };
     },
-    /** The random identity the migration gave this log file. */
+    /**
+     * The random identity of this log file. The migration creates it; when the row is
+     * gone (an operator deleted it after a restore), the next request creates a new
+     * one, so every device pushes all its events again. Concurrent requests insert
+     * only if absent and then read, so they all see the same identity.
+     */
     logId() {
-      const row = db.select({ logId: serverLog.logId }).from(serverLog).get();
+      const existing = readLogId();
 
-      if (!row) throw new Error("The Vigla log has no identity; run the migrations.");
+      if (existing) return existing;
 
-      return row.logId;
+      db.insert(serverLog).values({ key: 1, logId: newLogId() }).onConflictDoNothing().run();
+      const created = readLogId();
+
+      if (!created) throw new Error("The Vigla log identity could not be created.");
+
+      return created;
     },
     /** Erasure removes all of a user's rows; sequence numbers are never reused. */
     erase(userId: string) {

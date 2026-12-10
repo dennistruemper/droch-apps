@@ -18,8 +18,9 @@ export const events = sqliteTable(
 );
 
 /**
- * One row naming this log. The migration creates it with a random ID once, so a
- * reset or restored file has a different ID and devices push everything again.
+ * One row naming this log. The migration creates it with a random ID; the server
+ * creates a new one when the row is missing. A reset file, or a restored one whose
+ * row was deleted, has a different ID, and devices push everything again.
  */
 export const serverLog = sqliteTable("server_log", {
   key: integer("key").primaryKey(),
