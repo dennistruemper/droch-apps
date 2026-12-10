@@ -10,3 +10,5 @@ export * from "./projection.ts";
 export * from "./presets.ts";
 
 export * from "./progress.ts";
+
+export * from "./equipment.ts";

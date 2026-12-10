@@ -12,6 +12,9 @@ import {
   trainingDistribution,
 } from "./progress.ts";
 
+/** Preset goals without the preset exercises, so distributions show only test exercises. */
+const trackPresets = () => presetEvents().filter((draft) => !draft.type.startsWith("exercise."));
+
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
 const pushUps = "preset:push-up-standard";
 const hang = "preset:max-hang";
@@ -70,7 +73,7 @@ function testDay(
 function history() {
   const { events, write } = log();
   write("2026-09-01", [
-    ...presetEvents(),
+    ...trackPresets(),
     {
       type: "goal.set",
       payload: { goalId: "g1", trackId: pushUps, target: 40, targetDate: "2027-03-01" },
@@ -140,7 +143,7 @@ describe("goal progress", () => {
   it("starts with a first result and no change", () => {
     const { events, write } = log();
     write("2026-09-01", [
-      ...presetEvents(),
+      ...trackPresets(),
       { type: "goal.set", payload: { goalId: "g1", trackId: pushUps, target: 40 } },
     ]);
     testDay(write, "first", "2026-09-13", [[pushUps, 20]]);
@@ -429,7 +432,10 @@ describe("training distribution", () => {
   it("weights primary sets 1 and secondary 0.5 within the last 28 days only", () => {
     const { events, write } = history();
     write("2026-11-01", [
-      { type: "exercise.defined", payload: { exerciseId: "dead-hang", name: "Dead hangs" } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "dead-hang", name: "Dead hangs", equipment: [] },
+      },
       {
         type: "exercise.contribution-set",
         payload: { exerciseId: "dead-hang", trackId: hang, weight: "primary" },

@@ -60,7 +60,10 @@ describe("projection lifecycles", () => {
             type: "track.protocol-revised",
             payload: { trackId: form, protocol: "Same", rubric: ["Heels", "Depth"] },
           },
-          { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows", notes: "rings" } },
+          {
+            type: "exercise.defined",
+            payload: { exerciseId: "e1", name: "Rows", notes: "rings", equipment: [] },
+          },
           {
             type: "exercise.contribution-set",
             payload: { exerciseId: "e1", trackId: hang, weight: "secondary" },
@@ -75,7 +78,10 @@ describe("projection lifecycles", () => {
           { type: "exercise.contribution-removed", payload: { exerciseId: "e1", trackId: form } },
           // A repeated definition changes nothing: not the name, notes, archive flag or contributions.
           { type: "exercise.archived", payload: { exerciseId: "e1" } },
-          { type: "exercise.defined", payload: { exerciseId: "e1", name: "Inverted rows" } },
+          {
+            type: "exercise.defined",
+            payload: { exerciseId: "e1", name: "Inverted rows", equipment: [] },
+          },
           // A repeated metric definition changes nothing; renames are explicit events.
           { type: "metric.defined", payload: { metricId: "preset:push-up", name: "Push-up" } },
           {
@@ -167,8 +173,8 @@ describe("projection lifecycles", () => {
       log(
         presetEvents(),
         [
-          { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows" } },
-          { type: "exercise.defined", payload: { exerciseId: "e2", name: "Hangs" } },
+          { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows", equipment: [] } },
+          { type: "exercise.defined", payload: { exerciseId: "e2", name: "Hangs", equipment: [] } },
           { type: "training.session-started", payload: { sessionId: "s1" } },
           {
             type: "training.set-logged",

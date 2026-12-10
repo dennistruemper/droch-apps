@@ -6,7 +6,7 @@ import type { AccountControls } from "@repo/shared/account";
 import {
   InvalidEventError,
   localIso,
-  presetEvents,
+  missingPresetEvents,
   project,
   type EventDraft,
 } from "../domain/index.ts";
@@ -153,11 +153,23 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         if (props.account.offline()) props.account.retry();
         break;
       case "first-sync-complete":
-        // Presets are seeded only once the server confirmed this log is empty.
-        if (!records().length)
-          append(presetEvents()).catch((error: unknown) => toast(appendErrorText(error)));
+        // Presets are seeded only once the server log has been pulled: an empty log
+        // receives all of them, an existing one only presets added in later versions.
+        void seedPresets().catch((error: unknown) => toast(appendErrorText(error)));
         break;
     }
+  }
+
+  /** Read the stored log directly: the records signal may not have flushed yet. */
+  async function seedPresets() {
+    if (!store || disposed) return;
+    const stored = await store.all();
+
+    const drafts = missingPresetEvents(
+      project(stored.filter((record) => !isFinallyRejected(record)).map((record) => record.event)),
+    );
+
+    if (drafts.length && !disposed) await append(drafts);
   }
 
   async function append(drafts: readonly EventDraft[], occurredAt?: string) {

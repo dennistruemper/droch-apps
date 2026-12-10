@@ -3,8 +3,13 @@ import {
   cadenceAnchor,
   cadenceWeeks,
   testDayStart,
+  equipmentKinds,
   limits,
   localIso,
+  trackKinds,
+  weightedEquipmentKinds,
+  type EquipmentKind,
+  type TrackKind,
   type Schedule,
   type Contribution,
   type EventDraft,
@@ -168,13 +173,49 @@ export function goalEvents(
   };
 }
 
-/** Define or edit an exercise and its contributions; last edit wins per pair. */
+/**
+ * Normalise an equipment requirement: drop repeated kinds inside a group and repeated
+ * groups. Empty groups are an input error, so the user sees which one to fill.
+ */
+function equipmentRequirement(
+  groups: readonly (readonly EquipmentKind[])[],
+): Checked<EquipmentKind[][]> {
+  const seen = new Set<string>();
+  const result: EquipmentKind[][] = [];
+
+  for (const [index, group] of groups.entries()) {
+    const kinds = equipmentKinds.filter((kind) => group.includes(kind));
+
+    if (!kinds.length)
+      return {
+        ok: false,
+        error: `Equipment ${index + 1}: choose at least one item, or remove it.`,
+      };
+    const key = kinds.join(",");
+
+    if (!seen.has(key)) result.push(kinds);
+    seen.add(key);
+  }
+
+  return { ok: true, value: result };
+}
+
+const sameRequirement = (
+  a: readonly (readonly EquipmentKind[])[],
+  b: readonly (readonly EquipmentKind[])[],
+) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Define or edit an exercise, its goal links and the equipment it needs. Every
+ * exercise pays onto at least one goal; links resolve by last edit per pair.
+ */
 export function exerciseEvents(
   projection: Projection,
   input: {
     exerciseId: string;
     name: string;
     contributions: ReadonlyMap<string, Contribution | null>;
+    equipment: readonly (readonly EquipmentKind[])[];
   },
 ): Checked<EventDraft[]> {
   const name = input.name.trim();
@@ -182,12 +223,34 @@ export function exerciseEvents(
   if (!name || name.length > limits.name)
     return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
   const existing = projection.exercises.get(input.exerciseId);
+  const linked = new Map(existing?.contributions ?? []);
+
+  for (const [trackId, weight] of input.contributions)
+    if (weight) linked.set(trackId, weight);
+    else linked.delete(trackId);
+
+  if (![...linked.keys()].some((trackId) => projection.tracks.has(trackId)))
+    return { ok: false, error: "Link at least one goal, as full or half." };
+  const equipment = equipmentRequirement(input.equipment);
+
+  if (!equipment.ok) return equipment;
   const events: EventDraft[] = [];
 
   if (!existing)
-    events.push({ type: "exercise.defined", payload: { exerciseId: input.exerciseId, name } });
-  else if (existing.name !== name)
-    events.push({ type: "exercise.renamed", payload: { exerciseId: input.exerciseId, name } });
+    events.push({
+      type: "exercise.defined",
+      payload: { exerciseId: input.exerciseId, name, equipment: equipment.value },
+    });
+  else {
+    if (existing.name !== name)
+      events.push({ type: "exercise.renamed", payload: { exerciseId: input.exerciseId, name } });
+
+    if (!sameRequirement(existing.equipment, equipment.value))
+      events.push({
+        type: "exercise.equipment-set",
+        payload: { exerciseId: input.exerciseId, equipment: equipment.value },
+      });
+  }
 
   for (const [trackId, weight] of input.contributions) {
     const current = existing?.contributions.get(trackId) ?? null;
@@ -208,6 +271,163 @@ export function exerciseEvents(
   }
 
   return { ok: true, value: events };
+}
+
+/** The unit each kind of custom goal is measured in. */
+export const trackUnits: Readonly<Record<TrackKind, string>> = {
+  reps: "reps",
+  duration: "s",
+  score: "pts",
+};
+
+/**
+ * Define a custom goal (metric and track). It joins test days at the end of the
+ * fixed order once it has an active goal. Score goals need a rubric.
+ */
+export function trackEvents(input: {
+  trackId: string;
+  name: string;
+  kind: string;
+  protocol: string;
+  rubric: readonly string[];
+}): Checked<EventDraft[]> {
+  const name = input.name.trim();
+
+  if (!name || name.length > limits.name)
+    return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
+  const kind = trackKinds.find((entry) => entry === input.kind);
+
+  if (!kind) return { ok: false, error: "Choose how the goal is measured." };
+  const protocol = input.protocol.trim();
+
+  if (protocol.length > limits.note)
+    return { ok: false, error: `Keep the test protocol to ${limits.note} characters.` };
+  const rubric = input.rubric.map((criterion) => criterion.trim());
+
+  if (kind === "score") {
+    if (!rubric.length || rubric.some((criterion) => !criterion))
+      return { ok: false, error: "Name every criterion, or remove empty ones." };
+
+    if (rubric.length > limits.rubricCriteria)
+      return { ok: false, error: `Use up to ${limits.rubricCriteria} criteria.` };
+
+    if (rubric.some((criterion) => criterion.length > limits.criterion))
+      return { ok: false, error: `Keep each criterion to ${limits.criterion} characters.` };
+  }
+
+  return {
+    ok: true,
+    value: [
+      { type: "metric.defined", payload: { metricId: input.trackId, name } },
+      {
+        type: "track.defined",
+        payload: {
+          trackId: input.trackId,
+          metricId: input.trackId,
+          variant: "standard",
+          kind,
+          unit: trackUnits[kind],
+          direction: "higher",
+          protocol,
+          ...(kind === "score" ? { rubric } : {}),
+        },
+      },
+    ],
+  };
+}
+
+/** Add or change one of the user's equipment items. The kind is fixed once added. */
+export function equipmentItemEvents(
+  projection: Projection,
+  input: { equipmentId: string; kind: string; name: string; loadKg: string },
+): Checked<EventDraft[]> {
+  const existing = projection.equipment.get(input.equipmentId);
+  const kind = existing?.kind ?? equipmentKinds.find((entry) => entry === input.kind);
+
+  if (!kind) return { ok: false, error: "Choose what kind of equipment this is." };
+  const name = input.name.trim();
+
+  if (!name || name.length > limits.name)
+    return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
+  const weighted = weightedEquipmentKinds.includes(kind);
+  const loadKg = weighted && input.loadKg.trim() ? parseNumber(input.loadKg) : null;
+
+  if (loadKg !== null && (!Number.isFinite(loadKg) || loadKg <= 0 || loadKg > limits.loadKg))
+    return { ok: false, error: `Enter a weight above 0 and up to ${limits.loadKg} kg.` };
+  const load = loadKg === null ? {} : { loadKg };
+
+  if (!existing) {
+    if (projection.equipment.size >= limits.equipmentItems)
+      return { ok: false, error: `Keep up to ${limits.equipmentItems} items.` };
+
+    return {
+      ok: true,
+      value: [
+        {
+          type: "equipment.added",
+          payload: { equipmentId: input.equipmentId, kind, name, ...load },
+        },
+      ],
+    };
+  }
+
+  if (existing.name === name && existing.loadKg === loadKg) return { ok: true, value: [] };
+
+  return {
+    ok: true,
+    value: [
+      { type: "equipment.changed", payload: { equipmentId: input.equipmentId, name, ...load } },
+    ],
+  };
+}
+
+/** Define or change a named equipment preset such as "Gym". */
+export function equipmentPresetEvents(
+  projection: Projection,
+  input: { presetId: string; name: string; equipmentIds: readonly string[] },
+): Checked<EventDraft[]> {
+  const name = input.name.trim();
+
+  if (!name || name.length > limits.name)
+    return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
+
+  const equipmentIds = [...projection.equipment.keys()].filter((id) =>
+    input.equipmentIds.includes(id),
+  );
+
+  if (!equipmentIds.length) return { ok: false, error: "Choose at least one item." };
+  const existing = projection.equipmentPresets.get(input.presetId);
+  const payload = { presetId: input.presetId, name, equipmentIds };
+
+  if (!existing) return { ok: true, value: [{ type: "equipment.preset-defined", payload }] };
+
+  if (existing.name === name && existing.equipmentIds.join() === equipmentIds.join())
+    return { ok: true, value: [] };
+
+  return { ok: true, value: [{ type: "equipment.preset-changed", payload }] };
+}
+
+/** Save today's equipment; an empty selection clears the filter. */
+export function todayEquipmentEvents(
+  projection: Projection,
+  input: { equipmentIds: readonly string[]; presetId: string | null },
+): Checked<EventDraft[]> {
+  const equipmentIds = [...projection.equipment.keys()].filter((id) =>
+    input.equipmentIds.includes(id),
+  );
+
+  const presetId =
+    input.presetId && projection.equipmentPresets.has(input.presetId) ? input.presetId : null;
+
+  return {
+    ok: true,
+    value: [
+      {
+        type: "equipment.today-set",
+        payload: { equipmentIds, ...(presetId && equipmentIds.length ? { presetId } : {}) },
+      },
+    ],
+  };
 }
 
 /** Correct a recorded result: rubric scores for score tracks, otherwise a number. */

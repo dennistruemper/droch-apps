@@ -12,10 +12,14 @@ import {
 import {
   cadenceEvents,
   correctionEvents,
+  equipmentItemEvents,
+  equipmentPresetEvents,
   exerciseEvents,
   goalEvents,
   sessionEvents,
   testDayStartEvents,
+  todayEquipmentEvents,
+  trackEvents,
   voidResultEvents,
   type Checked,
   type SetRow,
@@ -170,7 +174,7 @@ describe("goal editor", () => {
 describe("exercise editor", () => {
   it("defines, renames and changes contributions as separate last-edit-wins facts", () => {
     const seed: EventDraft[] = [
-      { type: "exercise.defined", payload: { exerciseId: "e", name: "Dead hangs" } },
+      { type: "exercise.defined", payload: { exerciseId: "e", name: "Dead hangs", equipment: [] } },
       {
         type: "exercise.contribution-set",
         payload: { exerciseId: "e", trackId: "hang", weight: "primary" },
@@ -199,6 +203,18 @@ describe("exercise editor", () => {
               protocol: "",
             },
           },
+          {
+            type: "track.defined",
+            payload: {
+              trackId: "pull",
+              metricId: "m",
+              variant: "standard",
+              kind: "reps",
+              unit: "reps",
+              direction: "higher",
+              protocol: "",
+            },
+          },
           ...seed,
         ],
       ).events,
@@ -212,6 +228,7 @@ describe("exercise editor", () => {
           ["hang", null],
           ["pull", "secondary"],
         ]),
+        equipment: [],
       }),
     ).toEqual({
       ok: true,
@@ -225,8 +242,232 @@ describe("exercise editor", () => {
       ],
     });
     expect(
-      exerciseEvents(projection, { exerciseId: "n", name: " ", contributions: new Map() }).ok,
+      exerciseEvents(projection, {
+        exerciseId: "n",
+        name: " ",
+        contributions: new Map([["hang", "primary"]]),
+        equipment: [],
+      }).ok,
     ).toBe(false);
+  });
+});
+
+const pushUps = "preset:push-up-standard";
+
+/** A log seeded with the presets, stamped on one device. */
+function seeded(extra: EventDraft[] = []) {
+  return project(
+    stampEvents(
+      {
+        state: { wall: 0, counter: 0 },
+        deviceId: "phone001",
+        now: 1_800_000_000_000,
+        occurredAt: "2026-12-10T09:00:00+01:00",
+      },
+      "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11",
+      [...presetEvents(), ...extra],
+    ).events,
+  );
+}
+
+const presetProjection = seeded();
+
+describe("exercise goals and equipment", () => {
+  const plank = "preset:exercise-plank";
+  const exercise = presetProjection.exercises.get(plank)!;
+
+  const edit = (contributions: [string, "primary" | "secondary" | null][], equipment = [[]]) =>
+    exerciseEvents(presetProjection, {
+      exerciseId: plank,
+      name: exercise.name,
+      contributions: new Map(contributions),
+      equipment: equipment.filter((group) => group.length),
+    });
+
+  it("refuses an exercise without any linked goal", () => {
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: "new",
+        name: "Crawl",
+        contributions: new Map(),
+        equipment: [],
+      }),
+    ).toEqual({ ok: false, error: "Link at least one goal, as full or half." });
+
+    // Removing the last links is refused; replacing them is fine.
+    const linked = [...exercise.contributions.keys()];
+    expect(edit(linked.map((trackId) => [trackId, null])).ok).toBe(false);
+    expect(
+      edit([...linked.map((trackId): [string, null] => [trackId, null]), [pushUps, "primary"]]),
+    ).toMatchObject({ ok: true });
+  });
+
+  it("stores equipment with the definition and changes it with its own event", () => {
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: "new",
+        name: "Ring rows",
+        contributions: new Map([[pushUps, "secondary"]]),
+        equipment: [
+          ["rings-trx", "low-bar", "rings-trx"],
+          ["low-bar", "rings-trx"],
+        ],
+      }),
+    ).toMatchObject({
+      ok: true,
+      value: [
+        // Repeated kinds and groups collapse; kinds keep the catalogue order.
+        { type: "exercise.defined", payload: { equipment: [["low-bar", "rings-trx"]] } },
+        { type: "exercise.contribution-set" },
+      ],
+    });
+
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: plank,
+        name: exercise.name,
+        contributions: new Map(),
+        equipment: [["wall"]],
+      }),
+    ).toEqual({
+      ok: true,
+      value: [
+        { type: "exercise.equipment-set", payload: { exerciseId: plank, equipment: [["wall"]] } },
+      ],
+    });
+
+    expect(
+      exerciseEvents(presetProjection, {
+        exerciseId: plank,
+        name: exercise.name,
+        contributions: new Map(),
+        equipment: [["wall"], []],
+      }),
+    ).toEqual({ ok: false, error: "Equipment 2: choose at least one item, or remove it." });
+  });
+});
+
+describe("custom goals", () => {
+  it("defines a metric and track; score goals need named criteria", () => {
+    expect(
+      trackEvents({ trackId: "c1", name: " L-sit ", kind: "duration", protocol: "", rubric: [] }),
+    ).toMatchObject({
+      ok: true,
+      value: [
+        { type: "metric.defined", payload: { metricId: "c1", name: "L-sit" } },
+        { type: "track.defined", payload: { trackId: "c1", kind: "duration", unit: "s" } },
+      ],
+    });
+    expect(
+      trackEvents({ trackId: "c2", name: "Bridge", kind: "score", protocol: "", rubric: [" "] }).ok,
+    ).toBe(false);
+
+    const score = trackEvents({
+      trackId: "c2",
+      name: "Bridge",
+      kind: "score",
+      protocol: "",
+      rubric: Array.from({ length: limits.rubricCriteria }, (_, index) => `c${index}`),
+    });
+
+    expect(score.ok).toBe(true);
+    expect(() => assertValidDrafts(score.ok ? score.value : [])).not.toThrow();
+    expect(
+      trackEvents({
+        trackId: "c2",
+        name: "Bridge",
+        kind: "score",
+        protocol: "",
+        rubric: Array.from({ length: limits.rubricCriteria + 1 }, (_, index) => `c${index}`),
+      }).ok,
+    ).toBe(false);
+  });
+
+  it("joins test days at the end of the order only with an active goal", () => {
+    const custom = trackEvents({
+      trackId: "lsit",
+      name: "L-sit",
+      kind: "duration",
+      protocol: "Parallettes",
+      rubric: [],
+    });
+
+    const drafts = custom.ok ? custom.value : [];
+
+    const goals: EventDraft[] = [
+      { type: "goal.set", payload: { goalId: "g1", trackId: pushUps, target: 40 } },
+    ];
+
+    const without = seeded([...drafts, ...goals]);
+    expect(without.trackOrder.at(-1)).toBe("lsit");
+    expect(testDayStartEvents(without, "2026-12-10", "d")).toMatchObject({
+      value: [{ payload: { plannedTrackIds: [pushUps] } }],
+    });
+
+    const withGoal = seeded([
+      ...drafts,
+      ...goals,
+      { type: "goal.set", payload: { goalId: "g2", trackId: "lsit", target: 20 } },
+    ]);
+
+    expect(testDayStartEvents(withGoal, "2026-12-10", "d")).toMatchObject({
+      value: [{ payload: { plannedTrackIds: [pushUps, "lsit"] } }],
+    });
+  });
+});
+
+describe("equipment forms", () => {
+  const items = seeded([
+    { type: "equipment.added", payload: { equipmentId: "kb", kind: "kettlebell", name: "KB" } },
+    { type: "equipment.added", payload: { equipmentId: "wall", kind: "wall", name: "Wall" } },
+  ]);
+
+  it("weighs only kettlebells and dumbbells and fixes the kind once added", () => {
+    expect(
+      equipmentItemEvents(items, { equipmentId: "n", kind: "wall", name: "Wall", loadKg: "10" }),
+    ).toEqual({
+      ok: true,
+      value: [
+        { type: "equipment.added", payload: { equipmentId: "n", kind: "wall", name: "Wall" } },
+      ],
+    });
+    expect(
+      equipmentItemEvents(items, { equipmentId: "kb", kind: "wall", name: "KB", loadKg: "12,5" }),
+    ).toEqual({
+      ok: true,
+      value: [
+        { type: "equipment.changed", payload: { equipmentId: "kb", name: "KB", loadKg: 12.5 } },
+      ],
+    });
+    expect(
+      equipmentItemEvents(items, { equipmentId: "n", kind: "dumbbell", name: "DB", loadKg: "0" })
+        .ok,
+    ).toBe(false);
+    expect(
+      equipmentItemEvents(items, { equipmentId: "n", kind: "", name: "Thing", loadKg: "" }).ok,
+    ).toBe(false);
+  });
+
+  it("keeps presets and today's selection to existing items", () => {
+    expect(
+      equipmentPresetEvents(items, { presetId: "p", name: "Home", equipmentIds: ["gone"] }).ok,
+    ).toBe(false);
+    expect(
+      equipmentPresetEvents(items, { presetId: "p", name: " Home ", equipmentIds: ["wall", "kb"] }),
+    ).toEqual({
+      ok: true,
+      value: [
+        {
+          type: "equipment.preset-defined",
+          payload: { presetId: "p", name: "Home", equipmentIds: ["kb", "wall"] },
+        },
+      ],
+    });
+    // An empty selection clears the filter and never names a preset.
+    expect(todayEquipmentEvents(items, { equipmentIds: ["gone"], presetId: "p" })).toEqual({
+      ok: true,
+      value: [{ type: "equipment.today-set", payload: { equipmentIds: [] } }],
+    });
   });
 });
 
@@ -320,16 +561,18 @@ describe("form bounds", () => {
     [
       "exercise name",
       () =>
-        exerciseEvents(project([]), {
+        exerciseEvents(presetProjection, {
           exerciseId: "e",
           name: "n".repeat(limits.name),
-          contributions: new Map(),
+          contributions: new Map([[pushUps, "primary"]]),
+          equipment: [],
         }),
       () =>
-        exerciseEvents(project([]), {
+        exerciseEvents(presetProjection, {
           exerciseId: "e",
           name: "n".repeat(limits.name + 1),
-          contributions: new Map(),
+          contributions: new Map([[pushUps, "primary"]]),
+          equipment: [],
         }),
     ],
     [
@@ -412,7 +655,6 @@ describe("form bounds", () => {
 });
 
 describe("test day start", () => {
-  const pushUps = "preset:push-up-standard";
   let state = { wall: 0, counter: 0 };
   let now = 1_800_000_000_000;
 

@@ -48,7 +48,10 @@ function scenario() {
     ...phone([
       { type: "goal.set", payload: { goalId: "g-push", trackId: pushUps, target: 40 } },
       { type: "goal.set", payload: { goalId: "g-hang", trackId: hang, target: 60 } },
-      { type: "exercise.defined", payload: { exerciseId: "e1", name: "Incline push-ups" } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "e1", name: "Incline push-ups", equipment: [] },
+      },
       {
         type: "exercise.contribution-set",
         payload: { exerciseId: "e1", trackId: pushUps, weight: "primary" },
@@ -290,7 +293,10 @@ describe("projection", () => {
 
     const defined = phone([
       ...presetEvents(),
-      { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows", notes: "rings" } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "e1", name: "Rows", notes: "rings", equipment: [] },
+      },
       {
         type: "exercise.contribution-set",
         payload: { exerciseId: "e1", trackId: hang, weight: "primary" },
@@ -299,7 +305,10 @@ describe("projection", () => {
     ]);
 
     const repeated = laptop([
-      { type: "exercise.defined", payload: { exerciseId: "e1", name: "Inverted rows" } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "e1", name: "Inverted rows", equipment: [] },
+      },
     ]);
 
     for (const events of [

@@ -1,6 +1,6 @@
 import { compareHlc, type Hlc } from "./hlc.ts";
 import { localDate, type Envelope } from "./envelope.ts";
-import { upcast, type DomainEvent, type PayloadOf } from "./events.ts";
+import { upcast, type DomainEvent, type EquipmentKind, type PayloadOf } from "./events.ts";
 import { presetTrackOrder } from "./presets.ts";
 
 export type TrackKind = PayloadOf<"track.defined">["kind"];
@@ -52,6 +52,26 @@ export type Exercise = {
   notes: string | null;
   archived: boolean;
   contributions: ReadonlyMap<string, Contribution>;
+  /** All of the groups, one kind of each; `[]` needs only the floor. */
+  equipment: readonly (readonly EquipmentKind[])[];
+};
+
+/** One of the user's own pieces of equipment, e.g. "Kettlebell" with 10 kg. */
+export type EquipmentItem = {
+  id: string;
+  kind: EquipmentKind;
+  name: string;
+  loadKg: number | null;
+};
+
+/** A named set of the user's equipment, e.g. "Gym". Removed items are left out. */
+export type EquipmentPreset = { id: string; name: string; equipmentIds: readonly string[] };
+
+/** The latest "today I have…" selection and the local date it was made. */
+export type EquipmentSelection = {
+  date: string;
+  equipmentIds: readonly string[];
+  presetId: string | null;
 };
 
 export type TestEntry = { kind: "result"; resultId: string } | { kind: "skipped"; reason: string };
@@ -120,6 +140,11 @@ export type Projection = {
   trackOrder: readonly string[];
   goals: ReadonlyMap<string, Goal>;
   exercises: ReadonlyMap<string, Exercise>;
+  /** The user's equipment, without removed items. */
+  equipment: ReadonlyMap<string, EquipmentItem>;
+  equipmentPresets: ReadonlyMap<string, EquipmentPreset>;
+  /** The last selection by HLC; removed items and presets are left out. */
+  equipmentSelection: EquipmentSelection | null;
   /** Every cadence change in HLC order; each applies from the week of its own date. */
   cadenceChanges: readonly CadenceChange[];
   testDays: ReadonlyMap<string, TestDay>;
@@ -158,6 +183,12 @@ export function project(events: readonly Envelope[]): Projection {
   const unknown: Envelope[] = [];
   const orphans: DomainEvent[] = [];
   const cadenceChanges: CadenceChange[] = [];
+  const equipment = new Map<string, EquipmentItem>();
+  const equipmentPresets = new Map<string, EquipmentPreset>();
+  // Removal is final: a later add or change for the same ID changes nothing.
+  const removedEquipment = new Set<string>();
+  const removedPresets = new Set<string>();
+  let equipmentSelection: EquipmentSelection | null = null;
 
   for (const raw of canonicalOrder(events)) {
     const event = upcast(raw);
@@ -320,7 +351,72 @@ export function project(events: readonly Envelope[]): Projection {
             notes: event.payload.notes ?? null,
             archived: false,
             contributions: new Map(),
+            equipment: event.payload.equipment,
           });
+        break;
+
+      case "exercise.equipment-set": {
+        const exercise = exercises.get(event.payload.exerciseId);
+
+        if (exercise)
+          exercises.set(exercise.id, { ...exercise, equipment: event.payload.equipment });
+        else orphan();
+        break;
+      }
+
+      case "equipment.added": {
+        const { equipmentId, kind, name, loadKg } = event.payload;
+
+        // Only the first add creates an item; a removed one stays removed.
+        if (!equipment.has(equipmentId) && !removedEquipment.has(equipmentId))
+          equipment.set(equipmentId, { id: equipmentId, kind, name, loadKg: loadKg ?? null });
+        break;
+      }
+
+      case "equipment.changed": {
+        const item = equipment.get(event.payload.equipmentId);
+
+        if (item)
+          equipment.set(item.id, {
+            ...item,
+            name: event.payload.name,
+            loadKg: event.payload.loadKg ?? null,
+          });
+        else if (!removedEquipment.has(event.payload.equipmentId)) orphan();
+        break;
+      }
+
+      case "equipment.removed":
+        if (!equipment.delete(event.payload.equipmentId)) orphan();
+        removedEquipment.add(event.payload.equipmentId);
+        break;
+      case "equipment.preset-defined":
+      case "equipment.preset-changed": {
+        const { presetId, name, equipmentIds } = event.payload;
+
+        if (removedPresets.has(presetId)) break;
+
+        if (event.type === "equipment.preset-changed" && !equipmentPresets.has(presetId)) {
+          orphan();
+          break;
+        }
+
+        // Like other definitions, only the first one creates the preset.
+        if (event.type === "equipment.preset-defined" && equipmentPresets.has(presetId)) break;
+        equipmentPresets.set(presetId, { id: presetId, name, equipmentIds });
+        break;
+      }
+
+      case "equipment.preset-removed":
+        if (!equipmentPresets.delete(event.payload.presetId)) orphan();
+        removedPresets.add(event.payload.presetId);
+        break;
+      case "equipment.today-set":
+        equipmentSelection = {
+          date,
+          equipmentIds: event.payload.equipmentIds,
+          presetId: event.payload.presetId ?? null,
+        };
         break;
 
       case "exercise.renamed": {
@@ -564,6 +660,11 @@ export function project(events: readonly Envelope[]): Projection {
   }
 
   const presets = presetTrackOrder.filter((id) => tracks.has(id));
+  // Removed items drop out of presets and the selection without further events.
+  const existing = (ids: readonly string[]) => [...new Set(ids)].filter((id) => equipment.has(id));
+
+  for (const preset of equipmentPresets.values())
+    equipmentPresets.set(preset.id, { ...preset, equipmentIds: existing(preset.equipmentIds) });
 
   return {
     metrics,
@@ -571,6 +672,16 @@ export function project(events: readonly Envelope[]): Projection {
     trackOrder: [...presets, ...definitionOrder.filter((id) => !presets.includes(id))],
     goals,
     exercises,
+    equipment,
+    equipmentPresets,
+    equipmentSelection: equipmentSelection && {
+      date: equipmentSelection.date,
+      equipmentIds: existing(equipmentSelection.equipmentIds),
+      presetId:
+        equipmentSelection.presetId && equipmentPresets.has(equipmentSelection.presetId)
+          ? equipmentSelection.presetId
+          : null,
+    },
     cadenceChanges,
     testDays,
     results,

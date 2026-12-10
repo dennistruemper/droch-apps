@@ -1,4 +1,5 @@
-import type { PayloadOf } from "./events.ts";
+import type { EquipmentKind, EventDraft, PayloadOf } from "./events.ts";
+import type { Contribution, Projection } from "./projection.ts";
 
 type Preset = {
   metric: PayloadOf<"metric.defined">;
@@ -140,10 +141,149 @@ export function presetBodyPart(trackId: string) {
 
 export const presetTrackOrder: readonly string[] = presets.map((preset) => preset.track.trackId);
 
+const goal = {
+  squatForm: "preset:deep-squat-form",
+  squatHold: "preset:deep-squat-hold",
+  hang: "preset:max-hang",
+  pushUps: "preset:push-up-standard",
+  bwSquats: "preset:bodyweight-squat-standard",
+  pullUps: "preset:pull-up-standard",
+  horseStance: "preset:horse-stance-hold",
+} as const;
+
+type GoalKey = keyof typeof goal;
+
+const goalKeys: readonly GoalKey[] = [
+  "squatForm",
+  "squatHold",
+  "hang",
+  "pushUps",
+  "bwSquats",
+  "pullUps",
+  "horseStance",
+];
+
+type ExercisePreset = {
+  id: string;
+  name: string;
+  /** Goals the exercise pays onto: "primary" is shown as full, "secondary" as half. */
+  goals: Partial<Record<GoalKey, Contribution>>;
+  /** All of the groups, one of each; `[]` is floor only. */
+  equipment: EquipmentKind[][];
+};
+
+const full = "primary" as const;
+const half = "secondary" as const;
+
+function exercise(
+  name: string,
+  goals: ExercisePreset["goals"],
+  equipment: EquipmentKind[][] = [],
+): ExercisePreset {
+  const slug = name
+    .toLowerCase()
+    .replaceAll("'", "")
+    .replaceAll(/[^a-z0-9]+/g, "-")
+    .replaceAll(/^-|-$/g, "");
+
+  return { id: `preset:exercise-${slug}`, name, goals, equipment };
+}
+
+/**
+ * Exercises shipped with the app, with the goals they pay onto and the equipment
+ * they need. Every test movement is among them, linked fully to its own goal.
+ */
+export const exercisePresets: readonly ExercisePreset[] = [
+  exercise("Squat form practice", { squatForm: full }),
+  exercise("Deep squat hold", { squatForm: half, squatHold: full }),
+  exercise("Assisted deep squat hold", { squatForm: full, squatHold: full }, [
+    ["door-frame", "rings-trx"],
+  ]),
+  exercise("Goblet squat", { squatForm: full, squatHold: half, bwSquats: half }, [
+    ["kettlebell", "dumbbell"],
+  ]),
+  exercise("Squat to box", { squatForm: full }, [["box-bench-chair"]]),
+  exercise("Wall-facing squat", { squatForm: full }, [["wall"]]),
+  exercise("Heel-elevated squat", { squatForm: full, squatHold: half }, [["heel-wedge"]]),
+  exercise("Tempo squat", { squatForm: full, bwSquats: half }),
+  exercise("Knee-to-wall ankle rocks", { squatForm: full, squatHold: half }, [["wall"]]),
+  exercise("Elevated calf stretch", { squatForm: full, squatHold: half }, [["wall", "heel-wedge"]]),
+  exercise("90/90 hip switches", { squatForm: full, squatHold: half, horseStance: half }),
+  exercise("Frog stretch", { squatForm: full, squatHold: half, horseStance: half }),
+  exercise("Cossack squat", { squatForm: full, squatHold: half, horseStance: half }),
+  exercise("Dead hang", { hang: full, pullUps: half }, [["pull-up-bar"]]),
+  exercise("Scapular pull-ups", { hang: half, pullUps: full }, [["pull-up-bar"]]),
+  exercise("One-arm assisted hang", { hang: full }, [["pull-up-bar"]]),
+  exercise("Towel hang", { hang: full }, [["pull-up-bar"], ["towel"]]),
+  exercise("Flexed-arm hang", { hang: full, pullUps: half }, [["pull-up-bar"]]),
+  exercise("Negative pull-ups", { hang: half, pullUps: full }, [["pull-up-bar"]]),
+  exercise("Farmer's carry", { hang: full }, [["kettlebell", "dumbbell"]]),
+  exercise("Pull-ups", { pullUps: full }, [["pull-up-bar"]]),
+  exercise("Chin-ups", { pullUps: full }, [["pull-up-bar"]]),
+  exercise("Band-assisted pull-ups", { pullUps: full }, [["pull-up-bar"], ["band"]]),
+  exercise("Australian rows", { pullUps: full }, [["low-bar", "rings-trx"]]),
+  exercise("Push-ups", { pushUps: full }),
+  exercise("Tempo push-ups", { pushUps: full }),
+  exercise("Incline push-ups", { pushUps: full }, [["box-bench-chair", "wall"]]),
+  exercise("Decline push-ups", { pushUps: full }, [["box-bench-chair"]]),
+  exercise("Pike push-ups", { pushUps: full }),
+  exercise("Push-up plank hold", { pushUps: full }),
+  exercise("Dips", { pushUps: full }, [["dip-bars", "box-bench-chair"]]),
+  exercise("Plank", { pushUps: half, horseStance: half }),
+  exercise("Bodyweight squats", { bwSquats: full }),
+  exercise("Jump squats", { bwSquats: full }),
+  exercise("Lunges", { bwSquats: full }),
+  exercise("Step-ups", { bwSquats: full }, [["box-bench-chair"]]),
+  exercise("Bulgarian split squat", { bwSquats: full, horseStance: half }, [["box-bench-chair"]]),
+  exercise("Wall sit", { bwSquats: half, horseStance: full }, [["wall"]]),
+  exercise("Horse stance hold", { horseStance: full }),
+  exercise("Sumo squat with pause", { horseStance: full }),
+  exercise("Isometric split squat hold", { horseStance: full }),
+];
+
 /** Event drafts that seed an empty log; the caller stamps them with HLCs. */
-export function presetEvents() {
-  return presets.flatMap((preset) => [
-    { type: "metric.defined" as const, payload: preset.metric },
-    { type: "track.defined" as const, payload: preset.track },
-  ]);
+export function presetEvents(): EventDraft[] {
+  return missingPresetEvents(null);
+}
+
+/**
+ * Drafts for every preset the log does not have yet, so existing logs receive presets
+ * added in later versions. Archived or renamed presets exist and are not recreated; a
+ * preset exercise is skipped when the user already has an exercise with its name.
+ * Links are seeded only together with a new exercise, so a removed link stays removed.
+ */
+export function missingPresetEvents(projection: Projection | null): EventDraft[] {
+  const drafts: EventDraft[] = [];
+
+  for (const preset of presets) {
+    if (!projection?.metrics.has(preset.metric.metricId))
+      drafts.push({ type: "metric.defined", payload: preset.metric });
+
+    if (!projection?.tracks.has(preset.track.trackId))
+      drafts.push({ type: "track.defined", payload: preset.track });
+  }
+
+  const names = new Set(
+    [...(projection?.exercises.values() ?? [])].map((entry) => entry.name.toLowerCase()),
+  );
+
+  for (const preset of exercisePresets) {
+    if (projection?.exercises.has(preset.id) || names.has(preset.name.toLowerCase())) continue;
+    drafts.push({
+      type: "exercise.defined",
+      payload: { exerciseId: preset.id, name: preset.name, equipment: preset.equipment },
+    });
+
+    for (const key of goalKeys) {
+      const weight = preset.goals[key];
+
+      if (weight)
+        drafts.push({
+          type: "exercise.contribution-set",
+          payload: { exerciseId: preset.id, trackId: goal[key], weight },
+        });
+    }
+  }
+
+  return drafts;
 }

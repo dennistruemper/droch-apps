@@ -1,4 +1,4 @@
-import { addDays } from "../domain/index.ts";
+import { addDays, type Contribution } from "../domain/index.ts";
 import type { FinalRejection } from "../contracts/index.ts";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -7,6 +7,9 @@ const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const weekdayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const utc = (date: string) => new Date(`${date}T12:00:00Z`);
+
+/** Stored contribution weights are shown as "full" (counts 1) and "half" (0.5). */
+export const weightLabel = (weight: Contribution) => (weight === "primary" ? "full" : "half");
 
 /** "1 change", "3 changes". */
 export const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`;
@@ -19,6 +22,7 @@ const areas: Record<string, string> = {
   track: "Track",
   goal: "Goal",
   exercise: "Exercise",
+  equipment: "Equipment",
   schedule: "Test cadence",
   test: "Test day",
   training: "Training",

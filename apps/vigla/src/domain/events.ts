@@ -28,6 +28,7 @@ export const limits = {
   attempts: 10,
   reason: 200,
   plannedTracks: 40,
+  equipmentItems: 100,
 } as const;
 
 /** Test weeks repeat every N ISO weeks. */
@@ -61,6 +62,38 @@ const attempts = z.number().int().min(1).max(limits.attempts);
 const reason = z.string().trim().min(1).max(limits.reason);
 
 export const trackKinds = ["reps", "duration", "score"] as const;
+
+/**
+ * Equipment an exercise can need. The floor is always available and never listed:
+ * a requirement of `[]` means floor only.
+ */
+export const equipmentKinds = [
+  "wall",
+  "pull-up-bar",
+  "low-bar",
+  "rings-trx",
+  "box-bench-chair",
+  "kettlebell",
+  "dumbbell",
+  "band",
+  "heel-wedge",
+  "dip-bars",
+  "towel",
+  "door-frame",
+] as const;
+
+export type EquipmentKind = (typeof equipmentKinds)[number];
+
+/** Kinds whose items may carry a weight, such as "Kettlebell 10 kg". */
+export const weightedEquipmentKinds: readonly EquipmentKind[] = ["kettlebell", "dumbbell"];
+
+/** All of the outer groups, one of the kinds in each group; `[]` is floor only. */
+const equipmentRequirement = z
+  .array(z.array(z.enum(equipmentKinds)).min(1).max(equipmentKinds.length))
+  .max(equipmentKinds.length);
+
+const itemLoadKg = z.number().finite().positive().max(limits.loadKg);
+const equipmentIds = z.array(idSchema).max(limits.equipmentItems);
 
 /** Latest payload schema per event type. Types are never renamed or removed. */
 export const payloadSchemas = {
@@ -102,7 +135,17 @@ export const payloadSchemas = {
   }),
   "goal.retired": z.strictObject({ goalId: idSchema, reason: z.enum(["reached", "abandoned"]) }),
   "goal.voided": z.strictObject({ goalId: idSchema }),
-  "exercise.defined": z.strictObject({ exerciseId: idSchema, name, notes: note.optional() }),
+  "exercise.defined": z.strictObject({
+    exerciseId: idSchema,
+    name,
+    notes: note.optional(),
+    // Added before the first release; definitions without it need only the floor.
+    equipment: equipmentRequirement.default([]),
+  }),
+  "exercise.equipment-set": z.strictObject({
+    exerciseId: idSchema,
+    equipment: equipmentRequirement,
+  }),
   "exercise.renamed": z.strictObject({ exerciseId: idSchema, name }),
   "exercise.archived": z.strictObject({ exerciseId: idSchema }),
   "exercise.contribution-set": z.strictObject({
@@ -111,6 +154,26 @@ export const payloadSchemas = {
     weight: z.enum(["primary", "secondary"]),
   }),
   "exercise.contribution-removed": z.strictObject({ exerciseId: idSchema, trackId: idSchema }),
+  "equipment.added": z
+    .strictObject({
+      equipmentId: idSchema,
+      kind: z.enum(equipmentKinds),
+      name,
+      loadKg: itemLoadKg.optional(),
+    })
+    .refine((item) => item.loadKg === undefined || weightedEquipmentKinds.includes(item.kind), {
+      message: "Only kettlebells and dumbbells carry a weight",
+    }),
+  "equipment.changed": z.strictObject({
+    equipmentId: idSchema,
+    name,
+    loadKg: itemLoadKg.optional(),
+  }),
+  "equipment.removed": z.strictObject({ equipmentId: idSchema }),
+  "equipment.preset-defined": z.strictObject({ presetId: idSchema, name, equipmentIds }),
+  "equipment.preset-changed": z.strictObject({ presetId: idSchema, name, equipmentIds }),
+  "equipment.preset-removed": z.strictObject({ presetId: idSchema }),
+  "equipment.today-set": z.strictObject({ equipmentIds, presetId: idSchema.optional() }),
   "schedule.test-cadence-set": z.strictObject({
     everyWeeks: z.number().int().min(cadenceWeeks.min).max(cadenceWeeks.max),
     anchorWeek: mondaySchema,
