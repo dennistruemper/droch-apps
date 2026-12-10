@@ -17,7 +17,7 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { chartGeometry, type ChartSeries } from "./chart.ts";
 import { CorrectSheet, GoalSheet } from "./sheets.tsx";
-import { formatValue, monthDay, monthDayYear, signed } from "./format.ts";
+import { formatValue, monthDay, monthDayYear, signed, weightLabel } from "./format.ts";
 
 const kindLabel = {
   score: "Rubric score",
@@ -619,7 +619,7 @@ export function GoalDetail() {
               <For each={exercises()}>
                 {(exercise) => (
                   <span class={{ chip: true, sec: exercise.weight === "secondary" }}>
-                    {exercise.name} · {exercise.weight}
+                    {exercise.name} · {weightLabel(exercise.weight)}
                   </span>
                 )}
               </For>

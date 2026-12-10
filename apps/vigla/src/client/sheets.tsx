@@ -1,8 +1,23 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
-import { limits, trackName, type Contribution, type Result } from "../domain/index.ts";
+import {
+  equipmentKinds,
+  equipmentLabels,
+  limits,
+  trackName,
+  type Contribution,
+  type EquipmentKind,
+  type Result,
+  type TrackKind,
+} from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet } from "./chrome.tsx";
-import { correctionEvents, exerciseEvents, goalEvents, voidResultEvents } from "./forms.ts";
+import {
+  correctionEvents,
+  exerciseEvents,
+  goalEvents,
+  trackEvents,
+  voidResultEvents,
+} from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue, monthDay } from "./format.ts";
 
@@ -363,6 +378,16 @@ export function ExerciseSheet(props: { exerciseId: string | null; onClose: () =>
   );
 }
 
+let groupCounter = 0;
+
+type EquipmentGroup = { key: string; kinds: readonly EquipmentKind[] };
+
+const newGroup = (kinds: readonly EquipmentKind[] = []): EquipmentGroup => {
+  groupCounter++;
+
+  return { key: `group-${groupCounter}`, kinds };
+};
+
 function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
   const vigla = useContext(ViglaContext);
   const existing = () => vigla.projection().exercises.get(props.exerciseId);
@@ -374,8 +399,16 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
     { equals: (a, b) => a.size === b.size && [...a].every(([key, value]) => b.get(key) === value) },
   );
 
+  const savedEquipment = createMemo(() => existing()?.equipment ?? [], {
+    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
+  });
+
   const [name, setName] = createSignal(() => savedName());
   const [weights, setWeights] = createSignal(() => savedWeights());
+
+  const [groups, setGroups] = createSignal<EquipmentGroup[]>(() =>
+    savedEquipment().map((kinds) => newGroup(kinds)),
+  );
 
   const action = createSaveAction<"save" | "archive">({
     append: (drafts) => vigla.append(drafts),
@@ -392,12 +425,28 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       .trackOrder.filter((trackId) => !vigla.projection().tracks.get(trackId)?.archived),
   );
 
+  function toggleKind(key: string, kind: EquipmentKind) {
+    setGroups((current) =>
+      current.map((group) =>
+        group.key === key
+          ? {
+              ...group,
+              kinds: group.kinds.includes(kind)
+                ? group.kinds.filter((entry) => entry !== kind)
+                : [...group.kinds, kind],
+            }
+          : group,
+      ),
+    );
+  }
+
   function save() {
     action.submit("save", () =>
       exerciseEvents(vigla.projection(), {
         exerciseId: props.exerciseId,
         name: name(),
         contributions: weights(),
+        equipment: groups().map((group) => group.kinds),
       }),
     );
   }
@@ -420,7 +469,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
         />
       </label>
       <div>
-        <h4 class="sec-h">Contributes to</h4>
+        <h4 class="sec-h">Pays onto</h4>
         <For each={tracks()}>
           {(trackId) => (
             <label class="cont">
@@ -438,12 +487,62 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                 }}
               >
                 <option value="">—</option>
-                <option value="primary">primary</option>
-                <option value="secondary">secondary</option>
+                <option value="primary">full</option>
+                <option value="secondary">half</option>
               </select>
             </label>
           )}
         </For>
+        <small>Link at least one goal. Full sets count 1, half sets 0.5.</small>
+      </div>
+      <div class="stack">
+        <h4 class="sec-h">Needs</h4>
+        <Show when={!groups().length}>
+          <p class="note">Floor only</p>
+        </Show>
+        <For each={groups()} keyed={(group) => group.key}>
+          {(group, index) => (
+            <fieldset class="needs">
+              <legend>Equipment {index() + 1}: one of</legend>
+              <div class="chips">
+                <For each={equipmentKinds}>
+                  {(kind) => (
+                    <button
+                      type="button"
+                      class="toggle"
+                      aria-pressed={group().kinds.includes(kind) ? "true" : "false"}
+                      onClick={() => toggleKind(group().key, kind)}
+                    >
+                      {equipmentLabels[kind]}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <button
+                type="button"
+                class="plain compact"
+                onClick={() =>
+                  setGroups((current) => current.filter((entry) => entry.key !== group().key))
+                }
+              >
+                Remove equipment {index() + 1}
+              </button>
+            </fieldset>
+          )}
+        </For>
+        <Show when={groups().length < equipmentKinds.length}>
+          <button
+            type="button"
+            class="ghost"
+            onClick={() => setGroups((current) => [...current, newGroup()])}
+          >
+            + Add equipment
+          </button>
+        </Show>
+        <small>
+          Each piece of equipment can be one of several items; all of them are needed. The floor is
+          always available.
+        </small>
       </div>
       <Show when={action.error()}>
         <p role="alert">{action.error()}</p>
@@ -456,6 +555,154 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
           Archive exercise
         </button>
       </Show>
+    </>
+  );
+}
+
+/** Define a custom goal: what is measured and how it is tested. */
+export function TrackSheet(props: {
+  trackId: string | null;
+  onClose: () => void;
+  onCreated: (trackId: string) => void;
+}) {
+  return (
+    <Sheet open={props.trackId !== null} title="New goal" onClose={props.onClose}>
+      <Show when={props.trackId} keyed>
+        {(trackId) => <TrackForm trackId={trackId} onCreated={props.onCreated} />}
+      </Show>
+    </Sheet>
+  );
+}
+
+let criterionCounter = 0;
+
+const newCriterion = () => {
+  criterionCounter++;
+
+  return { key: `criterion-${criterionCounter}`, text: "" };
+};
+
+function TrackForm(props: { trackId: string; onCreated: (trackId: string) => void }) {
+  const vigla = useContext(ViglaContext);
+  const [name, setName] = createSignal("");
+  const [kind, setKind] = createSignal<TrackKind>("reps");
+  const [protocol, setProtocol] = createSignal("");
+  const [rubric, setRubric] = createSignal([newCriterion()]);
+
+  const action = createSaveAction<"create">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: () => {
+      vigla.toast("Goal added. Set a target to test it on test days.");
+      props.onCreated(props.trackId);
+    },
+  });
+
+  function save() {
+    action.submit("create", () =>
+      trackEvents({
+        trackId: props.trackId,
+        name: name(),
+        kind: kind(),
+        protocol: protocol(),
+        rubric: rubric().map((criterion) => criterion.text),
+      }),
+    );
+  }
+
+  return (
+    <>
+      <label>
+        Name
+        <input
+          maxlength={limits.name}
+          value={name()}
+          onInput={(event) => setName(event.currentTarget.value)}
+        />
+      </label>
+      <label>
+        Measured as
+        <select
+          value={kind()}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+
+            if (value === "reps" || value === "duration" || value === "score") setKind(value);
+          }}
+        >
+          <option value="reps">Reps</option>
+          <option value="duration">Duration (seconds)</option>
+          <option value="score">Score (points)</option>
+        </select>
+      </label>
+      <label>
+        Test protocol
+        <textarea
+          rows="3"
+          maxlength={limits.note}
+          value={protocol()}
+          onInput={(event) => setProtocol(event.currentTarget.value)}
+        />
+      </label>
+      <Show when={kind() === "score"}>
+        <fieldset class="needs">
+          <legend>Rubric: each criterion scores 0, 1 or 2</legend>
+          <For each={rubric()} keyed={(criterion) => criterion.key}>
+            {(criterion, index) => (
+              <div class="row">
+                <label class="grow">
+                  Criterion {index() + 1}
+                  <input
+                    maxlength={limits.criterion}
+                    value={criterion().text}
+                    onInput={(event) => {
+                      const text = event.currentTarget.value;
+                      setRubric((current) =>
+                        current.map((entry) =>
+                          entry.key === criterion().key ? { ...entry, text } : entry,
+                        ),
+                      );
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  class="plain compact end-align"
+                  disabled={rubric().length === 1}
+                  aria-label={`Remove criterion ${index() + 1}`}
+                  onClick={() =>
+                    setRubric((current) => current.filter((entry) => entry.key !== criterion().key))
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            )}
+          </For>
+          <Show when={rubric().length < limits.rubricCriteria}>
+            <button
+              type="button"
+              class="ghost"
+              onClick={() => setRubric((current) => [...current, newCriterion()])}
+            >
+              + Add criterion
+            </button>
+          </Show>
+          <small>
+            The target is picked from 1 to {rubric().length * 2} points, twice the number of
+            criteria.
+          </small>
+        </fieldset>
+      </Show>
+      <small>
+        The goal is tested after the preset goals, but only once it has an active target.
+      </small>
+      <Show when={action.error()}>
+        <p role="alert">{action.error()}</p>
+      </Show>
+      <button type="button" disabled={action.busy()} onClick={save}>
+        Add goal
+      </button>
     </>
   );
 }

@@ -659,6 +659,68 @@
   border-radius: 999px;
 }
 
+/* A pressed-state chip for selections such as today's equipment. */
+.vigla button.toggle {
+  min-height: 36px;
+  padding: var(--space-xs) var(--space-sm);
+  border: var(--border-width) solid var(--color-fg);
+  border-radius: 999px;
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: normal;
+  text-align: left;
+  transform: none;
+}
+
+.vigla button.toggle[aria-pressed="true"] {
+  background: var(--color-fg);
+  color: var(--color-bg);
+  font-weight: 600;
+}
+
+.vigla button.toggle[aria-pressed="true"]::before {
+  content: "✓ " / "";
+}
+
+.vigla fieldset.needs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  min-width: 0;
+  margin: 0;
+  padding: var(--space-sm);
+  border: var(--border-width) solid var(--line);
+  border-radius: var(--radius-sm);
+}
+
+.vigla fieldset.needs legend {
+  padding-inline: var(--space-xs);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.vigla label.check {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  min-height: 40px;
+  font-size: var(--font-size-sm);
+}
+
+.vigla label.check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin: 0;
+}
+
+.vigla .filter-status {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
 .vigla .seg,
 .vigla .seg[role="group"] {
   display: grid;

@@ -1,8 +1,10 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
+  filterExercises,
   limits,
   localDate,
+  requirementText,
   testDayStart,
   trackName,
   trainingDistribution,
@@ -14,7 +16,24 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { sessionEvents, type SetRow } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
-import { dayOfMonth, formatValue, monthDay, monthShort, weekday, weekOf } from "./format.ts";
+import {
+  dayOfMonth,
+  formatValue,
+  monthDay,
+  monthShort,
+  weekday,
+  weekOf,
+  weightLabel,
+} from "./format.ts";
+import { TodayEquipment } from "./equipment.tsx";
+
+type View = "sessions" | "exercises" | "distribution";
+
+const views: readonly { view: View; label: string }[] = [
+  { view: "sessions", label: "Sessions" },
+  { view: "exercises", label: "Exercises" },
+  { view: "distribution", label: "Distribution" },
+];
 
 const openSessionHours = 12;
 
@@ -84,7 +103,10 @@ export function Training() {
   const vigla = useContext(ViglaContext);
   const [search, setSearch] = useSearchParams<{ view?: string }>();
   const [selected, setSelected] = createSignal<string | null>(null);
-  const view = () => (search.view === "distribution" ? "distribution" : "sessions");
+
+  const view = (): View =>
+    search.view === "distribution" || search.view === "exercises" ? search.view : "sessions";
+
   const week = createMemo(() => weekOf(vigla.today()));
 
   const sessions = createMemo(() =>
@@ -112,30 +134,33 @@ export function Training() {
   return (
     <Screen>
       <div class="seg" role="group" aria-label="Training view">
-        <button
-          type="button"
-          aria-pressed={view() === "sessions" ? "true" : "false"}
-          onClick={() => setSearch({ view: undefined })}
-        >
-          Sessions
-        </button>
-        <button
-          type="button"
-          aria-pressed={view() === "distribution" ? "true" : "false"}
-          onClick={() => setSearch({ view: "distribution" })}
-        >
-          Distribution
-        </button>
+        <For each={views}>
+          {(entry) => (
+            <button
+              type="button"
+              aria-pressed={view() === entry.view ? "true" : "false"}
+              onClick={() =>
+                setSearch({ view: entry.view === "sessions" ? undefined : entry.view })
+              }
+            >
+              {entry.label}
+            </button>
+          )}
+        </For>
       </div>
+      <Show when={view() === "exercises"}>
+        <TodayEquipment />
+        <ExerciseList />
+      </Show>
       <Show
         when={view() === "sessions"}
         fallback={
-          <>
+          <Show when={view() === "distribution"}>
             <section>
               <h2 class="sec-h">
                 Sets per goal · {monthDay(distribution().from)} – {monthDay(distribution().to)}
               </h2>
-              <p class="note">Weighted sets: a primary contribution counts 1, a secondary 0.5.</p>
+              <p class="note">Weighted sets: full 1, half 0.5.</p>
             </section>
             <div class="bars">
               <For
@@ -168,7 +193,7 @@ export function Training() {
                 )}
               </For>
             </div>
-          </>
+          </Show>
         }
       >
         <section>
@@ -281,6 +306,50 @@ export function Training() {
   );
 }
 
+/** Exercises that today's equipment allows, with the goals they pay onto. */
+function ExerciseList() {
+  const vigla = useContext(ViglaContext);
+  const filter = createMemo(() => filterExercises(vigla.projection(), vigla.today()));
+
+  return (
+    <section>
+      <h2 class="sec-h">
+        {filter().active ? `Exercises for today (${filter().shown.length})` : "All exercises"}
+      </h2>
+      <Show
+        when={filter().shown.length}
+        fallback={
+          <p class="note">
+            {filter().active
+              ? "No exercise fits today's equipment. Select more or clear the filter."
+              : "No exercises yet. Add them in Manage."}
+          </p>
+        }
+      >
+        <article class="list">
+          <For each={filter().shown}>
+            {(exercise) => (
+              <div class="ex-row">
+                <b>{exercise.name}</b>
+                <span class="meta">Needs: {requirementText(exercise.equipment)}</span>
+                <span class="chips">
+                  <For each={[...exercise.contributions]}>
+                    {([trackId, weight]) => (
+                      <span class={{ chip: true, sec: weight === "secondary" }}>
+                        {trackName(vigla.projection(), trackId).short} · {weightLabel(weight)}
+                      </span>
+                    )}
+                  </For>
+                </span>
+              </div>
+            )}
+          </For>
+        </article>
+      </Show>
+    </section>
+  );
+}
+
 let rowCounter = 0;
 
 function newRow(previous?: SetRow): SetRow {
@@ -313,9 +382,8 @@ export function LogSession() {
     },
   });
 
-  const exercises = createMemo(() =>
-    [...vigla.projection().exercises.values()].filter((exercise) => !exercise.archived),
-  );
+  const filter = createMemo(() => filterExercises(vigla.projection(), vigla.today()));
+  const exercises = createMemo(() => [...filter().shown, ...filter().hidden]);
 
   const change = (key: string, patch: Partial<SetRow>) =>
     setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
@@ -383,6 +451,12 @@ export function LogSession() {
             />
           </label>
         </div>
+        <Show when={filter().hidden.length}>
+          <p class="note">
+            {filter().hidden.length} exercises need equipment you did not select today; they are
+            listed last.
+          </p>
+        </Show>
         <section>
           <h2 class="sec-h">Sets</h2>
           <For each={rows()} keyed={(row) => row.key}>
@@ -413,9 +487,16 @@ export function LogSession() {
                     }
                   >
                     <option value="">Choose…</option>
-                    <For each={exercises()}>
+                    <For each={filter().shown}>
                       {(exercise) => <option value={exercise.id}>{exercise.name}</option>}
                     </For>
+                    <Show when={filter().hidden.length}>
+                      <optgroup label="Not possible with today's equipment">
+                        <For each={filter().hidden}>
+                          {(exercise) => <option value={exercise.id}>{exercise.name}</option>}
+                        </For>
+                      </optgroup>
+                    </Show>
                   </select>
                 </label>
                 <div class="seg" role="group" aria-label={`Set ${index() + 1} unit`}>

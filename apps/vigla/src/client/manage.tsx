@@ -1,12 +1,27 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { AppSettings } from "@repo/shared/settings";
-import { cadenceWeeks, schedule, trackName } from "../domain/index.ts";
+import {
+  cadenceWeeks,
+  equipmentLabels,
+  requirementText,
+  schedule,
+  trackName,
+} from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
-import { ExerciseSheet, GoalSheet } from "./sheets.tsx";
+import { ExerciseSheet, GoalSheet, TrackSheet } from "./sheets.tsx";
+import { EquipmentPresetSheet, EquipmentSheet, itemText } from "./equipment.tsx";
 import { cadenceEvents } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
-import { changes, formatValue, monthDay, monthDayYear, relativeTime, weeks } from "./format.ts";
+import {
+  changes,
+  formatValue,
+  monthDay,
+  monthDayYear,
+  relativeTime,
+  weeks,
+  weightLabel,
+} from "./format.ts";
 
 const cadenceChoices = Array.from(
   { length: cadenceWeeks.max - cadenceWeeks.min + 1 },
@@ -17,6 +32,11 @@ export function Manage() {
   const vigla = useContext(ViglaContext);
   const [goalTrack, setGoalTrack] = createSignal<string | null>(null);
   const [exercise, setExercise] = createSignal<string | null>(null);
+  const [newTrack, setNewTrack] = createSignal<string | null>(null);
+  const [item, setItem] = createSignal<string | null>(null);
+  const [preset, setPreset] = createSignal<string | null>(null);
+  const equipment = createMemo(() => [...vigla.projection().equipment.values()]);
+  const presets = createMemo(() => [...vigla.projection().equipmentPresets.values()]);
   const [syncOpen, setSyncOpen] = createSignal(false);
 
   const tracks = createMemo(() =>
@@ -84,8 +104,11 @@ export function Manage() {
             )}
           </For>
         </article>
+        <button type="button" class="ghost" onClick={() => setNewTrack(crypto.randomUUID())}>
+          + Add goal
+        </button>
         <small>
-          One active goal per track, tested in this order.
+          One active goal per track, tested in this order. Goals without a target are not tested.
           {retired().length ? ` Retired: ${retired().join("; ")}.` : ""}
         </small>
       </section>
@@ -98,11 +121,12 @@ export function Manage() {
               {(entry) => (
                 <button type="button" class="ex-row" onClick={() => setExercise(entry.id)}>
                   <b>{entry.name}</b>
+                  <span class="meta">Needs: {requirementText(entry.equipment)}</span>
                   <span class="chips">
                     <For each={[...entry.contributions]}>
                       {([trackId, weight]) => (
                         <span class={{ chip: true, sec: weight === "secondary" }}>
-                          {trackName(vigla.projection(), trackId).short} · {weight}
+                          {trackName(vigla.projection(), trackId).short} · {weightLabel(weight)}
                         </span>
                       )}
                     </For>
@@ -115,6 +139,63 @@ export function Manage() {
         <button type="button" class="ghost" onClick={() => setExercise(crypto.randomUUID())}>
           + Add exercise
         </button>
+      </section>
+
+      <section>
+        <h2 class="sec-h">Equipment</h2>
+        <Show when={equipment().length}>
+          <article class="list">
+            <For each={equipment()}>
+              {(entry) => (
+                <button type="button" class="ex-row" onClick={() => setItem(entry.id)}>
+                  <b>{itemText(entry)}</b>
+                  <span class="meta">{equipmentLabels[entry.kind]}</span>
+                </button>
+              )}
+            </For>
+          </article>
+        </Show>
+        <button type="button" class="ghost" onClick={() => setItem(crypto.randomUUID())}>
+          + Add equipment
+        </button>
+        <small>The floor is always available and needs no entry.</small>
+      </section>
+
+      <section>
+        <h2 class="sec-h">Equipment presets</h2>
+        <Show when={presets().length}>
+          <article class="list">
+            <For each={presets()}>
+              {(entry) => (
+                <button type="button" class="ex-row" onClick={() => setPreset(entry.id)}>
+                  <b>{entry.name}</b>
+                  <span class="meta">
+                    {entry.equipmentIds
+                      .flatMap((id) => {
+                        const found = vigla.projection().equipment.get(id);
+
+                        return found ? [itemText(found)] : [];
+                      })
+                      .join(", ") || "No equipment left"}
+                  </span>
+                </button>
+              )}
+            </For>
+          </article>
+        </Show>
+        <button
+          type="button"
+          class="ghost"
+          disabled={!equipment().length}
+          onClick={() => setPreset(crypto.randomUUID())}
+        >
+          + Add preset
+        </button>
+        <small>
+          {equipment().length
+            ? "A preset, such as Gym or Park, selects its equipment on Training in one tap."
+            : "Add equipment first, then group it into presets such as Gym or Park."}
+        </small>
       </section>
 
       <section>
@@ -198,6 +279,16 @@ export function Manage() {
       </section>
       <GoalSheet trackId={goalTrack()} onClose={() => setGoalTrack(null)} />
       <ExerciseSheet exerciseId={exercise()} onClose={() => setExercise(null)} />
+      <TrackSheet
+        trackId={newTrack()}
+        onClose={() => setNewTrack(null)}
+        onCreated={(trackId) => {
+          setNewTrack(null);
+          setGoalTrack(trackId);
+        }}
+      />
+      <EquipmentSheet equipmentId={item()} onClose={() => setItem(null)} />
+      <EquipmentPresetSheet presetId={preset()} onClose={() => setPreset(null)} />
       <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
     </Screen>
   );
