@@ -204,7 +204,9 @@ metric family but never convert numbers between variants.
 ### Training sets
 
 A set records reps or seconds, optional extra load in kilograms (negative for
-assistance), optional RPE from 1 to 10 and an optional short note.
+assistance), optional RPE from 1 to 10 and an optional short note. The exercise
+decides whether its sets record reps or seconds (see exercise units); a set has no
+unit toggle of its own.
 
 ### Targets
 
@@ -279,7 +281,7 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
 A repeated `track.defined`, `metric.defined`, `exercise.defined`, `equipment.added`
 or `equipment.preset-defined` for an existing ID changes nothing. Only the first in
 HLC order creates the entity; later changes come only from revise, rename, archive,
-contribution, equipment and change events.
+contribution, equipment, unit and change events.
 
 **Why:** presets seeded on two devices must not undo a protocol revision or a
 rename that sorts between them.
@@ -347,11 +349,69 @@ duration in seconds, or score in points), test protocol and, for scores, a rubri
 follow the presets in the fixed test order. A test day plans only tracks with an
 active goal, so a custom track joins test days once it has a target.
 
-## Proposed
-
 ### "Today I have…" applies for one day
 
 The equipment selection applies only on the local date it was made; the next day
 starts without a filter until the user picks again. This follows the event name and
-avoids a stale "Gym" filter at home. The alternative is keeping the last selection
-until it is changed or cleared. Not yet confirmed by the owner.
+avoids a stale "Gym" filter at home. Confirmed by the owner.
+
+### Live training sessions
+
+A session is logged while it happens:
+
+- **Start session** appends `training.session-started` at once (`occurredAt` now).
+- Each set is saved on its own (**Save set**), appending `training.set-logged` with
+  the real time. A saved set is corrected or voided with `training.set-corrected`
+  and `training.set-voided`.
+- **Finish session** appends `training.session-finished` now. The length is the
+  time between start and finish, shown as "42 min". Finishing needs at least one
+  saved set and no half-entered one.
+- The running session is derived from the log: the latest unfinished session by
+  HLC. It survives a reload or closing the app, shows "Session running since 18:04"
+  on Today, Training and the session screen, and appears on other devices after a
+  sync. Only one session runs at a time: Start is offered only when none runs and
+  re-checked against the log at the tap. If two devices start one offline, the later
+  one by HLC runs; the other comes up once it is finished or discarded.
+- **Left open.** A session started more than 12 hours ago is no longer continued.
+  Opening the session screen offers **Finish at last set** (`training.session-finished`
+  with the last set's time, or the start without sets) or **Discard**. Until then,
+  lists and charts count it as ended at its last set.
+- **Discard** (also offered while running, after a confirmation) voids every set and
+  finishes the session at its start time. Lists hide sessions without sets and the
+  distribution skips voided sets, so a discarded session leaves no trace. No new
+  event type is needed. A set another device adds to it later would still count;
+  with one person and a few devices this is accepted. The owner left the handling
+  of sessions left open to the implementation; this is the simplest consistent rule.
+- **Log past session** keeps the backfill form: date, minutes and sets, written at
+  once with domain times from the date and length.
+
+**Why:** real times without typing a length, and a session that survives the app
+being closed in the middle of training.
+
+### Session focus and the exercise picker
+
+Before the first set the session screen shows "Today I have…" (the day's equipment,
+above) and optional focus chips, one per goal. The focus is stored on the session
+(`focusTrackIds` in `training.session-started`, optional) and changed during the
+session with `training.session-focus-set {sessionId, focusTrackIds}`, last edit by
+HLC wins.
+
+A set's exercise is chosen in a picker sheet instead of a dropdown. It lists only
+active exercises linked to a focus goal (full or half) that today's equipment
+allows, grouped by goal in the fixed test order, full links before half, recently
+trained first, then by name. An exercise linked to several shown goals appears under
+each. Without focus and without an equipment selection it lists every exercise by
+goal; exercises without a listed goal follow under "Other exercises". A search field
+narrows by name, and "Show all" drops focus and equipment for that pick. "+ Add set"
+starts with the previous set's exercise and load.
+
+### Exercise units
+
+`exercise.defined` carries `unit: "reps" | "seconds"`, chosen in the exercise
+editor, and `exercise.unit-set {exerciseId, unit}` changes it, last edit by HLC
+wins. Holds, hangs, stretches, planks, the wall sit and carries are timed; every
+other preset, including mobility drills such as 90/90 switches and ankle rocks,
+counts reps. Definitions written before the field existed (v1 changed in place
+before the first release) take the preset's unit for a preset ID and reps
+otherwise. `training.set-logged` still stores reps or seconds, so a unit change
+never alters logged sets; a correction keeps the set's own unit.

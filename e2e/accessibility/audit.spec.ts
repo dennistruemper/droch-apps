@@ -214,6 +214,27 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await scan(page, info, "training");
   await page.getByRole("button", { name: "Exercises" }).click();
   await scan(page, info, "training-exercises");
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await page.getByRole("button", { name: "+ Start session" }).click();
+  await page
+    .getByRole("group", { name: "Session focus" })
+    .getByRole("button", { name: "Hang" })
+    .click();
+  await scan(page, info, "session-start");
+  await page.getByRole("button", { name: "Start session" }).click();
+  await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
+  await expect(page.getByRole("dialog", { name: "Choose exercise" })).toBeVisible();
+  await scan(page, info, "exercise-picker");
+  await page.getByRole("button", { name: /^Dead hang full · seconds$/ }).click();
+  await page.getByLabel("Seconds", { exact: true }).fill("30");
+  await page.getByRole("button", { name: "Save set" }).click();
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await scan(page, info, "session-running");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await page.getByRole("button", { name: "+ Start session" }).click();
+  await page.getByRole("link", { name: "Log past session" }).click();
+  await scan(page, info, "past-session");
   await page.getByRole("link", { name: "Manage", exact: true }).click();
   await page.getByRole("button", { name: "+ Add equipment" }).click();
   await page.getByRole("combobox", { name: "Kind" }).selectOption("kettlebell");

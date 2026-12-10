@@ -8,13 +8,13 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                            |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`. |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                  |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                    |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`.     |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                   |
+| Folder           | Contents                                                                                                                                                                                           |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`. |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                 |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                                   |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`.                    |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                  |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback that stores the last user through
@@ -53,6 +53,14 @@ cached user and a `rememberUser` callback that stores the last user through
   from presets and the selection at the end of the fold. `equipment.ts` has the
   labels, `requirementText`, `fitsEquipment`, `todayEquipment` (only a selection
   made today applies) and `filterExercises` (no selection shows everything).
+- **Training.** Exercises carry a unit (`reps` or `seconds`); a definition without
+  one takes its preset's unit, else reps, and `exercise.unit-set` changes it. Sessions
+  keep their focus goals (`focusTrackIds`, changed by `training.session-focus-set`)
+  and each set its domain time. `training.ts` has `openSession` (the latest
+  unfinished session by HLC, stale after 12 hours), `sessionEnd` (the finish, else
+  the last set, else the start), `minutesBetween` and `exercisePicker` (focus goals
+  and today's equipment unless "show all", grouped by goal in test order, full before
+  half, recently trained first, then by name; other exercises last; a name search).
 - **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
   default, from the week of the first completed test day; each cadence event, in
   HLC order, starts a grid segment from the week of its own date through its
@@ -131,11 +139,18 @@ local events and returns to sign-in with the shared expired-session message. A
 ### Screens
 
 The router has base `/vigla` and the routes `/`, `/training` (views Sessions,
-Exercises and Distribution through `?view=`), `/training/log`,
-`/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
+Exercises and Distribution through `?view=`), `/training/log` (the live session),
+`/training/log/past` (a past session at once), `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
 `test-day-model.ts` (steps, drafts, stopwatch, skip with reason, summary,
-completion with a pending guard; Save stops a running stopwatch) and
-`sync-model.ts`. Forms build events through the pure helpers in `forms.ts`, which
+completion with a pending guard; Save stops a running stopwatch),
+`session-model.ts` and `sync-model.ts`. The live session (`session.tsx`) reads the
+running session from the projection at every dispatch; its model holds only the
+focus picked before starting, the set being entered, the discard confirmation and
+one pending append. Start, Save set, a focus change, Finish and Discard each append
+at once; a double tap or a stale completion changes nothing, a failed append keeps
+the entry, and Finish announces the length and returns to Training. Today and
+Training show "Session running since…" with a link to continue. The exercise picker
+and the set correction sheet are in `exercise-picker.tsx`. Forms build events through the pure helpers in `forms.ts`, which
 check the schema bounds. Every other save (goal, correction, void, exercise,
 archive, cadence, session, starting a test day) goes through `save-model.ts`: one
 append in flight per form, buttons disabled while saving, stale completions
@@ -149,7 +164,8 @@ full or half links (at least one) and equipment groups, the user's equipment ite
 and named equipment presets. Training's Exercises view has "Today I have…"
 (`equipment.tsx`): preset and item toggles and Clear each append an
 `equipment.today-set`, and the list shows how many exercises the filter hides. The
-session logger lists hidden exercises last. Sheets use native `<dialog>` elements.
+session screen shows the same selection before the first set and in a collapsible
+section while running. Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
@@ -190,14 +206,21 @@ connection.
   history kept, missed weeks on both sides of a change, a late test right after
   one, a test day in the change week, the latest change by HLC), the equipment
   filter (all of, one of, floor, clear, a selection from another day), removed
-  items leaving presets and the selection, the last selection by HLC, and exercise
+  items leaving presets and the selection, the last selection by HLC, exercise
   presets (unique, valid, every test movement linked fully, seeding only what an
-  existing log lacks).
+  existing log lacks, a unit for each), units derived for definitions without one,
+  the running session (any arrival order, stale after 12 hours, an older unfinished
+  one after the latest is finished), session focus, and the exercise picker's
+  filtering, grouping and order.
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
   paging, user isolation, 409 for another account's session, the log ID and its
   recreation after the row is deleted (also by two racing connections), guards,
   session renewal cookie, the update trigger and erasure.
-- Client: exercise, custom-goal and equipment form builders (at least one goal,
+- Client: live session transitions (start with focus, double taps, saving sets in the
+  exercise's unit, "+ Add set" with the previous exercise and load, failed and stale
+  completions, resuming after a reload, a session ended elsewhere or left open,
+  finishing with its length, finishing a stale session at its last set, discard),
+  past-session and set-correction builders, exercise, custom-goal and equipment form builders (at least one goal,
   requirement normalisation, score rubrics, weights only for kettlebells and
   dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including
@@ -209,12 +232,17 @@ connection.
   test day, offline reload through the worker, an offline correction that syncs on
   reconnect and appears on a second signed-in context at 320 px, no horizontal
   overflow, and `/vortoj/` not controlled by the worker. A second flow covers
-  exercises and contributions, session logging, the week strip and distribution,
+  exercises and contributions, a live session (focus, picker, saved sets, a refused
+  set, a reload that resumes it, a corrected set, finish), a past session, the week
+  strip and distribution,
   rubric correction, retiring and voiding goals, voiding a result, recovery from a
   rejected session with local changes kept, and sign-out. A third flow at 320 px adds
   a custom duration goal with a target and a score goal without one, an exercise that
   needs a goal and equipment, equipment items and a preset, filters the Training
   exercise list with the preset and an item, clears it after a reload, and checks
-  that the test day covers only the custom goal with a target. The accessibility
-  audit scans Vigla's entry and signed-in screens, the Exercises view and the
-  equipment and exercise sheets.
+  that a session focused on the custom goal with the Park preset offers no fitting
+  exercise until "Show all" and records the timed exercise in seconds, and that the
+  test day covers only the custom goal with a target. The accessibility audit scans
+  Vigla's entry and signed-in screens, the Exercises view, the session start, the
+  exercise picker, a running session with a set being entered, the past-session form
+  and the equipment and exercise sheets.
