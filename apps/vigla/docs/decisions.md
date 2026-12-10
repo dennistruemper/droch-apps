@@ -276,9 +276,10 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
 
 ### Repeated definitions
 
-A repeated `track.defined`, `metric.defined` or `exercise.defined` for an existing
-ID changes nothing. Only the first in HLC order creates the entity; later changes
-come only from revise, rename, archive and contribution events.
+A repeated `track.defined`, `metric.defined`, `exercise.defined`, `equipment.added`
+or `equipment.preset-defined` for an existing ID changes nothing. Only the first in
+HLC order creates the entity; later changes come only from revise, rename, archive,
+contribution, equipment and change events.
 
 **Why:** presets seeded on two devices must not undo a protocol revision or a
 rename that sorts between them.
@@ -292,3 +293,65 @@ changed explicitly.
 
 **Why:** fatigue from one test affects the next, so results are only comparable
 with the same order.
+
+### Full and half contributions
+
+An exercise pays onto a goal fully or half. The stored values stay `primary` and
+`secondary` (1 and 0.5 in the 28-day distribution); every label in the UI says
+"full" and "half". There is no rule that an exercise needs a full goal, but every
+exercise must pay onto at least one goal; the exercise editor refuses to save one
+without a link.
+
+### Exercise presets
+
+Vigla ships exercise presets with deterministic `preset:exercise-…` IDs, their goal
+links and the equipment they need, next to the seven goal presets. Every test
+movement is an exercise linked fully to its own goal ("Squat form practice" for the
+squat form). An empty log receives all presets after the first sync. An existing log
+receives, after each session's first sync, only the presets it lacks: an archived
+or renamed preset exists and is not recreated, a preset is skipped when the user
+already has an exercise of that name, and links are seeded only with a new
+exercise, so a link the user removed stays removed.
+
+### Equipment
+
+`exercise.defined` carries `equipment: EquipmentKind[][]`: the outer list is "all
+of", each inner list "one of"; `[]` is the floor only. The floor is always available
+and never listed. The kinds are wall, pull-up bar, low bar, rings or TRX, box/bench/
+chair, kettlebell, dumbbell, resistance band, heel wedge, dip bars, towel and door
+frame or post. `exercise.equipment-set` changes it, last edit wins. Definitions
+written before the field existed read as floor only (v1 changed in place before the
+first release).
+
+Each user keeps their own equipment items (kind, name, optional weight in kg for
+kettlebells and dumbbells) and named presets such as Gym or Park, which are sets of
+those items. No preset content is shipped; the names are only offered as
+suggestions. Events: `equipment.added`, `equipment.changed`, `equipment.removed`,
+`equipment.preset-defined`, `equipment.preset-changed`, `equipment.preset-removed`
+and `equipment.today-set {equipmentIds, presetId?}`. Preset events use the
+`equipment` area because the frozen envelope allows no hyphen in the area. Changes
+are last edit by HLC; removal is final. Removed items drop out of presets and the
+selection in the projection, without further events.
+
+Training has an Exercises view with "Today I have…": a preset selects its items,
+single items toggle, and Clear empties the selection. An empty selection is no
+filter. Otherwise the list shows only exercises whose every group has a selected
+item of one of its kinds, and says how many are hidden. The session logger lists
+the hidden ones last. Copying an item's weight into a set's load is out of scope.
+
+### Custom goals
+
+Manage creates custom goals as a metric and a `standard` track: name, kind (reps,
+duration in seconds, or score in points), test protocol and, for scores, a rubric of
+1–10 criteria; the target slider runs to twice the number of criteria. Custom tracks
+follow the presets in the fixed test order. A test day plans only tracks with an
+active goal, so a custom track joins test days once it has a target.
+
+## Proposed
+
+### "Today I have…" applies for one day
+
+The equipment selection applies only on the local date it was made; the next day
+starts without a filter until the user picks again. This follows the event name and
+avoids a stale "Gym" filter at home. The alternative is keeping the last selection
+until it is changed or cleared. Not yet confirmed by the owner.

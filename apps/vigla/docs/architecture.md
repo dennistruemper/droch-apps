@@ -8,13 +8,13 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`.             |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                              |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                               |
+| Folder           | Contents                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`. |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                  |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                    |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`.     |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                   |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback that stores the last user through
@@ -40,8 +40,19 @@ cached user and a `rememberUser` callback that stores the last user through
   skip or result decides a test-day entry. Events for unknown entities are kept as
   orphans. Permutation tests check that the arrival order does not matter.
 - **Presets.** Seven metrics and tracks with deterministic `preset:` IDs and the
-  fixed interleaved test order. The client emits them once, after the first sync
-  confirms an empty log; concurrent seeding collapses on the shared IDs.
+  fixed interleaved test order, plus 41 exercise presets (`preset:exercise-…`) with
+  full or half goal links and their equipment. After each session's first sync the
+  client appends `missingPresetEvents(projection)`: everything for an empty log,
+  otherwise only presets the log lacks (not recreating archived or renamed ones,
+  skipping exercise names the user already has, and seeding links only with a new
+  exercise). It reads the stored log directly rather than the not yet flushed signal.
+  Concurrent seeding collapses on the shared IDs.
+- **Equipment.** Exercises carry an equipment requirement (all of the groups, one
+  kind of each; `[]` is floor only). The projection holds the user's items, presets
+  and the last `equipment.today-set` by HLC; removed items and presets are dropped
+  from presets and the selection at the end of the fold. `equipment.ts` has the
+  labels, `requirementText`, `fitsEquipment`, `todayEquipment` (only a selection
+  made today applies) and `filterExercises` (no selection shows everything).
 - **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
   default, from the week of the first completed test day; each cadence event, in
   HLC order, starts a grid segment from the week of its own date through its
@@ -50,7 +61,8 @@ cached user and a `rememberUser` callback that stores the last user through
   which week; see the decisions), `cadenceAnchor` (the anchor week a change made
   today uses), `testDayStart` (whether a test day may start today, which the
   start form re-checks at submit time) and `trainingDistribution` (primary sets
-  count 1, secondary 0.5). Everything takes `today` as an argument.
+  count 1, secondary 0.5; the UI calls them full and half). Everything takes `today`
+  as an argument.
 
 ## Server
 
@@ -118,7 +130,8 @@ local events and returns to sign-in with the shared expired-session message. A
 
 ### Screens
 
-The router has base `/vigla` and the routes `/`, `/training`, `/training/log`,
+The router has base `/vigla` and the routes `/`, `/training` (views Sessions,
+Exercises and Distribution through `?view=`), `/training/log`,
 `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
 `test-day-model.ts` (steps, drafts, stopwatch, skip with reason, summary,
 completion with a pending guard; Save stops a running stopwatch) and
@@ -130,7 +143,13 @@ ignored and failures shown as a toast; `save-action.ts` is its adapter. Today of
 "Start test day" only when `testDayStart` allows it, and the submit checks it again. The
 goal page lists missed due weeks between its test days and marks extra test days
 that do not count for a week. Manage
-sets the test cadence (4–10 weeks) from this week on; earlier weeks keep theirs. Sheets use native `<dialog>` elements.
+sets the test cadence (4–10 weeks) from this week on; earlier weeks keep theirs. Manage
+also adds custom goals (then opens the goal sheet for the target), exercises with
+full or half links (at least one) and equipment groups, the user's equipment items
+and named equipment presets. Training's Exercises view has "Today I have…"
+(`equipment.tsx`): preset and item toggles and Clear each append an
+`equipment.today-set`, and the list shows how many exercises the filter hides. The
+session logger lists hidden exercises last. Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
@@ -169,12 +188,18 @@ connection.
   late after a missed week, several missed weeks, no early start, a second and a
   synced duplicate test day in one week, cadences 4–10, and cadence changes: past
   history kept, missed weeks on both sides of a change, a late test right after
-  one, a test day in the change week, the latest change by HLC).
+  one, a test day in the change week, the latest change by HLC), the equipment
+  filter (all of, one of, floor, clear, a selection from another day), removed
+  items leaving presets and the selection, the last selection by HLC, and exercise
+  presets (unique, valid, every test movement linked fully, seeding only what an
+  existing log lacks).
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
   paging, user isolation, 409 for another account's session, the log ID and its
   recreation after the row is deleted (also by two racing connections), guards,
   session renewal cookie, the update trigger and erasure.
-- Client: sync model races and backoff, the sync loop (413 halving, final and
+- Client: exercise, custom-goal and equipment form builders (at least one goal,
+  requirement normalisation, score rubrics, weights only for kettlebells and
+  dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including
   saving a running stopwatch, the save model (double taps, stale completions),
   form event builders at the schema bounds, chart geometry, formatting, and the service
@@ -186,5 +211,10 @@ connection.
   overflow, and `/vortoj/` not controlled by the worker. A second flow covers
   exercises and contributions, session logging, the week strip and distribution,
   rubric correction, retiring and voiding goals, voiding a result, recovery from a
-  rejected session with local changes kept, and sign-out. The accessibility audit
-  scans Vigla's entry and signed-in screens.
+  rejected session with local changes kept, and sign-out. A third flow at 320 px adds
+  a custom duration goal with a target and a score goal without one, an exercise that
+  needs a goal and equipment, equipment items and a preset, filters the Training
+  exercise list with the preset and an item, clears it after a reload, and checks
+  that the test day covers only the custom goal with a target. The accessibility
+  audit scans Vigla's entry and signed-in screens, the Exercises view and the
+  equipment and exercise sheets.

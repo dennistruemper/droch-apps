@@ -14,8 +14,9 @@ done and what remains.
 | Track kind       | `reps` (integer), `duration` (seconds, 0.1 s steps) or `score` (rubric). A `direction` field exists; all initial tracks are "higher is better".                                                                                                                               |
 | Rubric           | For `score` tracks only. Deep-squat form: heels down, hip below knee, neutral spine, knees over toes, relaxed for 10 s; each 0–2, total 0–10.                                                                                                                                 |
 | Goal             | `trackId`, `target`, optional `targetDate` and baseline result, entered in the goal editor; the first test day is the baseline. One active goal per track; reached or abandoned goals are retired, mistyped ones voided. A variant is its own track with its own goal.        |
-| Exercise         | Something trained, e.g. "Scapular pull-ups". No measurement of its own.                                                                                                                                                                                                       |
-| Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`. The "pays onto a goal" relation, many-to-many.                                                                                                                                                                            |
+| Exercise         | Something trained, e.g. "Scapular pull-ups". No measurement of its own. Needs equipment: all of several groups, one kind of each; `[]` is floor only. Pays onto at least one goal.                                                                                            |
+| Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`, shown as full and half. The "pays onto a goal" relation, many-to-many.                                                                                                                                                    |
+| Equipment        | The user's own items (kind, name, optional weight for kettlebells and dumbbells), named presets of them, and the day's "today I have…" selection that filters the exercise list.                                                                                              |
 | Training session | Logged sets: exercise, reps or seconds, optional extra load in kg (negative for assistance), optional RPE 1–10 and optional note. Never a test result.                                                                                                                        |
 | Test day         | Test of all active goals in a fixed order. Each goal is recorded or explicitly skipped. Results exist only on test days.                                                                                                                                                      |
 | Schedule         | Every N-th ISO week (4–10, default 4). A cadence change applies from its own week; earlier weeks keep their grid. One test day counts per due week; no early tests; a late one counts for the most recent missed week only. Drives "test week".                               |
@@ -51,7 +52,12 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `track.archived`
 - `goal.set {goalId, trackId, target, targetDate?, baselineResultId?}`,
   `goal.target-changed`, `goal.retired {goalId, reason}`, `goal.voided {goalId}`
-- `exercise.defined {exerciseId, name, notes?}`, `exercise.renamed`, `exercise.archived`
+- `exercise.defined {exerciseId, name, notes?, equipment}`, `exercise.renamed`,
+  `exercise.archived`, `exercise.equipment-set {exerciseId, equipment}`
+- `equipment.added {equipmentId, kind, name, loadKg?}`, `equipment.changed {equipmentId, name, loadKg?}`,
+  `equipment.removed`, `equipment.preset-defined {presetId, name, equipmentIds}`,
+  `equipment.preset-changed`, `equipment.preset-removed`,
+  `equipment.today-set {equipmentIds, presetId?}`
 - `exercise.contribution-set {exerciseId, trackId, weight}` and
   `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
 - `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
@@ -313,6 +319,11 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   day per due week, no early start, missed weeks in the goal history, and the cadence
   setting in Manage, which applies from the week of the change; per-track charts with the target line,
   protocol-revision markers and dashed variant series; the goal table.
+- **Later additions:** full/half labels; at least one goal per exercise; equipment
+  requirements on exercises; 41 exercise presets, seeded into new and existing logs;
+  custom goals (reps, duration or score with a rubric) that join test days once they
+  have a target; equipment items, equipment presets and the "Today I have…" filter on
+  Training.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
 
@@ -326,6 +337,8 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   change continues from the last counted test week or starts this week); creating variant tracks, revising a protocol
   and renaming or archiving metrics in the UI.
 - **Phase 5:** unchanged.
+- **Equipment:** copying an item's weight into a set's load; confirming whether the
+  day's equipment selection should outlive its day (see the proposed decision).
 - **Smaller gaps:** the meta store does not hold the last user or build ID (the
   last user is in `createAppStorage`, the build ID is only sent with each sync);
   the client always replays fully instead of replaying only on late events;
