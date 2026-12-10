@@ -73,7 +73,7 @@ test("Vigla records a test day, works offline and syncs a correction to another 
       ["Max pull-ups", "12"],
     ] as const) {
       await page.getByRole("button", { name: new RegExp(`${track} no active goal`) }).click();
-      await page.getByLabel(/^Target \(/).fill(target);
+      await page.getByLabel(/^Target(:| \()/).fill(target);
       await page.getByRole("button", { name: "Set goal", exact: true }).click();
       await expect(
         page.getByRole("button", { name: new RegExp(`${track} target ${target}`) }),
@@ -172,7 +172,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
     ["Max hang", "60"],
   ] as const) {
     await page.getByRole("button", { name: new RegExp(`${track} no active goal`) }).click();
-    await page.getByLabel(/^Target \(/).fill(target);
+    await page.getByLabel(/^Target(:| \()/).fill(target);
     await page.getByRole("button", { name: "Set goal", exact: true }).click();
     await expect(page.getByRole("button", { name: new RegExp(`${track} target`) })).toBeVisible();
   }
@@ -240,7 +240,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
     page.getByRole("heading", { name: /^Next test week: .* \(in 4 weeks\)$/ }),
   ).toBeVisible();
 
-  // The cadence is set in weeks; the grid stays anchored to this test week.
+  // A new cadence applies from this week on and counts from the counted test week.
   await page.getByRole("link", { name: "Manage" }).click();
   await page.getByRole("combobox", { name: "Test week every" }).selectOption("6");
   await page.getByRole("button", { name: "Save cadence" }).click();
@@ -286,7 +286,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await context.clearCookies();
   await page.getByRole("link", { name: "Manage" }).click();
   await page.getByRole("button", { name: /Max pull-ups no active goal/ }).click();
-  await page.getByLabel(/^Target \(/).fill("15");
+  await page.getByLabel(/^Target(:| \()/).fill("15");
   await page.getByRole("button", { name: "Set goal", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Your session has ended");
   await signIn(page, email);
@@ -310,7 +310,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
     if (!verified.ok) throw new Error(`Second sign-in failed: ${verified.status}`);
   }, `vigla-other-${randomUUID()}@example.test`);
   await page.getByRole("button", { name: /Max push-ups no active goal/ }).click();
-  await page.getByLabel(/^Target \(/).fill("30");
+  await page.getByLabel(/^Target(:| \()/).fill("30");
   await page.getByRole("button", { name: "Set goal", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("signed in to another account");
   await page.getByLabel("Email address").fill(email);

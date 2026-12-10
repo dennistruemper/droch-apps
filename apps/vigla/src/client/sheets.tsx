@@ -56,7 +56,7 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
     return current?.kind === "score" && current.rubric?.length ? current.rubric.length * 2 : null;
   });
 
-  const scoreTarget =(maximum: number) => {
+  const scoreTarget = (maximum: number) => {
     const value = Number(target());
 
     return Number.isInteger(value) && value >= 1 && value <= maximum
