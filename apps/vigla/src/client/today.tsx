@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import { createMemo, For, Show, useContext } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   activeGoals,
@@ -13,20 +13,11 @@ import {
   type Change,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
-import { Screen, SyncSheet } from "./chrome.tsx";
+import { Screen } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
 import { SessionCard } from "./session.tsx";
-import { isFinallyRejected } from "./event-store.ts";
 import { testDayStartEvents } from "./forms.ts";
-import {
-  changes,
-  formatValue,
-  longDay,
-  monthDay,
-  monthShort,
-  relativeTime,
-  weeks,
-} from "./format.ts";
+import { formatValue, longDay, monthDay, monthShort, weeks } from "./format.ts";
 
 function CellValue(props: { cell: Cell }) {
   return (
@@ -78,14 +69,12 @@ function ChangeCell(props: { change: Change }) {
 export function Today() {
   const vigla = useContext(ViglaContext);
   const navigate = useNavigate();
-  const [syncOpen, setSyncOpen] = createSignal(false);
   const goals = createMemo(() => activeGoals(vigla.projection()));
   const table = createMemo(() => goalTable(vigla.projection()));
   const open = createMemo(() => openTestDay(vigla.projection()));
   const due = createMemo(() => schedule(vigla.projection(), vigla.today()));
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
-  const refused = createMemo(() => vigla.records().filter(isFinallyRejected).length);
 
   const headers = createMemo(() => {
     const labels = table().days.map((day) => monthShort(day.date));
@@ -306,36 +295,6 @@ export function Today() {
           </article>
         </section>
       </Show>
-
-      <section>
-        <h2 class="sec-h">This device</h2>
-        <article class="stack">
-          <div class="sync-line">
-            <span>
-              <Show when={!vigla.online()}>
-                <b>Offline.</b>{" "}
-              </Show>
-              <Show
-                when={vigla.pending()}
-                fallback={
-                  refused()
-                    ? `${changes(refused())} refused by the server, not synced`
-                    : "All changes synced"
-                }
-              >
-                <b>{changes(vigla.pending())}</b> saved on this device, not yet synced
-              </Show>
-            </span>
-          </div>
-          <div class="sync-line">
-            <small>Last synced {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}</small>
-            <button type="button" class="ghost compact" onClick={() => setSyncOpen(true)}>
-              Details
-            </button>
-          </div>
-        </article>
-      </section>
-      <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
     </Screen>
   );
 }
