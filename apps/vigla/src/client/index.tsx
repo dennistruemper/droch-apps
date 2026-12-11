@@ -70,6 +70,12 @@ const element = document.getElementById("app");
 
 if (!element) throw new Error("Missing app mount element");
 
+// The theme is in place before the first paint (see index.html); let colours animate
+// only for later changes, not from the default theme on start.
+requestAnimationFrame(() =>
+  requestAnimationFrame(() => document.documentElement.removeAttribute("data-booting")),
+);
+
 render(
   () => (
     <AppAppearance appId={appDefinition.id} defaults={appDefinition.themes}>
