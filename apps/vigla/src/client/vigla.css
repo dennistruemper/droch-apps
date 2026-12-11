@@ -1002,11 +1002,25 @@
   gap: 2px;
 }
 
-.vigla .counter output {
-  font-size: 5.5rem;
+/* The count is typed or tapped; it starts empty so 0 must be entered. */
+.vigla .counter input {
+  width: 100%;
+  max-width: 14rem;
+  padding: var(--space-xs);
+  font-size: 4.5rem;
   font-weight: 800;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  text-align: center;
+}
+
+/* A test name in the summary opens that test. */
+.vigla button.row-link {
+  justify-content: flex-start;
+  width: 100%;
+  padding-inline: 0;
+  font-weight: 500;
+  text-align: left;
 }
 
 .vigla button.tap {

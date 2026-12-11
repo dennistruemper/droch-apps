@@ -12,9 +12,12 @@ import { ViglaContext } from "./context.ts";
 import { appendErrorText } from "./save-model.ts";
 import { Screen, Sheet } from "./chrome.tsx";
 import { formatValue, longDay, monthDay, signed } from "./format.ts";
+import { draftStorage } from "./drafts.ts";
 import {
   init,
+  parseStoredDrafts,
   stopwatchMs,
+  storedDrafts,
   update,
   type Message,
   type Model,
@@ -103,6 +106,8 @@ function TestFlow(props: { dayId: string }) {
 
   const [model, setModel] = createSignal<Model | null>(null);
   const [now, setNow] = createSignal(Date.now());
+  const drafts = draftStorage(vigla.user.id, "test-day");
+  let heading: HTMLElement | undefined;
   let current: Model | null = null;
   let disposed = false;
 
@@ -112,13 +117,27 @@ function TestFlow(props: { dayId: string }) {
   }
 
   function apply(transition: Transition) {
+    const before = current;
     current = transition.model;
     setModel(current);
+    // Unsaved attempts stay on the device until the day is completed.
+    drafts.write(current.phase.kind === "completed" ? null : storedDrafts(current, contexts()));
 
     if (current.phase.kind === "completed") {
       vigla.toast("Test day completed");
       navigate("/vigla/");
-    }
+    } else if (
+      before &&
+      (before.index !== current.index || before.phase.kind !== current.phase.kind) &&
+      current.phase.kind !== "skip" &&
+      before.phase.kind !== "skip"
+    )
+      // Another test or the summary: start at its top, with its heading read out.
+      requestAnimationFrame(() => {
+        if (disposed) return;
+        window.scrollTo(0, 0);
+        heading?.focus({ preventScroll: true });
+      });
 
     for (const command of transition.commands)
       vigla
@@ -134,7 +153,7 @@ function TestFlow(props: { dayId: string }) {
   }
 
   onSettled(() => {
-    current = init(props.dayId, contexts());
+    current = init(props.dayId, contexts(), drafts.read(parseStoredDrafts));
     setModel(current);
     const timer = setInterval(() => setNow(Date.now()), 100);
 
@@ -225,7 +244,16 @@ function TestFlow(props: { dayId: string }) {
         >
           <Show
             when={value().phase.kind !== "summary"}
-            fallback={<Summary dayId={props.dayId} dispatch={dispatch} model={value()} />}
+            fallback={
+              <Summary
+                dayId={props.dayId}
+                dispatch={dispatch}
+                model={value()}
+                headingRef={(element) => {
+                  heading = element;
+                }}
+              />
+            }
           >
             <div class="stack">
               <div class="row">
@@ -259,7 +287,15 @@ function TestFlow(props: { dayId: string }) {
                     <span class="eyebrow">{part() === "lower" ? "Lower body" : "Upper body"}</span>
                   )}
                 </Show>
-                <h1 class="test-name">{trackName(vigla.projection(), step()!.trackId).name}</h1>
+                <h1
+                  class="test-name"
+                  tabindex="-1"
+                  ref={(element) => {
+                    heading = element;
+                  }}
+                >
+                  {trackName(vigla.projection(), step()!.trackId).name}
+                </h1>
                 <small>
                   {previous()
                     ? `${monthDay(previous()!.date)}: ${formatValue(previous()!.value)} ${track()!.unit} · `
@@ -333,72 +369,104 @@ function TestFlow(props: { dayId: string }) {
                   </div>
                 </Show>
                 <Show when={track()!.kind === "duration"}>
-                  <div class="ringwatch">
-                    <svg viewBox="0 0 240 240" aria-hidden="true">
-                      <circle
-                        cx="120"
-                        cy="120"
-                        r="110"
-                        fill="none"
-                        stroke="var(--line)"
-                        stroke-width="8"
-                      />
-                      <circle
-                        cx="120"
-                        cy="120"
-                        r="110"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="8"
-                        stroke-linecap="round"
-                        stroke-dasharray={`${ringLength * Math.min(1, elapsed() / 1000 / Math.max(1, target() ?? 60))} ${ringLength}`}
-                      />
-                    </svg>
-                    <div class="t">
-                      <b role="timer" aria-label="Stopwatch">
-                        {clock()}
-                      </b>
-                      <small>
-                        {target() === null
-                          ? "stopwatch"
-                          : `full ring = target ${formatValue(target()!)} s`}
-                      </small>
-                    </div>
-                  </div>
-                  <div class="row center">
+                  <div class="seg" role="group" aria-label="Result from">
                     <button
                       type="button"
-                      class="wide"
-                      onClick={() => dispatch({ kind: "stopwatch-toggle", now: Date.now() })}
-                    >
-                      {draft()?.stopwatch.running ? "Stop" : elapsed() ? "Resume" : "Start"}
-                    </button>
-                    <button
-                      type="button"
-                      class="ghost"
-                      onClick={() => dispatch({ kind: "stopwatch-reset" })}
-                    >
-                      Reset
-                    </button>
-                  </div>
-                  <label>
-                    Result in seconds
-                    <input
-                      inputmode="decimal"
-                      class="num"
-                      value={draft()?.valueText ?? ""}
-                      placeholder="from stopwatch or type"
-                      onInput={(event) =>
-                        dispatch({ kind: "value-input", text: event.currentTarget.value })
+                      aria-pressed={draft()?.source === "stopwatch" ? "true" : "false"}
+                      onClick={() =>
+                        dispatch({ kind: "source", source: "stopwatch", now: Date.now() })
                       }
-                    />
-                  </label>
+                    >
+                      Use stopwatch
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={draft()?.source === "manual" ? "true" : "false"}
+                      onClick={() =>
+                        dispatch({ kind: "source", source: "manual", now: Date.now() })
+                      }
+                    >
+                      Enter time
+                    </button>
+                  </div>
+                  <Show
+                    when={draft()?.source === "stopwatch"}
+                    fallback={
+                      <label>
+                        Result in seconds
+                        <input
+                          inputmode="decimal"
+                          class="num"
+                          value={draft()?.valueText ?? ""}
+                          onInput={(event) =>
+                            dispatch({ kind: "value-input", text: event.currentTarget.value })
+                          }
+                        />
+                      </label>
+                    }
+                  >
+                    <div class="ringwatch">
+                      <svg viewBox="0 0 240 240" aria-hidden="true">
+                        <circle
+                          cx="120"
+                          cy="120"
+                          r="110"
+                          fill="none"
+                          stroke="var(--line)"
+                          stroke-width="8"
+                        />
+                        <circle
+                          cx="120"
+                          cy="120"
+                          r="110"
+                          fill="none"
+                          stroke="currentColor"
+                          stroke-width="8"
+                          stroke-linecap="round"
+                          stroke-dasharray={`${ringLength * Math.min(1, elapsed() / 1000 / Math.max(1, target() ?? 60))} ${ringLength}`}
+                        />
+                      </svg>
+                      <div class="t">
+                        <b role="timer" aria-label="Stopwatch">
+                          {clock()}
+                        </b>
+                        <small>
+                          {target() === null
+                            ? "the stopwatch time is the result"
+                            : `full ring = target ${formatValue(target()!)} s`}
+                        </small>
+                      </div>
+                    </div>
+                    <div class="row center">
+                      <button
+                        type="button"
+                        class="wide"
+                        onClick={() => dispatch({ kind: "stopwatch-toggle", now: Date.now() })}
+                      >
+                        {draft()?.stopwatch.running ? "Stop" : elapsed() ? "Resume" : "Start"}
+                      </button>
+                      <button
+                        type="button"
+                        class="ghost"
+                        onClick={() => dispatch({ kind: "stopwatch-reset" })}
+                      >
+                        Reset
+                      </button>
+                    </div>
+                  </Show>
                 </Show>
                 <Show when={track()!.kind === "reps"}>
                   <div class="counter">
-                    <output aria-label="Reps" aria-live="polite">
-                      {draft()?.reps ?? 0}
-                    </output>
+                    <input
+                      class="num"
+                      inputmode="numeric"
+                      aria-label="Reps"
+                      placeholder="–"
+                      value={draft()?.repsText ?? ""}
+                      onInput={(event) =>
+                        dispatch({ kind: "reps-input", text: event.currentTarget.value })
+                      }
+                    />
                     <small>
                       reps
                       {previous()
@@ -507,7 +575,12 @@ function TestFlow(props: { dayId: string }) {
   );
 }
 
-function Summary(props: { dayId: string; model: Model; dispatch: (message: Message) => void }) {
+function Summary(props: {
+  dayId: string;
+  model: Model;
+  dispatch: (message: Message) => void;
+  headingRef: (element: HTMLElement) => void;
+}) {
   const vigla = useContext(ViglaContext);
 
   const rows = createMemo(() => {
@@ -538,11 +611,14 @@ function Summary(props: { dayId: string; model: Model; dispatch: (message: Messa
   return (
     <>
       <section>
-        <h1 class="summary-title">Test day, {day() ? monthDay(day()!.date) : ""}</h1>
+        <h1 class="summary-title" tabindex="-1" ref={(element) => props.headingRef(element)}>
+          Test day, {day() ? monthDay(day()!.date) : ""}
+        </h1>
         <small>
           {open()
             ? `${open()} of ${rows().length} tests are still open. Record or skip them before completing.`
-            : `All ${rows().length} tests recorded or skipped.`}
+            : `All ${rows().length} tests recorded or skipped.`}{" "}
+          Tap a test to change it.
         </small>
       </section>
       <table>
@@ -559,9 +635,18 @@ function Summary(props: { dayId: string; model: Model; dispatch: (message: Messa
         </thead>
         <tbody>
           <For each={rows()}>
-            {(row) => (
+            {(row, index) => (
               <tr>
-                <td>{row.label}</td>
+                <td>
+                  <button
+                    type="button"
+                    class="plain row-link"
+                    disabled={!!props.model.pending}
+                    onClick={() => props.dispatch({ kind: "go-to", index: index() })}
+                  >
+                    {row.label}
+                  </button>
+                </td>
                 <td class="r num">
                   <b>{row.value === null ? "—" : formatValue(row.value)}</b>
                   {row.value === null ? (

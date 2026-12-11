@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   limits,
   type EventDraft,
@@ -20,10 +21,16 @@ export type StepContext = {
 
 export type Stopwatch = { running: boolean; since: number; accumulatedMs: number };
 
+/** Where a duration result comes from; a typed time never gives way to the stopwatch. */
+export type Source = "stopwatch" | "manual";
+
 export type Draft = {
-  reps: number;
+  /** Counted or typed reps; empty until entered, so 0 reps must be explicit. */
+  repsText: string;
   rubric: (Score | null)[];
   stopwatch: Stopwatch;
+  source: Source;
+  /** The typed time in seconds, used when `source` is "manual". */
   valueText: string;
   /** A skipped test is being recorded after all. */
   recording: boolean;
@@ -42,7 +49,7 @@ export type Model = {
   drafts: ReadonlyMap<string, Draft>;
   phase: Phase;
   /** One append at a time; its completion moves the flow on. */
-  pending: { requestId: number; afterwards: "next" | "stay" | "completed" } | null;
+  pending: { requestId: number; afterwards: "next" | "completed" } | null;
   nextRequestId: number;
   error: string;
 };
@@ -51,9 +58,12 @@ export type Message =
   | { kind: "go-to"; index: number }
   | { kind: "rep"; delta: 1 | -1 }
   | { kind: "rep-reset" }
+  | { kind: "reps-input"; text: string }
   | { kind: "rubric"; criterion: number; score: Score }
   | { kind: "stopwatch-toggle"; now: number }
   | { kind: "stopwatch-reset" }
+  /** `now` stops a running stopwatch when switching to a typed time. */
+  | { kind: "source"; source: Source; now: number }
   | { kind: "value-input"; text: string }
   | { kind: "record-instead" }
   | { kind: "skip-open" }
@@ -75,42 +85,122 @@ export function stopwatchMs(stopwatch: Stopwatch, now: number) {
   return stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, now - stopwatch.since) : 0);
 }
 
-/** Stop the stopwatch and take its time as the result text. */
+/** Stop the stopwatch, keeping the time it shows. */
 function stopped(draft: Draft, now: number): Draft {
-  const accumulatedMs = stopwatchMs(draft.stopwatch, now);
-
   return {
     ...draft,
-    stopwatch: { running: false, since: 0, accumulatedMs },
-    valueText: (accumulatedMs / 1000).toFixed(1),
+    stopwatch: { running: false, since: 0, accumulatedMs: stopwatchMs(draft.stopwatch, now) },
   };
 }
 
+/** Seconds with one decimal, as recorded. */
+const secondsOf = (ms: number) => Math.round(ms / 100) / 10;
+
+/** A fresh draft, or one showing the result already recorded for review. */
 function draftFor(context: StepContext): Draft {
   const result = context.entry?.kind === "result" ? context.result : null;
   const scores = result?.rubricScores;
+  const recorded = context.kind === "duration" && result;
 
   return {
-    reps: context.kind === "reps" && result ? result.value : 0,
+    repsText: context.kind === "reps" && result ? String(result.value) : "",
     rubric: Array.from({ length: context.rubricSize }, (_, index): Score | null => {
       const score = scores?.[index];
 
       return score === 0 || score === 1 || score === 2 ? score : null;
     }),
     stopwatch: { running: false, since: 0, accumulatedMs: 0 },
-    valueText: context.kind === "duration" && result ? String(result.value) : "",
+    source: recorded ? "manual" : "stopwatch",
+    valueText: recorded ? String(result.value) : "",
     recording: false,
   };
 }
 
-export function init(testDayId: string, contexts: readonly StepContext[]): Model {
+/** Unsaved attempts kept on the device, so a reload or app switch does not lose them. */
+export type StoredDrafts = {
+  testDayId: string;
+  index: number;
+  drafts: Record<string, Draft>;
+};
+
+const scoreSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+
+const storedDraftsSchema = z.object({
+  testDayId: z.string().min(1),
+  index: z.number().int().min(0),
+  drafts: z.record(
+    z.string(),
+    z.object({
+      repsText: z.string().max(40),
+      rubric: z.array(scoreSchema.nullable()).max(limits.rubricCriteria),
+      stopwatch: z.object({
+        running: z.boolean(),
+        since: z.number().finite(),
+        accumulatedMs: z.number().finite().min(0),
+      }),
+      source: z.enum(["stopwatch", "manual"]),
+      valueText: z.string().max(40),
+      recording: z.boolean(),
+    }),
+  ),
+});
+
+/** Validate what the device stored; anything else is ignored. */
+export function parseStoredDrafts(value: unknown): StoredDrafts | null {
+  const parsed = storedDraftsSchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+}
+
+/**
+ * What to keep on the device: the current test and every draft for a test without a
+ * recorded result that differs from a fresh one. Recorded results come from the log.
+ */
+export function storedDrafts(model: Model, contexts: readonly StepContext[]): StoredDrafts {
+  const drafts: Record<string, Draft> = {};
+
+  for (const context of contexts) {
+    const draft = model.drafts.get(context.trackId);
+
+    if (
+      draft &&
+      context.entry?.kind !== "result" &&
+      JSON.stringify(draft) !== JSON.stringify(draftFor(context))
+    )
+      drafts[context.trackId] = draft;
+  }
+
+  return { testDayId: model.testDayId, index: model.index, drafts };
+}
+
+export function init(
+  testDayId: string,
+  contexts: readonly StepContext[],
+  stored: StoredDrafts | null = null,
+): Model {
   const open = contexts.findIndex((context) => !context.entry);
+  const restore = stored?.testDayId === testDayId ? stored : null;
+
+  const restored = (context: StepContext) => {
+    const draft = restore?.drafts[context.trackId];
+
+    return draft && context.entry?.kind !== "result" && draft.rubric.length === context.rubricSize
+      ? draft
+      : null;
+  };
 
   return {
     testDayId,
     trackIds: contexts.map((context) => context.trackId),
-    index: open === -1 ? Math.max(0, contexts.length - 1) : open,
-    drafts: new Map(contexts.map((context) => [context.trackId, draftFor(context)])),
+    index:
+      open !== -1 && restore && restore.index < contexts.length
+        ? restore.index
+        : open === -1
+          ? Math.max(0, contexts.length - 1)
+          : open,
+    drafts: new Map(
+      contexts.map((context) => [context.trackId, restored(context) ?? draftFor(context)]),
+    ),
     phase: open === -1 && contexts.length ? { kind: "summary" } : { kind: "step" },
     pending: null,
     nextRequestId: 1,
@@ -124,11 +214,33 @@ export function draftValue(
   draft: Draft,
 ): { ok: true; value: number; rubricScores?: Score[] } | { ok: false; error: string } {
   switch (kind) {
-    case "reps":
-      return draft.reps > limits.resultValue
-        ? { ok: false, error: `Enter at most ${limits.resultValue} reps.` }
-        : { ok: true, value: draft.reps };
+    case "reps": {
+      const text = draft.repsText.trim();
+      const value = Number(text);
+
+      if (!text) return { ok: false, error: "Enter the reps or skip with a reason." };
+
+      if (!/^\d+$/.test(text) || value > limits.resultValue)
+        return { ok: false, error: `Enter whole reps from 0 to ${limits.resultValue}.` };
+
+      return { ok: true, value };
+    }
+
     case "duration": {
+      if (draft.source === "stopwatch") {
+        const value = secondsOf(draft.stopwatch.accumulatedMs);
+
+        if (!value)
+          return {
+            ok: false,
+            error: "Start the stopwatch, enter the time, or skip with a reason.",
+          };
+
+        return value > limits.seconds
+          ? { ok: false, error: `The stopwatch is past ${limits.seconds} seconds. Enter the time.` }
+          : { ok: true, value };
+      }
+
       const text = draft.valueText.trim().replace(",", ".");
       const value = Number(text);
 
@@ -223,7 +335,7 @@ export function update(model: Model, message: Message): Transition {
 
   const append = (
     events: EventDraft[],
-    then: "next" | "stay" | "completed",
+    then: "next" | "completed",
     phase = model.phase,
     drafts = model.drafts,
   ) => {
@@ -251,9 +363,16 @@ export function update(model: Model, message: Message): Transition {
             commands: [],
           };
     case "rep":
-      return edit((current) => ({ ...current, reps: Math.max(0, current.reps + message.delta) }));
+      return edit((current) => {
+        const counted = Number(current.repsText.trim());
+        const base = Number.isInteger(counted) && counted >= 0 ? counted : 0;
+
+        return { ...current, repsText: String(Math.max(0, base + message.delta)) };
+      });
     case "rep-reset":
-      return edit((current) => ({ ...current, reps: 0 }));
+      return edit((current) => ({ ...current, repsText: "" }));
+    case "reps-input":
+      return edit((current) => ({ ...current, repsText: message.text }));
     case "rubric":
       return edit((current) => ({
         ...current,
@@ -271,8 +390,22 @@ export function update(model: Model, message: Message): Transition {
       return edit((current) => ({
         ...current,
         stopwatch: { running: false, since: 0, accumulatedMs: 0 },
-        valueText: "",
       }));
+    case "source":
+      return edit((current) => {
+        if (current.source === message.source) return current;
+
+        if (message.source === "stopwatch") return { ...current, source: "stopwatch" };
+        // A typed time starts from the stopwatch's reading, which stops.
+        const stop = stopped(current, message.now);
+        const ms = stop.stopwatch.accumulatedMs;
+
+        return {
+          ...stop,
+          source: "manual",
+          valueText: current.valueText.trim() || !ms ? current.valueText : String(secondsOf(ms)),
+        };
+      });
     case "value-input":
       return edit((current) => ({ ...current, valueText: message.text }));
     case "record-instead":
@@ -309,7 +442,7 @@ export function update(model: Model, message: Message): Transition {
 
       return append(
         [{ type: "test.goal-skipped", payload: { testDayId: model.testDayId, trackId, reason } }],
-        "stay",
+        "next",
         { kind: "step" },
         drafts,
       );
@@ -328,7 +461,7 @@ export function update(model: Model, message: Message): Transition {
       if (message.context.entry?.kind === "skipped" && !draft.recording)
         return advance(model, "next");
 
-      // Saving while the stopwatch runs stops it and records the time on screen.
+      // Saving while the stopwatch runs stops it; it is recorded only as the source.
       const saved = draft.stopwatch.running ? stopped(draft, message.now) : draft;
       const drafts = new Map(model.drafts);
       drafts.set(trackId, saved);
@@ -361,11 +494,9 @@ export function update(model: Model, message: Message): Transition {
   }
 }
 
-function advance(model: Model, then: "next" | "stay" | "completed"): Transition {
+function advance(model: Model, then: "next" | "completed"): Transition {
   if (then === "completed")
     return { model: { ...model, phase: { kind: "completed" } }, commands: [] };
-
-  if (then === "stay") return { model, commands: [] };
 
   return {
     model:

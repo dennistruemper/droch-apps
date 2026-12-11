@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { formatHlc, type Result } from "../domain/index.ts";
-import { init, update, type Model, type StepContext } from "./test-day-model.ts";
+import {
+  init,
+  parseStoredDrafts,
+  storedDrafts,
+  update,
+  type Model,
+  type StepContext,
+} from "./test-day-model.ts";
 
 const context = (
   trackId: string,
@@ -129,7 +136,7 @@ describe("test day flow", () => {
 
     expect(
       update(model, { kind: "save", context: steps[1]!, resultId: "r2", now: 0 }).model.error,
-    ).toMatch(/seconds/);
+    ).toMatch(/Start the stopwatch, enter the time/);
 
     const timed = run(
       model,
@@ -154,7 +161,7 @@ describe("test day flow", () => {
   });
 
   it("ignores repeated saves while an append is pending and stale completions", () => {
-    const model = init("day", [steps[2]!]);
+    const model = update(init("day", [steps[2]!]), { kind: "reps-input", text: "12" }).model;
     const first = update(model, { kind: "save", context: steps[2]!, resultId: "r", now: 0 });
     expect(first.commands).toHaveLength(1);
     expect(
@@ -212,23 +219,133 @@ describe("test day flow", () => {
         payload: { testDayId: "day", trackId: "push", reason: "knee sore" },
       },
     ]);
-    expect(skipped.model).toMatchObject({ index: 0, phase: { kind: "step" } });
+    // A confirmed skip moves on; the only test leads to the summary.
+    expect(skipped.model.phase).toEqual({ kind: "summary" });
+    const back = run(skipped.model, { kind: "go-to", index: 0 }).model;
 
     const after = { ...steps[2]!, entry: { kind: "skipped" as const, reason: "knee sore" } };
-    expect(
-      run(skipped.model, { kind: "save", context: after, resultId: "x", now: 0 }),
-    ).toMatchObject({
+    expect(run(back, { kind: "save", context: after, resultId: "x", now: 0 })).toMatchObject({
       appended: [],
       model: { phase: { kind: "summary" } },
     });
     expect(
       run(
-        skipped.model,
+        back,
         { kind: "record-instead" },
         { kind: "rep", delta: 1 },
         { kind: "save", context: after, resultId: "x", now: 0 },
       ).appended,
     ).toMatchObject([{ type: "test.result-recorded", payload: { value: 1 } }]);
+  });
+
+  it("keeps a typed time when the stopwatch runs, and starts typing from its reading", () => {
+    const hang = run(init("day", steps), { kind: "go-to", index: 1 }).model;
+
+    // The stopwatch runs while the result is typed in: the typed 42 s is recorded.
+    const typed = run(
+      hang,
+      { kind: "stopwatch-toggle", now: 0 },
+      { kind: "source", source: "manual", now: 2_900 },
+      { kind: "value-input", text: "42" },
+      { kind: "save", context: steps[1]!, resultId: "r", now: 3_000 },
+    );
+
+    expect(typed.appended).toMatchObject([{ payload: { value: 42 } }]);
+
+    // Switching to a typed time stops the stopwatch and offers its reading to correct.
+    const switched = run(
+      hang,
+      { kind: "stopwatch-toggle", now: 0 },
+      { kind: "source", source: "manual", now: 31_240 },
+    ).model.drafts.get("hang")!;
+
+    expect(switched).toMatchObject({
+      source: "manual",
+      valueText: "31.2",
+      stopwatch: { running: false, accumulatedMs: 31_240 },
+    });
+
+    // A recorded duration opens as a typed time, so reviewing it keeps the value.
+    const recorded = context("hang", "duration", {
+      entry: { kind: "result", resultId: "r-hang" },
+      result: result(55, { id: "r-hang", trackId: "hang" }),
+    });
+
+    expect(init("day", [recorded]).drafts.get("hang")).toMatchObject({
+      source: "manual",
+      valueText: "55",
+    });
+  });
+
+  it("takes typed reps next to the counter and needs 0 to be entered", () => {
+    const push = { ...init("day", [steps[2]!]) };
+    const untouched = update(push, { kind: "save", context: steps[2]!, resultId: "r", now: 0 });
+    expect(untouched.commands).toEqual([]);
+    expect(untouched.model.error).toMatch(/Enter the reps/);
+
+    expect(
+      run(
+        push,
+        { kind: "reps-input", text: "40" },
+        { kind: "rep", delta: 1 },
+        { kind: "save", context: steps[2]!, resultId: "r", now: 0 },
+      ).appended,
+    ).toMatchObject([{ payload: { value: 41 } }]);
+    expect(
+      run(
+        push,
+        { kind: "reps-input", text: "0" },
+        { kind: "save", context: steps[2]!, resultId: "r", now: 0 },
+      ).appended,
+    ).toMatchObject([{ payload: { value: 0 } }]);
+    expect(
+      update(update(push, { kind: "reps-input", text: "4.5" }).model, {
+        kind: "save",
+        context: steps[2]!,
+        resultId: "r",
+        now: 0,
+      }).model.error,
+    ).toMatch(/whole reps/);
+  });
+
+  it("keeps unsaved attempts on the device, including a running stopwatch", () => {
+    const attempt = run(
+      init("day", steps),
+      { kind: "rubric", criterion: 0, score: 2 },
+      { kind: "go-to", index: 1 },
+      { kind: "stopwatch-toggle", now: 5_000 },
+    ).model;
+
+    const stored = parseStoredDrafts(JSON.parse(JSON.stringify(storedDrafts(attempt, steps))));
+    expect(stored?.index).toBe(1);
+    // Untouched drafts are not stored.
+    expect(Object.keys(stored?.drafts ?? {})).toEqual(["form", "hang"]);
+
+    const restored = init("day", steps, stored);
+    expect(restored.index).toBe(1);
+    expect(restored.drafts.get("form")!.rubric).toEqual([2, null, null]);
+    // The stopwatch runs on from its start time.
+    expect(restored.drafts.get("hang")!.stopwatch).toEqual({
+      running: true,
+      since: 5_000,
+      accumulatedMs: 0,
+    });
+
+    // Another test day, a recorded result or a malformed value restores nothing.
+    expect(init("other", steps, stored).drafts.get("form")!.rubric).toEqual([null, null, null]);
+
+    const recorded = [
+      context("form", "score", {
+        entry: { kind: "result", resultId: "r1" },
+        result: result(5, { rubricScores: [2, 2, 1] }),
+      }),
+      ...steps.slice(1),
+    ];
+
+    expect(init("day", recorded, stored).drafts.get("form")!.rubric).toEqual([2, 2, 1]);
+    expect(parseStoredDrafts({ testDayId: "day", index: 0, drafts: { x: { repsText: 1 } } })).toBe(
+      null,
+    );
   });
 
   it("completes the test day from the summary", () => {
