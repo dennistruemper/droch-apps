@@ -222,12 +222,16 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   // A double tap starts one session.
   await page.getByRole("button", { name: "Start session" }).dblclick();
   await expect(page.getByText(/^Session running since \d\d:\d\d$/)).toBeVisible();
-  // Before the first set the focus is open; it narrows the picker.
-  await page
+
+  // Before the first set, focus and equipment are open above the set; focus narrows
+  // the picker.
+  const focusHang = page
     .getByRole("group", { name: "Session focus" })
-    .getByRole("button", { name: "Hang" })
-    .click();
-  await expect(page.getByText("Focus: Hang")).toBeVisible();
+    .getByRole("button", { name: "Hang" });
+
+  await expect(page.getByRole("heading", { name: "Today I have…" })).toBeVisible();
+  await focusHang.click();
+  await expect(focusHang).toHaveAttribute("aria-pressed", "true");
   // The picker lists the focus goal's exercises; the exercise decides the unit.
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Choose exercise" });
@@ -255,6 +259,10 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByLabel("Note").fill("slow");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 1 saved")).toBeVisible();
+  // From the first set on, focus and equipment fold into one line above the set.
+  const setup = page.getByText("Focus: Hang · No equipment set");
+  await expect(setup).toBeVisible();
+  await expect(focusHang).toBeHidden();
   // The next set starts compact again.
   await expect(repsLeft).toBeHidden();
   // The next set is open at once with the same exercise and load, ready for the reps.
@@ -633,9 +641,8 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     await page.getByRole("link", { name: "Today" }).click();
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page).toHaveURL(/\/vigla\/training\/log$/);
+    // Before the first set, focus and equipment come first, open above the set.
     await expect(page.getByRole("button", { name: "Save set" })).toBeVisible();
-    await expectAboveTabs(page, "Save set");
-    await page.getByText("Equipment today").click();
     await page
       .getByRole("group", { name: "Equipment presets" })
       .getByRole("button", { name: "Park" })
@@ -657,12 +664,28 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     await expectNoHorizontalScroll(page);
     await page.getByRole("button", { name: "Save set" }).click();
     await expect(page.getByRole("button", { name: /^1\. Box L-sit 12 s$/ })).toBeVisible();
+    // Then they fold into one line, shown from the top with the next set below it; the
+    // line expands in place, and a focus change still saves.
+    const setup = page.getByText("Focus: L-sit · Park");
+
+    await expect(setup).toBeInViewport();
+    await expectAboveTabs(page, "Save set");
+    await setup.click();
+    await page
+      .getByRole("group", { name: "Session focus" })
+      .getByRole("button", { name: "Hang" })
+      .click();
+    await expect(page.getByText("Focus: L-sit, Hang · Park")).toBeVisible();
+    await page.getByText("Focus: L-sit, Hang · Park").click();
+    await expect(page.getByRole("group", { name: "Session focus" })).toBeHidden();
 
     // The next set stays at the top, clear of the tab bar, also after more sets.
-    for (const seconds of ["10", "9", "8"]) {
+    for (const [index, seconds] of ["10", "9", "8"].entries()) {
       await page.getByLabel("Seconds", { exact: true }).fill(seconds);
       await page.getByRole("button", { name: "Save set" }).click();
-      await expect(page.getByText(/^Set \d saved$/)).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: `${index + 2}. Box L-sit ${seconds} s` }),
+      ).toBeVisible();
     }
 
     await expectAboveTabs(page, "Save set");

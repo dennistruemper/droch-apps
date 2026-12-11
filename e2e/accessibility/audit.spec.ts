@@ -227,6 +227,8 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
     .click();
   await scan(page, info, "session-start");
   await page.getByRole("button", { name: "Start session" }).click();
+  await expect(page.getByRole("heading", { name: "Today I have…" })).toBeVisible();
+  await scan(page, info, "session-first-set");
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   await expect(page.getByRole("dialog", { name: "Choose exercise" })).toBeVisible();
   await page.getByLabel("Search").fill("push");
@@ -240,7 +242,8 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await page.getByLabel("Seconds", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 1 saved")).toBeVisible();
-  await page.getByText("Equipment today").click();
+  await page.getByText(/^Focus: Hang · /).click();
+  await expect(page.getByRole("group", { name: "Session focus" })).toBeVisible();
   await scan(page, info, "session-running");
   await page.getByText("More · effort, note").click();
   await page.getByRole("group", { name: "Effort" }).getByRole("button", { name: "hard" }).click();

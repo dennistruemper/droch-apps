@@ -396,9 +396,14 @@ A session is logged while it happens:
   and `training.set-voided`, from the running session or, for any session including
   finished and past ones, from its detail view opened from the Training history.
   Voiding is final, so it asks first and names the set.
-- **Entering sets.** The set being entered sits directly under a compact status;
-  focus and today's equipment are folded below it, then the saved sets, newest first,
-  with all but the latest three collapsed. Save set opens the next entry at once, with
+- **Entering sets.** The layout follows the session's phase. Before the first saved
+  set, focus and "Today I have…" are open above the set entry, since they decide what
+  the exercise picker offers. From the first saved set on, both fold into one line
+  of the session status above the set entry ("Focus: Hang, Pull-ups · Park ›", or
+  "Focus: none · No equipment set ›") that expands in place, and the screen shows from
+  the top again, so Save set stays clear of the tab bar on a 320 × 640 phone. The saved sets follow, newest first,
+  with all but the latest three collapsed. Confirmed by the owner (replaces the
+  earlier entry-first layout with focus and equipment folded below the set). Save set opens the next entry at once, with
   the same exercise and load, and puts the cursor in its amount within the same tap,
   so a phone keeps its keyboard and a repeat needs only the amount. Changing an
   already chosen exercise clears amount, load, effort, note and the stopwatch, here and
@@ -453,10 +458,10 @@ being closed in the middle of training.
 
 ### Session focus and the exercise picker
 
-The session screen has optional focus chips, one per goal, in a "Focus: …" section
-that is open before the first set and folded after it, and "Today I have…" (the
-day's equipment, above) in a folded section. Opening `/vigla/training/log` without a
-running session still offers both before Start. The focus is stored on the session
+The session screen has optional focus chips, one per goal, and "Today I have…" (the
+day's equipment, above). Both are open above the set entry before the first saved set
+and share one folded "Focus: … · …" line after it (see Entering sets). Opening
+`/vigla/training/log` without a running session offers both, focus first, before Start. The focus is stored on the session
 (`focusTrackIds` in `training.session-started`, optional) and changed during the
 session with `training.session-focus-set {sessionId, focusTrackIds}`, last edit by
 HLC wins.

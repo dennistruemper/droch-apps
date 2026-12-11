@@ -194,8 +194,9 @@ full or half links (at least one) and equipment groups, the user's equipment ite
 and named equipment presets. Training's Exercises view has "Today I have…"
 (`equipment.tsx`): preset and item toggles and Clear each append an
 `equipment.today-set`, and the list shows how many exercises the filter hides. The
-session screen shows the same selection before the first set and in a collapsible
-section while running. Sheets use native `<dialog>` elements.
+session screen shows focus and the same selection open above the set entry before
+the first saved set, then together in one collapsible "Focus: … · …" line of the
+session status; the first saved set scrolls the screen back to the top. Sheets use native `<dialog>` elements.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.

@@ -163,7 +163,6 @@ export function Training() {
               <h2 class="sec-h">
                 Sets per goal · {monthDay(distribution().from)} – {monthDay(distribution().to)}
               </h2>
-              <p class="note">Weighted sets: full 1, half 0.5.</p>
             </section>
             <div class="bars">
               <For

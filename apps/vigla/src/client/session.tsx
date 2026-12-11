@@ -19,7 +19,7 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
-import { TodayEquipment } from "./equipment.tsx";
+import { TodayEquipment, TodayEquipmentText } from "./equipment.tsx";
 import { sessionEvents } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { appendErrorText } from "./save-model.ts";
@@ -313,6 +313,15 @@ export function LiveSession() {
     },
   );
 
+  // The first saved set folds focus and equipment into one line. The page is often
+  // scrolled down to Save set by then, which would leave that line and the status out
+  // of view; show the screen from the top, with the next set right below them.
+  const hasSets = createMemo(() => (open()?.sets.length ?? 0) > 0);
+
+  createEffect(hasSets, (now, before) => {
+    if (now && before === false) window.scrollTo({ top: 0 });
+  });
+
   const busy = () => model().pending !== null;
   const entry = () => model().entry;
 
@@ -362,6 +371,27 @@ export function LiveSession() {
     </div>
   );
 
+  /** Focus and "Today I have…": what the exercise picker offers, chosen first. */
+  const Setup = (props: { selected: readonly string[] }) => (
+    <>
+      <section>
+        <h2 class="sec-h">Focus (optional)</h2>
+        <FocusChips
+          selected={props.selected}
+          disabled={busy()}
+          onToggle={(trackId) =>
+            dispatch({
+              kind: "focus-toggle",
+              trackId,
+              session: context(),
+            })
+          }
+        />
+      </section>
+      <TodayEquipment />
+    </>
+  );
+
   /** "Pull-ups, 8 reps, +5 kg", the set being entered. */
   const unsavedText = () => {
     const draft = entry();
@@ -409,21 +439,7 @@ export function LiveSession() {
             <p class="note">
               Start when you begin. Each set is saved as you go, and Finish ends the session.
             </p>
-            <TodayEquipment />
-            <section>
-              <h2 class="sec-h">Focus (optional)</h2>
-              <FocusChips
-                selected={model().focus}
-                disabled={busy()}
-                onToggle={(trackId) =>
-                  dispatch({
-                    kind: "focus-toggle",
-                    trackId,
-                    session: context(),
-                  })
-                }
-              />
-            </section>
+            <Setup selected={model().focus} />
             <Show when={model().error}>
               <p role="alert">{model().error!.text}</p>
             </Show>
@@ -488,7 +504,23 @@ export function LiveSession() {
                   {running().sets.length} {running().sets.length === 1 ? "set" : "sets"} ·{" "}
                   {minutesText(minutesBetween(running().session.startedAt, vigla.now()))}
                 </h2>
+                {/* From the first saved set on, focus and equipment share one line of the
+                    status that expands in place, so the next set stays at the top. */}
+                <Show when={hasSets()}>
+                  <details class="setup">
+                    <summary>
+                      <span class="line">
+                        Focus: {focusText()} · <TodayEquipmentText />
+                      </span>
+                    </summary>
+                    <Setup selected={running().session.focusTrackIds} />
+                  </details>
+                </Show>
               </article>
+              {/* Before it, they are open above the set: they decide what the picker offers. */}
+              <Show when={!hasSets()}>
+                <Setup selected={running().session.focusTrackIds} />
+              </Show>
               <Show
                 when={entry()}
                 fallback={
@@ -590,24 +622,6 @@ export function LiveSession() {
                   </article>
                 )}
               </Show>
-              <details class="fold" open={!running().sets.length}>
-                <summary>Focus: {focusText()}</summary>
-                <FocusChips
-                  selected={running().session.focusTrackIds}
-                  disabled={busy()}
-                  onToggle={(trackId) =>
-                    dispatch({
-                      kind: "focus-toggle",
-                      trackId,
-                      session: context(),
-                    })
-                  }
-                />
-              </details>
-              <details class="fold">
-                <summary>Equipment today</summary>
-                <TodayEquipment />
-              </details>
             </Show>
             <Show when={savedSets().length}>
               <section>

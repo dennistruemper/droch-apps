@@ -289,6 +289,31 @@ function PresetForm(props: { presetId: string; onClose: () => void }) {
   );
 }
 
+/** Today's equipment in a few words: "Park", "Pull-up bar", "3 items" or "No equipment set". */
+export function TodayEquipmentText() {
+  const vigla = useContext(ViglaContext);
+
+  const text = createMemo(() => {
+    const projection = vigla.projection();
+    const selection = todayEquipment(projection, vigla.today());
+
+    const preset = selection.presetId
+      ? projection.equipmentPresets.get(selection.presetId)
+      : undefined;
+
+    if (preset) return preset.name;
+    const [first] = selection.equipmentIds;
+
+    if (first === undefined) return "No equipment set";
+
+    return selection.equipmentIds.length === 1
+      ? (projection.equipment.get(first)?.name ?? "1 item")
+      : `${selection.equipmentIds.length} items`;
+  });
+
+  return <>{text()}</>;
+}
+
 /**
  * "Today I have…": presets select their items, items toggle one by one, and Clear
  * removes the filter. Every change is saved, so the selection syncs to other devices.

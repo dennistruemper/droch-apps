@@ -291,7 +291,6 @@ export function Today() {
                 </div>
               )}
             </For>
-            <small>Weighted sets: full 1, half 0.5.</small>
           </article>
         </section>
       </Show>

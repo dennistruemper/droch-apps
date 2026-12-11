@@ -353,6 +353,9 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   a reload, and a recorded stopwatch result reopens as a typed time; a refused test
   result shows its rubric scores and opens its test again, also on a completed day;
   larger hit areas (session cards, week strip, disclosures, adding equipment in place).
+- **Session layout by phase:** focus and "Today I have…" open above the set entry
+  before the first saved set, then one expandable "Focus: … · …" line in the status; the
+  weighted-sets note is gone from Today and Training (the calculation is unchanged).
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
 

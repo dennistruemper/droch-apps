@@ -1298,6 +1298,47 @@
   margin-top: var(--space-sm);
 }
 
+/* A running session's focus and equipment, one line of its status; expanding shows all. */
+.vigla .compact-status details.setup {
+  margin-top: var(--space-xs);
+  border: 0;
+  border-top: var(--border-width) solid var(--line);
+  border-radius: 0;
+}
+
+.vigla .compact-status details.setup > summary {
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: var(--font-size-sm);
+}
+
+.vigla .compact-status details.setup > :not(summary) {
+  padding: 0;
+}
+
+.vigla .compact-status details.setup > summary .line {
+  overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Its section headings stay section-sized inside the status card. */
+.vigla .compact-status details.setup .sec-h {
+  font-size: var(--font-size-sm);
+}
+
+.vigla .compact-status details.setup[open] {
+  padding-bottom: var(--space-sm);
+}
+
+.vigla .compact-status details.setup > section + section {
+  margin-top: var(--space-lg);
+}
+
 .vigla .cont {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 9rem;
