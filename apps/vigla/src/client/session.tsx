@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   localDate,
@@ -195,14 +195,35 @@ export function LiveSession() {
     }
   }
 
-  onSettled(() => {
-    current = init(context(), drafts.read(parseStoredEntry));
+  /** The session the model was set up for; another one (or none) sets it up again. */
+  let initialisedFor: string | null | undefined;
+
+  function setUp() {
+    const session = context();
+    initialisedFor = session?.id ?? null;
+    current = init(session, drafts.read(parseStoredEntry));
     setModel(current);
+  }
+
+  onSettled(() => {
+    setUp();
 
     return () => {
       disposed = true;
     };
   });
+
+  // Started from Today or another device, the session can reach the log after this
+  // screen opened; set up its entry then. A start from here sets it up itself.
+  createEffect(
+    () => open()?.session.id ?? null,
+    (id) => {
+      if (initialisedFor === undefined || id === initialisedFor || disposed) return;
+
+      if (current.pending) initialisedFor = id;
+      else setUp();
+    },
+  );
 
   const busy = () => model().pending !== null;
   const entry = () => model().entry;

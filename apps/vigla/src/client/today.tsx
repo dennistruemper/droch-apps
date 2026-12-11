@@ -5,7 +5,6 @@ import {
   addDays,
   daysBetween,
   goalTable,
-  openSession,
   openTestDay,
   schedule,
   trackName,
@@ -63,7 +62,6 @@ export function Today() {
   const open = createMemo(() => openTestDay(vigla.projection()));
   const due = createMemo(() => schedule(vigla.projection(), vigla.today()));
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
-  const running = createMemo(() => openSession(vigla.projection(), vigla.now()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
   const refused = createMemo(() => vigla.records().filter(isFinallyRejected).length);
 
@@ -118,10 +116,6 @@ export function Today() {
 
   return (
     <Screen>
-      {/* A running session comes first; otherwise starting one follows the test status. */}
-      <Show when={running()}>
-        <SessionCard />
-      </Show>
       <Show
         when={goals().length}
         fallback={
@@ -197,12 +191,11 @@ export function Today() {
         </Show>
       </Show>
 
-      <Show when={!running()}>
-        <section>
-          <h2 class="sec-h">Training</h2>
-          <SessionCard />
-        </section>
-      </Show>
+      {/* One card that stays mounted, so a start completes and opens the session. */}
+      <section>
+        <h2 class="sec-h">Training</h2>
+        <SessionCard />
+      </section>
 
       <Show when={table().rows.length}>
         <section>
