@@ -27,6 +27,7 @@ import {
   weightLabel,
 } from "./format.ts";
 import { TodayEquipment } from "./equipment.tsx";
+import { SessionCard } from "./session.tsx";
 
 type View = "sessions" | "exercises" | "distribution";
 
@@ -63,24 +64,29 @@ function groups(projection: Projection, session: Session) {
       });
   }
 
+  const loadText = (load: number) => `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
+
   return result.map((group) => {
     const amounts = group.sets.map(amountText);
-
-    const loads = [
-      ...new Set(group.sets.flatMap((set) => (set.loadKg === null ? [] : [set.loadKg]))),
-    ];
-
+    const loads = new Set(group.sets.map((set) => set.loadKg));
     const rpe = Math.max(0, ...group.sets.map((set) => set.rpe ?? 0));
+    const shared = loads.size === 1 ? group.sets[0]!.loadKg : undefined;
+
+    // One load for the group follows the amounts; different loads stay with their set.
+    const amount =
+      shared !== undefined
+        ? (new Set(amounts).size === 1 && amounts.length > 1
+            ? `${amounts.length} × ${amounts[0]}`
+            : amounts.join(", ")) + (shared === null ? "" : ` · ${loadText(shared)}`)
+        : group.sets
+            .map((set, index) =>
+              set.loadKg === null ? amounts[index]! : `${amounts[index]} (${loadText(set.loadKg)})`,
+            )
+            .join(", ");
 
     return {
       exercise: group.exercise,
-      amount:
-        new Set(amounts).size === 1 && amounts.length > 1
-          ? `${amounts.length} × ${amounts[0]}`
-          : amounts.join(", "),
-      load: loads
-        .map((load) => `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`)
-        .join(", "),
+      amount,
       rpe: rpe || null,
       notes: group.sets.flatMap((set) => (set.note ? [set.note] : [])),
       edited: group.sets.some((set) => set.edited),
@@ -128,6 +134,7 @@ export function Training() {
 
   return (
     <Screen>
+      <SessionCard />
       <div class="seg" role="group" aria-label="Training view">
         <For each={views}>
           {(entry) => (
@@ -248,27 +255,6 @@ export function Training() {
             </a>
           </article>
         </Show>
-        <Show
-          when={running()}
-          fallback={
-            <a role="button" href="/vigla/training/log">
-              + Start session
-            </a>
-          }
-        >
-          {(open) => (
-            <article class="due">
-              <span class="kicker">
-                {open().stale
-                  ? "Session not finished"
-                  : `Session running since ${clockTime(open().session.startedAt)}`}
-              </span>
-              <a role="button" href="/vigla/training/log">
-                {open().stale ? "Finish or discard" : "Continue session"}
-              </a>
-            </article>
-          )}
-        </Show>
         <section>
           <h2 class="sec-h">{selected() ? "Selected day" : "Recent sessions"}</h2>
           <For
@@ -283,8 +269,13 @@ export function Training() {
               <article class="sess">
                 <div class="row">
                   <h3 class="grow">
-                    {weekday(localDate(session.startedAt))},{" "}
-                    {monthDay(localDate(session.startedAt))}
+                    <a href={`/vigla/training/session/${encodeURIComponent(session.id)}`}>
+                      {weekday(localDate(session.startedAt))},{" "}
+                      {monthDay(localDate(session.startedAt))}
+                      <span class="visually-hidden">
+                        , {clockTime(session.startedAt)}, show sets
+                      </span>
+                    </a>
                   </h3>
                   <small>
                     {running()?.session.id === session.id && !running()!.stale
@@ -300,9 +291,8 @@ export function Training() {
                           {group.exercise}
                           <For each={group.notes}>{(note) => <em>“{note}”</em>}</For>
                         </span>
-                        <span class="num right nowrap">
+                        <span class="num right">
                           {group.amount}
-                          {group.load ? ` · ${group.load}` : ""}
                           <Show when={group.rpe}>
                             <em>RPE {group.rpe}</em>
                           </Show>

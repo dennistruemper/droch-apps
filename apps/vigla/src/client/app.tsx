@@ -31,6 +31,7 @@ import { ViglaContext, type UpdateState, type Vigla } from "./context.ts";
 import { Today } from "./today.tsx";
 import { Training } from "./training.tsx";
 import { LiveSession, PastSession } from "./session.tsx";
+import { SessionDetail } from "./session-detail.tsx";
 import { Manage } from "./manage.tsx";
 import { GoalDetail } from "./goal.tsx";
 import { TestDayScreen } from "./test-day.tsx";
@@ -295,6 +296,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
       { path: "/training", component: Training },
       { path: "/training/log", component: LiveSession },
       { path: "/training/log/past", component: PastSession },
+      { path: "/training/session/:sessionId", component: SessionDetail },
       { path: "/manage", component: Manage },
       { path: "/goal/:trackId", component: GoalDetail },
       { path: "/test", component: TestDayScreen },

@@ -16,10 +16,10 @@ import {
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
+import { SessionCard } from "./session.tsx";
 import { testDayStartEvents } from "./forms.ts";
 import {
   changes,
-  clockTime,
   formatValue,
   longDay,
   monthDay,
@@ -116,19 +116,9 @@ export function Today() {
 
   return (
     <Screen>
+      {/* A running session comes first; otherwise starting one follows the test status. */}
       <Show when={running()}>
-        {(open) => (
-          <article class="due">
-            <span class="kicker">
-              {open().stale
-                ? "Training session not finished"
-                : `Session running since ${clockTime(open().session.startedAt)}`}
-            </span>
-            <a role="button" href="/vigla/training/log">
-              {open().stale ? "Finish or discard" : "Continue session"}
-            </a>
-          </article>
-        )}
+        <SessionCard />
       </Show>
       <Show
         when={goals().length}
@@ -203,6 +193,13 @@ export function Today() {
             </article>
           )}
         </Show>
+      </Show>
+
+      <Show when={!running()}>
+        <section>
+          <h2 class="sec-h">Training</h2>
+          <SessionCard />
+        </section>
       </Show>
 
       <Show when={table().rows.length}>
