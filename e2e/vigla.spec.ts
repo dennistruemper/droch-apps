@@ -258,12 +258,26 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByText(/^Session running since /)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^2 sets · \d+ min$/ })).toBeVisible();
   await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("4");
-  // Changing the exercise drops the load typed for the previous one.
+  // Cancel asks before a typed set is lost.
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(/^Discard this set \(Scap pulls, 4 reps/)).toBeVisible();
+  await page.getByRole("button", { name: "Keep" }).click();
+  await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("4");
+  // The picker leads with recent exercises. Changing the exercise clears everything
+  // typed for the previous one, and the amount takes the focus.
   await page.getByRole("button", { name: "Exercise: Scap pulls" }).click();
+  await expect(picker.getByRole("heading", { name: "Recent" })).toBeVisible();
   await picker.getByRole("button", { name: /^Dead hang full · seconds$/ }).click();
   await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Seconds", { exact: true })).toBeFocused();
   await expect(page.getByLabel("Extra load, kg")).toHaveValue("");
+  // A timed set can use a stopwatch; stopping it fills the seconds.
+  await page.getByRole("button", { name: "Start stopwatch" }).click();
+  await expect(page.getByRole("timer", { name: "Set stopwatch" })).not.toHaveText("00:00.0");
+  await page.getByRole("button", { name: "Stop stopwatch" }).click();
+  await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue(/^\d+(\.\d)?$/);
   await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Discard set", exact: true }).click();
   // A saved set can still be corrected.
   await page.getByRole("button", { name: /^2\. Scap pulls/ }).click();
   await sheet.getByLabel("Reps", { exact: true }).fill("8");
@@ -271,7 +285,13 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(
     page.getByRole("button", { name: /^2\. Scap pulls 8 reps · \+5 kg · edited$/ }),
   ).toBeVisible();
+  // Finishing with a half-entered set, here only an RPE, asks next to Finish.
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await page.getByRole("combobox", { name: "RPE (optional)" }).selectOption("8");
   await page.getByRole("button", { name: "Finish session" }).click();
+  await expect(page.getByText(/^Set 3 is not saved \(Scap pulls, 5 kg, RPE 8\)/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Save set and finish" })).toBeVisible();
+  await page.getByRole("button", { name: "Discard set and finish" }).click();
   await expect(page.getByText(/^Session finished · \d+ min$/)).toBeVisible();
 
   const session = page.locator(".sess");
@@ -291,15 +311,32 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
     page.getByRole("button", { name: /^1\. Scap pulls .* 8 reps · \+5 kg · edited$/ }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: /^2\. / })).toHaveCount(0);
+  // A forgotten set is added to the finished session, at its end.
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await expect(page.getByLabel("Reps", { exact: true })).toBeFocused();
+  await page.getByLabel("Reps", { exact: true }).fill("5");
+  await page.getByRole("button", { name: "Save set" }).click();
+  await expect(page.getByText("Set 2 added")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^2\. Scap pulls .* 5 reps · \+5 kg$/ }),
+  ).toBeVisible();
   await page.getByRole("link", { name: "Back" }).click();
 
   // A past session is still logged at once, with its length.
   await page.getByRole("button", { name: "Log past session" }).click();
   await page.getByLabel("Minutes").fill("25");
   await page.getByRole("button", { name: "Set 1 exercise: Choose exercise" }).click();
+  // A search ranks names that start with it first.
   await picker.getByLabel("Search").fill("push");
-  await picker.getByRole("button", { name: /^Push-ups full · reps$/ }).click();
+  await expect(picker.locator(".ex-row b").first()).toHaveText(/^Push/);
+  await expect(picker.locator(".ex-row b").last()).not.toHaveText(/^Push/);
+  await picker.getByRole("button", { name: /^Push-ups Push-ups · reps$/ }).click();
   await page.getByLabel("Reps", { exact: true }).fill("20");
+  // The form survives a reload until it is saved or discarded.
+  await page.reload();
+  await expect(page.getByLabel("Minutes")).toHaveValue("25");
+  await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("20");
+  await expect(page.getByRole("button", { name: "Set 1 exercise: Push-ups" })).toBeVisible();
   await page.getByRole("button", { name: "Save session" }).click();
   await expect(page.getByText("Session with 1 set saved")).toBeVisible();
   await expect(session.filter({ hasText: "Push-ups" })).toContainText("25 min");
@@ -307,13 +344,13 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByRole("heading", { name: "Selected day" })).toBeVisible();
   await page.getByRole("button", { name: "Show all" }).click();
   await page.getByRole("button", { name: "Distribution" }).click();
-  // Full sets count 1, half ones 0.5; the voided set no longer counts.
+  // Full sets count 1, half ones 0.5; the voided set no longer counts, the added one does.
   await expect(page.locator(".bar").filter({ hasText: "Max hang" }).locator(".hd b")).toHaveText(
-    "1",
+    "2",
   );
   await expect(
     page.locator(".bar").filter({ hasText: "Deep squat form" }).locator(".hd b"),
-  ).toHaveText("0.5");
+  ).toHaveText("1");
 
   await page.getByRole("link", { name: "Today" }).click();
   // A double tap starts one test day; a second one would stay open after completing.
@@ -323,14 +360,31 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   for (const group of await page.locator(".o3").all())
     await group.getByRole("button").first().click();
   await page.getByRole("button", { name: "Save & next" }).click();
-  await page.getByRole("button", { name: "Enter time" }).click();
-  await page.getByLabel("Result in seconds").fill("30");
+  await page.getByRole("button", { name: "Start", exact: true }).click();
+  await expect(page.getByRole("timer", { name: "Stopwatch" })).not.toHaveText("00:00.0");
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
   await page.getByRole("button", { name: "Finish" }).click();
-  // The summary opens a single test to change it.
+  // The summary opens a single test to change it and returns there. A stopwatch
+  // result reopens as a typed time, never as a stopwatch to resume.
   await page.getByRole("button", { name: "2. Max hang" }).click();
   await expect(page.getByRole("heading", { name: "Max hang" })).toBeFocused();
-  await expect(page.getByLabel("Result in seconds")).toHaveValue("30");
-  await page.getByRole("button", { name: "Finish" }).click();
+  await expect(page.getByRole("button", { name: "Enter time" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(page.getByLabel("Result in seconds")).toHaveValue(/^\d+(\.\d)?$/);
+  await page.getByLabel("Result in seconds").fill("30");
+  await page.getByRole("button", { name: "Save & back to summary" }).click();
+  await expect(page.getByRole("heading", { name: /^Test day, / })).toBeFocused();
+  // An edit of a recorded test survives a reload; Cancel drops it.
+  await page.getByRole("button", { name: "1. Deep squat form" }).click();
+  const heels = page.getByRole("button", { name: "Heels stay down: 2 yes" });
+  await heels.click();
+  await page.reload();
+  await expect(heels).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("row", { name: /^1\. Deep squat form 0 / })).toBeVisible();
+  await expect(page.getByRole("row", { name: /^2\. Max hang 30 s/ })).toBeVisible();
   await page.getByRole("button", { name: "Complete test day" }).click();
   await expect(
     page.getByRole("heading", { name: /^Next test week: .* \(in 4 weeks\)$/ }),
@@ -553,7 +607,7 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     await picker.getByLabel("Search").fill("box l");
     await expect(picker.getByText("1 match outside your filters")).toBeVisible();
     await picker.getByRole("button", { name: "Show", exact: true }).click();
-    await picker.getByRole("button", { name: /^Box L-sit full · seconds$/ }).click();
+    await picker.getByRole("button", { name: /^Box L-sit L-sit · seconds$/ }).click();
     await expect(page.getByLabel("Seconds", { exact: true })).toBeVisible();
     await page.getByLabel("Seconds", { exact: true }).fill("12");
     await expectNoHorizontalScroll(page);
