@@ -245,6 +245,43 @@ describe("exercise picker", () => {
     expect(all.groups.find((group) => group.trackId === hang)?.entries).toHaveLength(7);
   });
 
+  it("counts search matches the filters hide, and can ignore today's equipment", () => {
+    const projection = project([
+      ...base,
+      ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
+    ]);
+
+    const search = (query: string, ignoreEquipment?: boolean) =>
+      exercisePicker(projection, {
+        today,
+        focusTrackIds: [hang],
+        showAll: false,
+        query,
+        ...(ignoreEquipment === undefined ? {} : { ignoreEquipment }),
+      });
+
+    // Push-up variants pay onto another goal: no match here, but some outside the filters.
+    expect(search("push-ups").groups).toEqual([]);
+    expect(search("push-ups").hiddenMatches).toBeGreaterThan(0);
+    // A towel hang needs a towel, which today's selection lacks.
+    expect(search("towel").hiddenMatches).toBe(1);
+    expect(search("towel", true).hiddenMatches).toBe(0);
+    expect(names(search("towel", true))).toEqual([[hang, ["Towel hang (primary)"]]]);
+    expect(search("").hiddenMatches).toBe(0);
+
+    // A past session lists everything without the equipment of today.
+    const backfill = exercisePicker(projection, {
+      today,
+      focusTrackIds: [],
+      showAll: false,
+      query: "",
+      ignoreEquipment: true,
+    });
+
+    expect(backfill.filtered).toBe(false);
+    expect(backfill.hidden).toBe(0);
+  });
+
   it("lists every focus goal and narrows by search", () => {
     const picker = exercisePicker(project(base), {
       today,

@@ -1,0 +1,40 @@
+import { createAppStorage } from "@repo/shared/storage";
+
+/**
+ * Unsaved input (the set being entered, a test-day attempt) kept in localStorage per
+ * user, so a reload, an app switch or leaving the screen does not lose it. Each kind
+ * has one slot that names the session or test day it belongs to. Stored values are
+ * external data: callers validate them before use.
+ */
+export function draftStorage(userId: string, kind: "session" | "test-day") {
+  const key = `draft:${kind}:${userId}`;
+
+  const storage = () => {
+    try {
+      return createAppStorage("vigla", localStorage);
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    read<T>(parse: (value: unknown) => T | null): T | null {
+      try {
+        const text = storage()?.get(key);
+
+        return text ? parse(JSON.parse(text)) : null;
+      } catch {
+        return null;
+      }
+    },
+    /** null removes the draft. */
+    write(value: unknown) {
+      try {
+        if (value === null) storage()?.remove(key);
+        else storage()?.set(key, JSON.stringify(value));
+      } catch {
+        // Without storage, drafts only live while the screen is open.
+      }
+    },
+  };
+}

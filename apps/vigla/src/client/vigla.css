@@ -105,8 +105,11 @@
 }
 
 /* --- Buttons and links --- */
+/* Every control keeps a hit area of at least 44 px. */
 .vigla button,
-.vigla [role="button"] {
+.vigla [role="button"],
+.vigla input:not([type="checkbox"], [type="radio"], [type="range"]),
+.vigla select {
   min-height: 44px;
 }
 
@@ -128,7 +131,7 @@
 }
 
 .vigla button.compact {
-  min-height: 36px;
+  min-height: 44px;
   padding: var(--space-xs) var(--space-md);
 }
 
@@ -141,6 +144,9 @@
 }
 
 .vigla .plain-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
@@ -195,7 +201,7 @@
 
 .vigla .pill {
   gap: 6px;
-  min-height: 36px;
+  min-height: 44px;
   padding: 6px 10px;
   border-radius: 999px;
   background: var(--color-bg);
@@ -654,14 +660,14 @@
 }
 
 .vigla .chip-button {
-  min-height: 40px;
+  min-height: 44px;
   padding: var(--space-xs) var(--space-md);
   border-radius: 999px;
 }
 
 /* A pressed-state chip for selections such as today's equipment. */
 .vigla button.toggle {
-  min-height: 36px;
+  min-height: 44px;
   padding: var(--space-xs) var(--space-sm);
   border: var(--border-width) solid var(--color-fg);
   border-radius: 999px;
@@ -705,7 +711,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-sm);
-  min-height: 40px;
+  min-height: 44px;
   font-size: var(--font-size-sm);
 }
 
@@ -733,7 +739,7 @@
 }
 
 .vigla .seg button {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 var(--space-sm);
   border: 0;
   border-radius: 0;
@@ -1072,8 +1078,23 @@
   color: var(--color-bg);
 }
 
+.vigla .sess {
+  position: relative;
+}
+
 .vigla .sess h3 {
   font-size: 1rem;
+}
+
+/* The date links to the session; the whole card is its hit area. */
+.vigla .sess h3 a {
+  color: inherit;
+}
+
+.vigla .sess h3 a::after {
+  position: absolute;
+  inset: 0;
+  content: "";
 }
 
 .vigla .sess ul {
@@ -1088,8 +1109,18 @@
 
 .vigla .sess li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--space-sm);
+  gap: 2px var(--space-sm);
+}
+
+.vigla .sess li > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.vigla .sess li > .right {
+  margin-left: auto;
 }
 
 .vigla .sess li em {
@@ -1127,13 +1158,36 @@
   font-size: var(--font-size-lg);
 }
 
-.vigla details.today-equipment {
+.vigla button.pick small {
+  font-weight: 500;
+}
+
+.vigla .compact-status {
+  gap: 2px;
+  padding-block: var(--space-sm);
+}
+
+.vigla .compact-status h2 {
+  font-size: var(--font-size-lg);
+}
+
+/* Final actions such as voiding sit apart from Save. */
+.vigla .danger {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-sm);
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: var(--border-width) solid var(--line);
+}
+
+.vigla details.fold {
   padding: 0 var(--space-md);
   border: var(--border-width) solid var(--line);
   border-radius: var(--radius-sm);
 }
 
-.vigla details.today-equipment > summary {
+.vigla details.fold > summary {
   display: flex;
   align-items: center;
   min-height: 44px;
@@ -1142,8 +1196,21 @@
   cursor: pointer;
 }
 
-.vigla details.today-equipment[open] {
+.vigla details.fold > summary::before {
+  width: 1.25em;
+  content: "▸" / "";
+}
+
+.vigla details.fold[open] > summary::before {
+  content: "▾" / "";
+}
+
+.vigla details.fold[open] {
   padding-bottom: var(--space-md);
+}
+
+.vigla details.fold > :not(summary) + :not(summary) {
+  margin-top: var(--space-sm);
 }
 
 .vigla .cont {

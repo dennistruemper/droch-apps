@@ -66,6 +66,8 @@ export type ExercisePicker = {
   filtered: boolean;
   /** Active exercises the filters left out; "Show all" brings them back. */
   hidden: number;
+  /** Exercises matching the search that the filters left out. */
+  hiddenMatches: number;
 };
 
 /** When each exercise was last trained, from sets that are not voided. */
@@ -87,6 +89,8 @@ function lastUsed(projection: Projection) {
  * The exercises to pick from for a set. Without `showAll`, only exercises linked to a
  * focus goal (full or half) that today's equipment allows. Grouped by goal in the
  * fixed order, full links before half, recently trained first, then by name.
+ * `ignoreEquipment` drops the equipment filter (a past session was not trained with
+ * today's equipment).
  */
 export function exercisePicker(
   projection: Projection,
@@ -95,10 +99,16 @@ export function exercisePicker(
     focusTrackIds: readonly string[];
     showAll: boolean;
     query: string;
+    ignoreEquipment?: boolean;
   },
 ): ExercisePicker {
-  const equipment = filterExercises(projection, input.today);
-  const all = [...equipment.shown, ...equipment.hidden];
+  const filter = filterExercises(projection, input.today);
+  const all = [...filter.shown, ...filter.hidden];
+
+  const equipment = input.ignoreEquipment
+    ? { active: false, shown: all }
+    : { active: filter.active, shown: filter.shown };
+
   const focus = projection.trackOrder.filter((id) => input.focusTrackIds.includes(id));
   const focused = !input.showAll && focus.length > 0;
 
@@ -109,10 +119,8 @@ export function exercisePicker(
       );
 
   const query = input.query.trim().toLocaleLowerCase();
-
-  const matching = query
-    ? allowed.filter((exercise) => exercise.name.toLocaleLowerCase().includes(query))
-    : allowed;
+  const matches = (exercise: Exercise) => exercise.name.toLocaleLowerCase().includes(query);
+  const matching = query ? allowed.filter(matches) : allowed;
 
   const used = lastUsed(projection);
 
@@ -150,5 +158,6 @@ export function exercisePicker(
     groups: [...groups, { trackId: null, entries: rest }].filter((group) => group.entries.length),
     filtered: !input.showAll && (focused || equipment.active),
     hidden: all.length - allowed.length,
+    hiddenMatches: query ? all.filter(matches).length - matching.length : 0,
   };
 }

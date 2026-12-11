@@ -6,6 +6,7 @@ import {
   openSession,
   trackName,
   type ExerciseUnit,
+  type TrainingSet,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
@@ -14,17 +15,15 @@ import { sessionEvents, type SetRow } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { appendErrorText } from "./save-model.ts";
 import { clockTime, longDay } from "./format.ts";
+import { ExercisePickerSheet, SetFields, SetSheet, setDetails } from "./exercise-picker.tsx";
+import { draftStorage } from "./drafts.ts";
 import {
-  ExercisePickerSheet,
-  SetFields,
-  SetSheet,
-  amountText,
-  loadText,
-} from "./exercise-picker.tsx";
-import {
+  hasInput,
   init,
   minutesText,
+  parseStoredEntry,
   sessionContext,
+  storedEntry,
   update,
   type Command,
   type Message,
@@ -46,8 +45,7 @@ function FocusChips(props: {
   );
 
   return (
-    <section>
-      <h2 class="sec-h">Focus (optional)</h2>
+    <>
       <div class="chips" role="group" aria-label="Session focus">
         <For each={tracks()}>
           {(trackId) => (
@@ -64,14 +62,84 @@ function FocusChips(props: {
         </For>
       </div>
       <small>The exercise picker shows exercises for these goals first.</small>
-    </section>
+    </>
   );
 }
 
 /**
+ * Start or continue a session from Today and every Training view. Start appends
+ * `training.session-started` at once, re-checked against the log at the tap.
+ */
+export function SessionCard() {
+  const vigla = useContext(ViglaContext);
+  const navigate = useNavigate();
+  const running = createMemo(() => openSession(vigla.projection(), vigla.now()));
+
+  const starting = createSaveAction<"start">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: () => navigate("/vigla/training/log"),
+  });
+
+  function start() {
+    starting.submit("start", () =>
+      openSession(vigla.projection(), Date.now())
+        ? { ok: false, error: "A session is already running. Continue it instead." }
+        : {
+            ok: true,
+            value: [
+              {
+                type: "training.session-started",
+                payload: { sessionId: crypto.randomUUID() },
+              },
+            ],
+          },
+    );
+  }
+
+  return (
+    <Show
+      when={running()}
+      fallback={
+        <div class="stack">
+          <div class="row">
+            <button type="button" class="grow" disabled={starting.busy()} onClick={start}>
+              Start session
+            </button>
+            <a role="button" class="ghost grow" href="/vigla/training/log/past">
+              Log past session
+            </a>
+          </div>
+          <Show when={starting.error()}>
+            <p role="alert">{starting.error()}</p>
+          </Show>
+        </div>
+      }
+    >
+      {(open) => (
+        <article class="due">
+          <span class="kicker">
+            {open().stale
+              ? "Training session not finished"
+              : `Session running since ${clockTime(open().session.startedAt)}`}
+          </span>
+          <a role="button" href="/vigla/training/log">
+            {open().stale ? "Finish or discard" : "Continue session"}
+          </a>
+        </article>
+      )}
+    </Show>
+  );
+}
+
+/** Saved sets beyond this many fold into "Earlier sets". */
+const recentSets = 3;
+
+/**
  * A live training session: Start appends `training.session-started` now, every set is
  * saved on its own, and Finish ends the session now. The running session comes from
- * the log, so it survives a reload and shows on other devices after a sync.
+ * the log, so it survives a reload and shows on other devices after a sync. The set
+ * being entered is kept on the device until it is saved or cancelled.
  */
 export function LiveSession() {
   const vigla = useContext(ViglaContext);
@@ -80,6 +148,8 @@ export function LiveSession() {
   const [model, setModel] = createSignal<Model>(init(null));
   const [picking, setPicking] = createSignal(false);
   const [editing, setEditing] = createSignal<string | null>(null);
+  const drafts = draftStorage(vigla.user.id, "session");
+  let amountInput: HTMLInputElement | undefined;
   let current = init(null);
   let disposed = false;
 
@@ -92,6 +162,7 @@ export function LiveSession() {
     const transition = update(current, message);
     current = transition.model;
     setModel(current);
+    drafts.write(storedEntry(current, context()));
 
     for (const command of transition.commands) execute(command);
   }
@@ -112,6 +183,12 @@ export function LiveSession() {
       case "announce":
         vigla.toast(command.text);
         break;
+      case "focus-amount":
+        // After the render, so a newly shown field exists; the keyboard stays ready.
+        requestAnimationFrame(() => {
+          if (!disposed) amountInput?.focus();
+        });
+        break;
       case "leave":
         navigate("/vigla/training");
         break;
@@ -119,7 +196,7 @@ export function LiveSession() {
   }
 
   onSettled(() => {
-    current = init(context());
+    current = init(context(), drafts.read(parseStoredEntry));
     setModel(current);
 
     return () => {
@@ -138,6 +215,51 @@ export function LiveSession() {
 
   const focus = () => open()?.session.focusTrackIds ?? model().focus;
 
+  const focusText = () => {
+    const names = (open()?.session.focusTrackIds ?? []).map(
+      (trackId) => trackName(vigla.projection(), trackId).short,
+    );
+
+    return names.length ? names.join(", ") : "none";
+  };
+
+  /** Saved sets, newest first, with their number in the session. */
+  const savedSets = createMemo(() =>
+    (open()?.sets ?? []).map((set, index) => ({ set, number: index + 1 })).reverse(),
+  );
+
+  const SetRows = (rows: { rows: { set: TrainingSet; number: number }[] }) => (
+    <div class="list">
+      <For each={rows.rows}>
+        {(row) => (
+          <button type="button" class="ex-row" onClick={() => setEditing(row.set.id)}>
+            <b>
+              {row.number}. {exerciseName(row.set.exerciseId)}
+            </b>
+            <span class="meta">
+              {setDetails(row.set)}
+              {row.set.edited ? " · edited" : ""}
+              {row.set.note ? ` · “${row.set.note}”` : ""}
+            </span>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+
+  const unsavedText = () => {
+    const draft = entry();
+
+    if (!draft || !hasInput(draft)) return "";
+
+    return [
+      draft.exerciseId ? exerciseName(draft.exerciseId) : "",
+      draft.amount.trim() ? `${draft.amount.trim()} ${unitOf(draft.exerciseId) ?? ""}`.trim() : "",
+    ]
+      .filter(Boolean)
+      .join(", ");
+  };
+
   return (
     <Screen title="Session" back="/vigla/training">
       <Show
@@ -148,26 +270,34 @@ export function LiveSession() {
               Start when you begin. Each set is saved as you go, and Finish ends the session.
             </p>
             <TodayEquipment />
-            <FocusChips
-              selected={model().focus}
-              disabled={busy()}
-              onToggle={(trackId) =>
-                dispatch({ kind: "focus-toggle", trackId, session: context() })
-              }
-            />
+            <section>
+              <h2 class="sec-h">Focus (optional)</h2>
+              <FocusChips
+                selected={model().focus}
+                disabled={busy()}
+                onToggle={(trackId) =>
+                  dispatch({ kind: "focus-toggle", trackId, session: context() })
+                }
+              />
+            </section>
             <Show when={model().error}>
               <p role="alert">{model().error}</p>
             </Show>
-            <button
-              type="button"
-              disabled={busy()}
-              onClick={() =>
-                dispatch({ kind: "start", sessionId: crypto.randomUUID(), session: context() })
-              }
-            >
-              Start session
-            </button>
-            <a href="/vigla/training/log/past">Log past session</a>
+            <div class="row">
+              <button
+                type="button"
+                class="grow"
+                disabled={busy()}
+                onClick={() =>
+                  dispatch({ kind: "start", sessionId: crypto.randomUUID(), session: context() })
+                }
+              >
+                Start session
+              </button>
+              <a role="button" class="ghost grow" href="/vigla/training/log/past">
+                Log past session
+              </a>
+            </div>
           </>
         }
       >
@@ -187,10 +317,16 @@ export function LiveSession() {
                       ? `Finish it at its last set (${clockTime(running().sets.at(-1)!.loggedAt)}), or discard its ${running().sets.length === 1 ? "set" : `${running().sets.length} sets`}.`
                       : "It has no sets. Discard it to start a new one."}
                   </p>
+                  <Show when={running().sets.length && unsavedText()}>
+                    <p class="note">
+                      The set you were entering ({unsavedText()}) was not saved. Finish at last set
+                      discards it.
+                    </p>
+                  </Show>
                 </article>
               }
             >
-              <article class="due">
+              <article class="due compact-status">
                 <span class="kicker">
                   Session running since {clockTime(running().session.startedAt)}
                 </span>
@@ -199,47 +335,6 @@ export function LiveSession() {
                   {minutesText(minutesBetween(running().session.startedAt, vigla.now()))}
                 </h2>
               </article>
-              <FocusChips
-                selected={running().session.focusTrackIds}
-                disabled={busy()}
-                onToggle={(trackId) =>
-                  dispatch({ kind: "focus-toggle", trackId, session: context() })
-                }
-              />
-              <details class="today-equipment">
-                <summary>Equipment today</summary>
-                <TodayEquipment />
-              </details>
-            </Show>
-            <Show when={running().sets.length}>
-              <section>
-                <h2 class="sec-h">Sets</h2>
-                <div class="list">
-                  <For each={running().sets}>
-                    {(set, index) => (
-                      <button
-                        type="button"
-                        class="ex-row"
-                        disabled={running().stale}
-                        onClick={() => setEditing(set.id)}
-                      >
-                        <b>
-                          {index() + 1}. {exerciseName(set.exerciseId)}
-                        </b>
-                        <span class="meta">
-                          {amountText(set)}
-                          {set.loadKg === null ? "" : ` · ${loadText(set.loadKg)}`}
-                          {set.rpe === null ? "" : ` · RPE ${set.rpe}`}
-                          {set.edited ? " · edited" : ""}
-                          {set.note ? ` · “${set.note}”` : ""}
-                        </span>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </section>
-            </Show>
-            <Show when={!running().stale}>
               <Show
                 when={entry()}
                 fallback={
@@ -256,7 +351,7 @@ export function LiveSession() {
                 {(draft) => (
                   <article class="set">
                     <div class="hd">
-                      <b>Set {running().sets.length + 1}</b>
+                      <h2 class="sec-h">Set {running().sets.length + 1}</h2>
                       <Show when={running().sets.length}>
                         <button
                           type="button"
@@ -275,14 +370,25 @@ export function LiveSession() {
                       onClick={() => setPicking(true)}
                     >
                       <span class="visually-hidden">Exercise: </span>
-                      {draft().exerciseId ? exerciseName(draft().exerciseId) : "Choose exercise"}
+                      <span class="grow">
+                        {draft().exerciseId ? exerciseName(draft().exerciseId) : "Choose exercise"}
+                      </span>
+                      <Show when={draft().exerciseId}>
+                        <small aria-hidden="true">Change</small>
+                      </Show>
                     </button>
                     <SetFields
                       unit={draft().exerciseId ? unitOf(draft().exerciseId) : null}
                       value={draft()}
                       disabled={busy()}
+                      amountRef={(element) => {
+                        amountInput = element;
+                      }}
                       onInput={(field, text) => dispatch({ kind: "input", field, text })}
                     />
+                    <Show when={model().error}>
+                      <p role="alert">{model().error}</p>
+                    </Show>
                     <button
                       type="button"
                       disabled={busy()}
@@ -300,27 +406,57 @@ export function LiveSession() {
                   </article>
                 )}
               </Show>
+              <details class="fold" open={!running().sets.length}>
+                <summary>Focus: {focusText()}</summary>
+                <FocusChips
+                  selected={running().session.focusTrackIds}
+                  disabled={busy()}
+                  onToggle={(trackId) =>
+                    dispatch({ kind: "focus-toggle", trackId, session: context() })
+                  }
+                />
+              </details>
+              <details class="fold">
+                <summary>Equipment today</summary>
+                <TodayEquipment />
+              </details>
             </Show>
-            <Show when={model().error}>
-              <p role="alert">{model().error}</p>
+            <Show when={savedSets().length}>
+              <section>
+                <h2 class="sec-h">Saved sets</h2>
+                <SetRows rows={savedSets().slice(0, recentSets)} />
+                <Show when={savedSets().length > recentSets}>
+                  <details class="fold">
+                    <summary>Earlier sets ({savedSets().length - recentSets})</summary>
+                    <SetRows rows={savedSets().slice(recentSets)} />
+                  </details>
+                </Show>
+              </section>
+            </Show>
+            <Show when={running().stale || !entry()}>
+              <Show when={model().error}>
+                <p role="alert">{model().error}</p>
+              </Show>
             </Show>
             <Show
               when={model().confirmDiscard}
               fallback={
                 <div class="row">
+                  <Show when={!running().stale || running().sets.length}>
+                    <button
+                      type="button"
+                      class="grow"
+                      disabled={busy()}
+                      onClick={() =>
+                        dispatch({ kind: "finish", now: Date.now(), session: context() })
+                      }
+                    >
+                      {running().stale ? "Finish at last set" : "Finish session"}
+                    </button>
+                  </Show>
                   <button
                     type="button"
-                    class="grow"
-                    disabled={busy()}
-                    onClick={() =>
-                      dispatch({ kind: "finish", now: Date.now(), session: context() })
-                    }
-                  >
-                    {running().stale ? "Finish at last set" : "Finish session"}
-                  </button>
-                  <button
-                    type="button"
-                    class="ghost"
+                    class="ghost grow"
                     disabled={busy()}
                     onClick={() => dispatch({ kind: "discard-open" })}
                   >
@@ -357,7 +493,12 @@ export function LiveSession() {
         open={picking()}
         focusTrackIds={focus()}
         onPick={(exerciseId) => {
-          dispatch({ kind: "pick", exerciseId });
+          dispatch({
+            kind: "pick",
+            exerciseId,
+            unit: unitOf(exerciseId),
+            currentUnit: current.entry?.exerciseId ? unitOf(current.entry.exerciseId) : null,
+          });
           setPicking(false);
         }}
         onClose={() => setPicking(false)}
@@ -430,7 +571,7 @@ export function PastSession() {
   }
 
   return (
-    <Screen title="Log past session" back="/vigla/training/log">
+    <Screen title="Log past session" back="/vigla/training">
       <Show
         when={hasExercises()}
         fallback={
@@ -512,6 +653,7 @@ export function PastSession() {
       <ExercisePickerSheet
         open={picking() !== null}
         focusTrackIds={[]}
+        ignoreEquipment
         onPick={(exerciseId) => {
           const key = picking();
 

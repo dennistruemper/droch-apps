@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   limits,
   minutesBetween,
@@ -60,7 +61,13 @@ export type Message =
   | { kind: "focus-toggle"; trackId: string; session: SessionContext }
   | { kind: "start"; sessionId: string; session: SessionContext }
   | { kind: "add-set"; session: SessionContext }
-  | { kind: "pick"; exerciseId: string }
+  /** `unit` is the picked exercise's unit, `currentUnit` that of the exercise it replaces. */
+  | {
+      kind: "pick";
+      exerciseId: string;
+      unit: ExerciseUnit | null;
+      currentUnit: ExerciseUnit | null;
+    }
   | { kind: "input"; field: Field; text: string }
   | { kind: "cancel-set" }
   /** `unit` is the picked exercise's unit, null when it is unknown. */
@@ -75,6 +82,8 @@ export type Message =
 export type Command =
   | { kind: "append"; requestId: number; drafts: EventDraft[] }
   | { kind: "announce"; text: string }
+  /** The next set is ready: put the cursor in its amount field. */
+  | { kind: "focus-amount" }
   /** The session ended; the screen goes back to Training. */
   | { kind: "leave" };
 
@@ -88,11 +97,55 @@ const emptyEntry = (exerciseId = "", load = ""): SetInput => ({
   note: "",
 });
 
-/** A running session without sets opens its first set; one with sets shows "+ Add set". */
-export function init(session: SessionContext): Model {
+const loadInput = (loadKg: number | null | undefined) =>
+  loadKg === null || loadKg === undefined ? "" : String(loadKg);
+
+/** A set being entered, kept on the device so a reload or app switch does not lose it. */
+export type StoredEntry = { sessionId: string; entry: SetInput };
+
+const storedEntrySchema = z.object({
+  sessionId: z.string().min(1),
+  entry: z.object({
+    exerciseId: z.string().max(200),
+    amount: z.string().max(40),
+    load: z.string().max(40),
+    rpe: z.string().max(4),
+    note: z.string().max(limits.note * 2),
+  }),
+});
+
+/** Validate what the device stored; anything else is ignored. */
+export function parseStoredEntry(value: unknown): StoredEntry | null {
+  const parsed = storedEntrySchema.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
+}
+
+/** What to keep on the device for this session; null removes the stored entry. */
+export function storedEntry(model: Model, session: SessionContext): StoredEntry | null {
+  return session && model.entry ? { sessionId: session.id, entry: model.entry } : null;
+}
+
+/** Something typed that leaving the entry would lose. */
+export const hasInput = (entry: SetInput | null) =>
+  !!entry && !!(entry.amount.trim() || entry.rpe || entry.note.trim());
+
+/**
+ * A running session always has a set open: the stored one from before a reload, else
+ * one with the previous set's exercise and load. A stale session keeps only a stored
+ * entry, so Finish can say that it is discarded.
+ */
+export function init(session: SessionContext, stored: StoredEntry | null = null): Model {
+  const restored = session && stored?.sessionId === session.id ? stored.entry : null;
+  const previous = session?.sets.at(-1);
+
   return {
     focus: [],
-    entry: session && !session.stale && !session.sets.length ? emptyEntry() : null,
+    entry:
+      restored ??
+      (session && !session.stale
+        ? emptyEntry(previous?.exerciseId, loadInput(previous?.loadKg))
+        : null),
     confirmDiscard: false,
     pending: null,
     nextRequestId: 1,
@@ -172,29 +225,40 @@ export function update(model: Model, message: Message): Transition {
       return {
         model: {
           ...model,
-          entry: emptyEntry(
-            previous?.exerciseId,
-            previous?.loadKg === null || previous?.loadKg === undefined
-              ? ""
-              : String(previous.loadKg),
-          ),
+          entry: emptyEntry(previous?.exerciseId, loadInput(previous?.loadKg)),
           error: "",
         },
-        commands: [],
+        commands: [{ kind: "focus-amount" }],
       };
     }
 
-    case "pick":
-      return model.entry && !model.pending
-        ? {
-            model: {
-              ...model,
-              entry: { ...model.entry, exerciseId: message.exerciseId },
-              error: "",
-            },
-            commands: [],
-          }
-        : unchanged;
+    case "pick": {
+      const entry = model.entry;
+
+      if (!entry || model.pending) return unchanged;
+
+      if (entry.exerciseId === message.exerciseId)
+        return { model: { ...model, error: "" }, commands: [] };
+
+      // The load belongs to the exercise it was typed for, and an amount in another
+      // unit would mean something else. Values typed before any exercise was chosen stay.
+      const changed = entry.exerciseId !== "";
+
+      return {
+        model: {
+          ...model,
+          entry: {
+            ...entry,
+            exerciseId: message.exerciseId,
+            load: changed ? "" : entry.load,
+            amount: changed && message.unit !== message.currentUnit ? "" : entry.amount,
+          },
+          error: "",
+        },
+        commands: [{ kind: "focus-amount" }],
+      };
+    }
+
     case "input":
       return model.entry && !model.pending
         ? {
@@ -236,9 +300,9 @@ export function update(model: Model, message: Message): Transition {
 
       if (!session.sets.length) return fail("Save at least one set, or discard the session.");
 
-      if (model.entry?.amount.trim())
+      // A session left open ends at its last set; the set typed back then is dropped.
+      if (!session.stale && model.entry?.amount.trim())
         return fail("Save the set you are entering first, or cancel it.");
-      // A session left open ends at its last set, not hours later.
       const end = session.stale ? session.sets.at(-1)!.loggedAt : null;
       const minutes = minutesBetween(session.startedAt, end ?? message.now);
 
@@ -306,7 +370,14 @@ function stored(model: Model, done: NonNullable<Model["pending"]>): Transition {
     case "focus":
       return { model, commands: announce };
     case "save-set":
-      return { model: { ...model, entry: null }, commands: announce };
+      // The next set repeats the exercise and load; only the amount is typed again.
+      return {
+        model: {
+          ...model,
+          entry: model.entry ? emptyEntry(model.entry.exerciseId, model.entry.load) : null,
+        },
+        commands: [...announce, { kind: "focus-amount" }],
+      };
     case "finish":
     case "discard":
       return {

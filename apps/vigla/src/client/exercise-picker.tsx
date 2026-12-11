@@ -16,21 +16,33 @@ import type { Field } from "./session-model.ts";
 /**
  * Pick the exercise for a set: only exercises linked to a focus goal that today's
  * equipment allows, grouped by goal. "Show all" drops both filters for this pick.
+ * A past session passes `ignoreEquipment`, since today's equipment says nothing about it.
  */
 export function ExercisePickerSheet(props: {
   open: boolean;
   focusTrackIds: readonly string[];
+  ignoreEquipment?: boolean;
   onPick: (exerciseId: string) => void;
   onClose: () => void;
 }) {
   return (
     <Sheet open={props.open} title="Choose exercise" onClose={props.onClose}>
-      <PickerList focusTrackIds={props.focusTrackIds} onPick={props.onPick} />
+      <PickerList
+        focusTrackIds={props.focusTrackIds}
+        ignoreEquipment={!!props.ignoreEquipment}
+        onPick={props.onPick}
+      />
     </Sheet>
   );
 }
 
-function PickerList(props: { focusTrackIds: readonly string[]; onPick: (id: string) => void }) {
+const matchesText = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
+
+function PickerList(props: {
+  focusTrackIds: readonly string[];
+  ignoreEquipment: boolean;
+  onPick: (id: string) => void;
+}) {
   const vigla = useContext(ViglaContext);
   const [query, setQuery] = createSignal("");
   const [showAll, setShowAll] = createSignal(false);
@@ -41,8 +53,17 @@ function PickerList(props: { focusTrackIds: readonly string[]; onPick: (id: stri
       focusTrackIds: props.focusTrackIds,
       showAll: showAll(),
       query: query(),
+      ignoreEquipment: props.ignoreEquipment,
     }),
   );
+
+  const filterText = () => {
+    if (props.ignoreEquipment) return "For your focus";
+
+    return props.focusTrackIds.length
+      ? "For your focus and today's equipment"
+      : "For today's equipment";
+  };
 
   const groupName = (trackId: string | null) =>
     trackId ? trackName(vigla.projection(), trackId).name : "Other exercises";
@@ -63,7 +84,7 @@ function PickerList(props: { focusTrackIds: readonly string[]; onPick: (id: stri
           <p class="grow note" role="status">
             {showAll()
               ? "Showing all exercises."
-              : `For your focus and today's equipment${picker().hidden ? ` · ${picker().hidden} more` : ""}.`}
+              : `${filterText()}${picker().hidden ? ` · ${picker().hidden} more` : ""}.`}
           </p>
           <button
             type="button"
@@ -75,12 +96,24 @@ function PickerList(props: { focusTrackIds: readonly string[]; onPick: (id: stri
           </button>
         </div>
       </Show>
+      <Show when={picker().hiddenMatches && !showAll()}>
+        <div class="row">
+          <p class="grow note" role="status">
+            {matchesText(picker().hiddenMatches)} outside your filters
+          </p>
+          <button type="button" class="ghost compact" onClick={() => setShowAll(true)}>
+            Show
+          </button>
+        </div>
+      </Show>
       <For
         each={picker().groups}
         fallback={
           <p class="note">
             {query().trim()
-              ? "No exercise matches the search."
+              ? picker().hiddenMatches
+                ? "No exercise for your filters matches the search."
+                : "No exercise matches the search."
               : "No exercise fits. Show all, or add exercises in Manage."}
           </p>
         }
@@ -118,6 +151,8 @@ export function SetFields(props: {
   value: Omit<SetInput, "exerciseId">;
   disabled?: boolean;
   onInput: (field: Field, text: string) => void;
+  /** Lets the screen put the cursor in the amount for the next set. */
+  amountRef?: (element: HTMLInputElement) => void;
 }) {
   return (
     <>
@@ -125,7 +160,8 @@ export function SetFields(props: {
         <label>
           {props.unit ? unitLabel(props.unit) : "Amount"}
           <input
-            inputmode="decimal"
+            ref={(element) => props.amountRef?.(element)}
+            inputmode={props.unit === "reps" ? "numeric" : "decimal"}
             disabled={props.disabled}
             value={props.value.amount}
             onInput={(event) => props.onInput("amount", event.currentTarget.value)}
@@ -182,6 +218,15 @@ export function amountText(set: Pick<TrainingSet, "amount">) {
 export const loadText = (load: number) =>
   `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
 
+/** "30 s · −10 kg · RPE 7", a saved set without its exercise. */
+export function setDetails(set: Pick<TrainingSet, "amount" | "loadKg" | "rpe">) {
+  return [
+    amountText(set),
+    ...(set.loadKg === null ? [] : [loadText(set.loadKg)]),
+    ...(set.rpe === null ? [] : [`RPE ${set.rpe}`]),
+  ].join(" · ");
+}
+
 /** Correct or void a saved set. */
 export function SetSheet(props: { setId: string | null; onClose: () => void }) {
   const vigla = useContext(ViglaContext);
@@ -222,6 +267,7 @@ function SetForm(props: { setId: string; onClose: () => void }) {
   const [load, setLoad] = createSignal(() => savedLoad());
   const [rpe, setRpe] = createSignal(() => savedRpe());
   const [note, setNote] = createSignal(() => savedNote());
+  const [confirmVoid, setConfirmVoid] = createSignal(false);
 
   const action = createSaveAction<"save" | "void">({
     append: (drafts) => vigla.append(drafts),
@@ -274,9 +320,36 @@ function SetForm(props: { setId: string; onClose: () => void }) {
       <button type="button" disabled={action.busy()} onClick={save}>
         Save correction
       </button>
-      <button type="button" class="ghost" disabled={action.busy()} onClick={voidSet}>
-        Void set
-      </button>
+      {/* Voiding is final, so it sits apart from Save and asks first. */}
+      <div class="danger">
+        <Show
+          when={confirmVoid()}
+          fallback={
+            <button
+              type="button"
+              class="ghost"
+              disabled={action.busy()}
+              onClick={() => setConfirmVoid(true)}
+            >
+              Void set…
+            </button>
+          }
+        >
+          <p>
+            Void {vigla.projection().exercises.get(set()?.exerciseId ?? "")?.name ?? "this set"}
+            {set() ? `, ${setDetails(set()!)}` : ""}? It leaves the session and the charts. This
+            cannot be undone.
+          </p>
+          <div class="row">
+            <button type="button" class="grow" disabled={action.busy()} onClick={voidSet}>
+              Void set
+            </button>
+            <button type="button" class="ghost grow" onClick={() => setConfirmVoid(false)}>
+              Keep
+            </button>
+          </div>
+        </Show>
+      </div>
     </div>
   );
 }

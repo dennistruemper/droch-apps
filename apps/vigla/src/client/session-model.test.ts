@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { init, update, type Message, type Model, type SessionContext } from "./session-model.ts";
+import {
+  hasInput,
+  init,
+  parseStoredEntry,
+  storedEntry,
+  update,
+  type Message,
+  type Model,
+  type SessionContext,
+} from "./session-model.ts";
 
 const running = (patch: Partial<NonNullable<SessionContext>> = {}): SessionContext => ({
   id: "s1",
@@ -72,11 +81,11 @@ describe("starting a session", () => {
     ).toEqual([]);
   });
 
-  it("resumes a running session after a reload", () => {
-    expect(init(running()).entry).not.toBeNull();
+  it("resumes a running session after a reload with the next set open", () => {
+    expect(init(running()).entry).toMatchObject({ exerciseId: "", amount: "" });
     expect(
-      init(running({ sets: [saved("x", "e1", null, "2026-12-10T18:10:00+01:00")] })).entry,
-    ).toBeNull();
+      init(running({ sets: [saved("x", "e1", -10, "2026-12-10T18:10:00+01:00")] })).entry,
+    ).toEqual({ exerciseId: "e1", amount: "", load: "-10", rpe: "", note: "" });
     // A stale session offers only Finish or Discard.
     expect(init(running({ stale: true })).entry).toBeNull();
   });
@@ -88,7 +97,6 @@ describe("saving sets", () => {
   it("starts a new set with the previous exercise and load, and saves it now", () => {
     const { model, commands } = run(
       init(session),
-      { kind: "add-set", session },
       { kind: "input", field: "amount", text: "8" },
       { kind: "save-set", setId: "y", unit: "reps", session },
     );
@@ -110,17 +118,64 @@ describe("saving sets", () => {
     expect(update(model, { kind: "save-set", setId: "z", unit: "reps", session }).commands).toEqual(
       [],
     );
-    expect(run(model, { kind: "appended", requestId: 1 })).toMatchObject({
-      model: { entry: null, pending: null },
-      commands: [{ kind: "announce", text: "Set 2 saved" }],
+    // The next set stays open with the same exercise and load, ready for its amount.
+    expect(run(model, { kind: "appended", requestId: 1 })).toEqual({
+      model: expect.objectContaining({
+        entry: { exerciseId: "e1", amount: "", load: "5", rpe: "", note: "" },
+        pending: null,
+      }),
+      commands: [{ kind: "announce", text: "Set 2 saved" }, { kind: "focus-amount" }],
     });
+  });
+
+  it("opens a cancelled set again with the previous exercise and load", () => {
+    const cancelled = update(init(session), { kind: "cancel-set" }).model;
+
+    expect(cancelled.entry).toBeNull();
+    expect(run(cancelled, { kind: "add-set", session })).toMatchObject({
+      model: { entry: { exerciseId: "e1", load: "5", amount: "" } },
+      commands: [{ kind: "focus-amount" }],
+    });
+  });
+
+  it("keeps the load only for the same exercise and the amount only in the same unit", () => {
+    const typed = run(
+      init(running({ sets: [saved("x", "assisted", -10, "2026-12-10T18:10:00+01:00")] })),
+      { kind: "input", field: "amount", text: "12" },
+      { kind: "input", field: "note", text: "slow" },
+    ).model;
+
+    // Another exercise in seconds: the load and the reps no longer apply.
+    expect(
+      update(typed, { kind: "pick", exerciseId: "hang", unit: "seconds", currentUnit: "reps" })
+        .model.entry,
+    ).toEqual({ exerciseId: "hang", amount: "", load: "", rpe: "", note: "slow" });
+    // Another exercise in reps keeps the amount but not the load.
+    expect(
+      update(typed, { kind: "pick", exerciseId: "rows", unit: "reps", currentUnit: "reps" }).model
+        .entry,
+    ).toMatchObject({ amount: "12", load: "" });
+    // Picking the same exercise changes nothing.
+    expect(
+      update(typed, { kind: "pick", exerciseId: "assisted", unit: "reps", currentUnit: "reps" })
+        .model.entry,
+    ).toEqual(typed.entry);
+
+    // Values typed before the first exercise was chosen stay.
+    const first = run(
+      init(running()),
+      { kind: "input", field: "load", text: "5" },
+      { kind: "input", field: "amount", text: "8" },
+      { kind: "pick", exerciseId: "rows", unit: "reps", currentUnit: null },
+    ).model;
+
+    expect(first.entry).toMatchObject({ exerciseId: "rows", amount: "8", load: "5" });
   });
 
   it("records seconds for a timed exercise and explains invalid input without appending", () => {
     const opened = run(
       init(session),
-      { kind: "add-set", session },
-      { kind: "pick", exerciseId: "hold" },
+      { kind: "pick", exerciseId: "hold", unit: "seconds", currentUnit: "reps" },
       { kind: "input", field: "amount", text: "45,5" },
     ).model;
 
@@ -139,7 +194,7 @@ describe("saving sets", () => {
   it("keeps the entry when saving fails and ignores stale completions", () => {
     const sending = run(
       init(running()),
-      { kind: "pick", exerciseId: "e1" },
+      { kind: "pick", exerciseId: "e1", unit: "reps", currentUnit: null },
       { kind: "input", field: "amount", text: "8" },
       { kind: "save-set", setId: "y", unit: "reps", session: running() },
     ).model;
@@ -157,7 +212,12 @@ describe("saving sets", () => {
   });
 
   it("refuses a set when the session ended elsewhere or was left open", () => {
-    const entering = run(init(running()), { kind: "pick", exerciseId: "e1" }).model;
+    const entering = run(init(running()), {
+      kind: "pick",
+      exerciseId: "e1",
+      unit: "reps",
+      currentUnit: null,
+    }).model;
 
     expect(
       update(entering, { kind: "save-set", setId: "y", unit: "reps", session: null }).model.error,
@@ -225,17 +285,26 @@ describe("ending a session", () => {
       "Save at least one set, or discard the session.",
     );
 
-    const typing = run(
-      init(session),
-      { kind: "add-set", session },
-      { kind: "input", field: "amount", text: "5" },
-    ).model;
+    const typing = update(init(session), { kind: "input", field: "amount", text: "5" }).model;
 
     expect(update(typing, { kind: "finish", now, session }).model.error).toMatch(/Save the set/);
 
-    // An untouched new set does not hold the session open.
-    const empty = run(init(session), { kind: "add-set", session }).model;
-    expect(update(empty, { kind: "finish", now, session }).commands).toHaveLength(1);
+    // The untouched next set, open with the previous exercise, does not hold the session open.
+    expect(update(init(session), { kind: "finish", now, session }).commands).toHaveLength(1);
+  });
+
+  it("finishes a stale session at its last set and drops the set left typed in it", () => {
+    const stale = { ...session!, stale: true };
+
+    const restored = init(stale, {
+      sessionId: "s1",
+      entry: { exerciseId: "e1", amount: "12", load: "", rpe: "", note: "" },
+    });
+
+    expect(hasInput(restored.entry)).toBe(true);
+    const finishing = run(restored, { kind: "finish", now: now + 20 * 3600000, session: stale });
+    expect(finishing.commands).toMatchObject([{ kind: "append" }]);
+    expect(run(finishing.model, { kind: "appended", requestId: 1 }).model.entry).toBeNull();
   });
 
   it("finishes a stale session at its last set", () => {
@@ -279,5 +348,30 @@ describe("ending a session", () => {
         ],
       },
     ]);
+  });
+});
+
+describe("the set being entered survives a reload", () => {
+  const session = running({ sets: [saved("x", "e1", 5, "2026-12-10T18:10:00+01:00")] });
+
+  it("restores the stored entry of the same session only", () => {
+    const typed = run(
+      init(session),
+      { kind: "input", field: "amount", text: "7" },
+      { kind: "input", field: "rpe", text: "8" },
+    ).model;
+
+    // The adapter stores it as JSON and validates it when reading it back.
+    const stored = parseStoredEntry(JSON.parse(JSON.stringify(storedEntry(typed, session))));
+    expect(init(session, stored).entry).toEqual(typed.entry);
+    expect(init(running({ id: "other" }), stored).entry).toMatchObject({ amount: "" });
+    expect(init(null, stored).entry).toBeNull();
+  });
+
+  it("ignores stored values of the wrong shape and clears the slot when nothing is entered", () => {
+    expect(parseStoredEntry({ sessionId: "s1", entry: { amount: 8 } })).toBeNull();
+    expect(parseStoredEntry("broken")).toBeNull();
+    expect(storedEntry(update(init(session), { kind: "cancel-set" }).model, session)).toBeNull();
+    expect(storedEntry(init(session), null)).toBeNull();
   });
 });
