@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  For,
+  Show,
+  useContext,
+} from "solid-js";
+import type { JSX } from "@solidjs/web";
 import {
   exercisePicker,
   limits,
@@ -13,6 +22,15 @@ import { Sheet } from "./chrome.tsx";
 import { setCorrectionEvents, unitLabel, type SetInput } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue, weightLabel } from "./format.ts";
+import {
+  effortChoices,
+  effortLabel,
+  effortQuestion,
+  effortText,
+  hasMoreInput,
+  tapEffort,
+  typedRpe,
+} from "./effort.ts";
 import type { Field } from "./session-model.ts";
 
 /**
@@ -167,7 +185,11 @@ function PickerList(props: {
   );
 }
 
-/** The amount, load, RPE and note of one set; the exercise's unit names the amount. */
+/**
+ * The amount, load, effort and note of one set; the exercise's unit names the amount
+ * and asks for the effort. Effort and note sit in a "More" fold that opens by itself
+ * when it holds a value, so the default entry stays compact.
+ */
 export function SetFields(props: {
   unit: ExerciseUnit | null;
   value: Omit<SetInput, "exerciseId">;
@@ -175,7 +197,37 @@ export function SetFields(props: {
   onInput: (field: Field, text: string) => void;
   /** Lets the screen put the cursor in the amount for the next set. */
   amountRef?: (element: HTMLInputElement) => void;
+  /** A new value means a new set is entered here; a fold opened by hand closes again. */
+  entryKey?: string | number;
+  /** Shown between amount and load and the fold, such as a stopwatch. */
+  children?: JSX.Element;
 }) {
+  // Opened by hand or by a value; a value cleared inside the open fold keeps it open.
+  const [opened, setOpened] = createSignal(false);
+
+  // A new entry keeps the fold open only for a value it already holds, such as a draft
+  // restored before the session's sets arrived; a fold opened by hand closes.
+  createEffect(
+    () => ({ key: props.entryKey, more: hasMoreInput(props.value) }),
+    (next, previous) => {
+      if (previous && next.key !== previous.key) setOpened(next.more);
+    },
+  );
+
+  const moreText = () => {
+    const rpe = typedRpe(props.value.rpe);
+    const note = props.value.note.trim();
+
+    const filled = [
+      ...(rpe !== null && props.unit ? [effortText(props.unit, rpe)] : []),
+      ...(note ? [`“${note}”`] : []),
+    ];
+
+    if (filled.length) return filled.join(" · ");
+
+    return props.unit === "reps" ? "reps left, note" : props.unit ? "effort, note" : "note";
+  };
+
   return (
     <>
       <div class="g2">
@@ -200,20 +252,25 @@ export function SetFields(props: {
           />
         </label>
       </div>
-      <div class="g2">
-        <label>
-          RPE (optional)
-          <select
-            disabled={props.disabled}
-            value={props.value.rpe}
-            onChange={(event) => props.onInput("rpe", event.currentTarget.value)}
-          >
-            <option value="">—</option>
-            <For each={[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]}>
-              {(value) => <option value={String(value)}>{value}</option>}
-            </For>
-          </select>
-        </label>
+      {props.children}
+      <details
+        class="fold more"
+        open={opened() || hasMoreInput(props.value)}
+        onToggle={(event) => setOpened(event.currentTarget.open)}
+      >
+        <summary>
+          More <span class="meta">· {moreText()}</span>
+        </summary>
+        <Show when={props.unit}>
+          {(unit) => (
+            <EffortChoices
+              unit={unit()}
+              value={props.value.rpe}
+              disabled={!!props.disabled}
+              onInput={(text) => props.onInput("rpe", text)}
+            />
+          )}
+        </Show>
         <label>
           Note
           <input
@@ -224,8 +281,49 @@ export function SetFields(props: {
             onInput={(event) => props.onInput("note", event.currentTarget.value)}
           />
         </label>
-      </div>
+      </details>
     </>
+  );
+}
+
+/** One optional, single choice: reps left for reps, an effort word for seconds. */
+function EffortChoices(props: {
+  unit: ExerciseUnit;
+  value: string;
+  disabled: boolean;
+  onInput: (text: string) => void;
+}) {
+  const id = createUniqueId();
+
+  const selected = () => {
+    const rpe = typedRpe(props.value);
+
+    return rpe === null ? null : effortLabel(props.unit, rpe);
+  };
+
+  return (
+    <div class="effort">
+      <span class="label" id={`${id}-q`}>
+        {effortQuestion[props.unit].label}
+      </span>
+      <span class="note" id={`${id}-hint`}>
+        {effortQuestion[props.unit].hint}
+      </span>
+      <div class="seg" role="group" aria-labelledby={`${id}-q`} aria-describedby={`${id}-hint`}>
+        <For each={effortChoices[props.unit]}>
+          {(choice) => (
+            <button
+              type="button"
+              aria-pressed={selected() === choice.label ? "true" : "false"}
+              disabled={props.disabled}
+              onClick={() => props.onInput(tapEffort(props.unit, props.value, choice))}
+            >
+              {choice.label}
+            </button>
+          )}
+        </For>
+      </div>
+    </div>
   );
 }
 
@@ -240,12 +338,12 @@ export function amountText(set: Pick<TrainingSet, "amount">) {
 export const loadText = (load: number) =>
   `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
 
-/** "30 s · −10 kg · RPE 7", a saved set without its exercise. */
+/** "30 s · −10 kg · hard", a saved set without its exercise. */
 export function setDetails(set: Pick<TrainingSet, "amount" | "loadKg" | "rpe">) {
   return [
     amountText(set),
     ...(set.loadKg === null ? [] : [loadText(set.loadKg)]),
-    ...(set.rpe === null ? [] : [`RPE ${set.rpe}`]),
+    ...(set.rpe === null ? [] : [effortText(set.amount.kind, set.rpe)]),
   ].join(" · ");
 }
 

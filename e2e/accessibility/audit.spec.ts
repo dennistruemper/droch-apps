@@ -242,7 +242,9 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await expect(page.getByText("Set 1 saved")).toBeVisible();
   await page.getByText("Equipment today").click();
   await scan(page, info, "session-running");
-  await page.getByRole("combobox", { name: "RPE (optional)" }).selectOption("8");
+  await page.getByText("More · effort, note").click();
+  await page.getByRole("group", { name: "Effort" }).getByRole("button", { name: "hard" }).click();
+  await scan(page, info, "session-set-effort");
   await page.getByRole("button", { name: "Finish session" }).click();
   await expect(page.getByRole("button", { name: "Save set and finish" })).toBeVisible();
   await scan(page, info, "session-finish-question");

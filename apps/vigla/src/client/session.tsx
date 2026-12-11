@@ -26,6 +26,7 @@ import { appendErrorText } from "./save-model.ts";
 import { clockTime, longDay } from "./format.ts";
 import { ExercisePickerSheet, SetFields, SetSheet, setDetails } from "./exercise-picker.tsx";
 import { draftStorage } from "./drafts.ts";
+import { effortText, typedRpe } from "./effort.ts";
 import {
   canSave,
   hasInput,
@@ -374,7 +375,7 @@ export function LiveSession() {
       input.amount.trim() ? `${input.amount.trim()} ${unit === "seconds" ? "s" : "reps"}` : "",
       draft.stopwatch.running ? "stopwatch running" : "",
       input.load.trim() ? `${input.load.trim()} kg` : "",
-      input.rpe ? `RPE ${input.rpe}` : "",
+      typedRpe(input.rpe) !== null ? effortText(unit, typedRpe(input.rpe)!) : "",
       input.note.trim() ? `“${input.note.trim()}”` : "",
     ]
       .filter(Boolean)
@@ -556,28 +557,30 @@ export function LiveSession() {
                     <SetFields
                       unit={draft().input.exerciseId ? unitOf(draft().input.exerciseId) : null}
                       value={draft().input}
+                      entryKey={running().sets.length}
                       amountRef={(element) => {
                         amountInput = element;
                       }}
                       onInput={(field, text) => dispatch({ kind: "input", field, text })}
-                    />
-                    <Show
-                      when={
-                        draft().input.exerciseId && unitOf(draft().input.exerciseId) === "seconds"
-                      }
                     >
-                      <SetStopwatch
-                        stopwatch={draft().stopwatch}
-                        amountTyped={draft().amountTyped}
-                        onToggle={() =>
-                          dispatch({
-                            kind: "stopwatch-toggle",
-                            now: Date.now(),
-                          })
+                      <Show
+                        when={
+                          draft().input.exerciseId && unitOf(draft().input.exerciseId) === "seconds"
                         }
-                        onReset={() => dispatch({ kind: "stopwatch-reset" })}
-                      />
-                    </Show>
+                      >
+                        <SetStopwatch
+                          stopwatch={draft().stopwatch}
+                          amountTyped={draft().amountTyped}
+                          onToggle={() =>
+                            dispatch({
+                              kind: "stopwatch-toggle",
+                              now: Date.now(),
+                            })
+                          }
+                          onReset={() => dispatch({ kind: "stopwatch-reset" })}
+                        />
+                      </Show>
+                    </SetFields>
                     <Show when={errorAt("entry")}>
                       <p role="alert">{errorAt("entry")}</p>
                     </Show>

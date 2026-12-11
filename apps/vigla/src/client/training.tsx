@@ -27,6 +27,7 @@ import {
   weightLabel,
 } from "./format.ts";
 import { TodayEquipment } from "./equipment.tsx";
+import { effortText } from "./effort.ts";
 import { SessionCard } from "./session.tsx";
 import { sessionPage, trainedSessions } from "./session-list.ts";
 
@@ -89,6 +90,7 @@ function groups(projection: Projection, session: Session) {
       exercise: group.exercise,
       amount,
       rpe: rpe || null,
+      unit: group.sets[0]!.amount.kind,
       notes: group.sets.flatMap((set) => (set.note ? [set.note] : [])),
       edited: group.sets.some((set) => set.edited),
     };
@@ -293,7 +295,7 @@ export function Training() {
                         <span class="num right">
                           {group.amount}
                           <Show when={group.rpe}>
-                            <em>RPE {group.rpe}</em>
+                            {(rpe) => <em>{effortText(group.unit, rpe())}</em>}
                           </Show>
                           <Show when={group.edited}>
                             <em>edited</em>

@@ -208,6 +208,29 @@ assistance), optional RPE from 1 to 10 and an optional short note. The exercise
 decides whether its sets record reps or seconds (see exercise units); a set has no
 unit toggle of its own.
 
+### Effort input
+
+The app never asks for or shows "RPE". The set's effort is asked in plain words and
+stored as RPE 1–10 in the set events, unchanged:
+
+- Reps exercises ask **Reps left?** ("How many more could you have done?") with the
+  buttons 0, 1, 2, 3 and 4+, stored as RPE 10, 9, 8, 7 and 6.
+- Seconds exercises ask **Effort** with max, hard, medium and easy, stored as RPE 10,
+  9, 8 and 6.
+- The answer is optional and single: tap to choose, tap the chosen one again to clear.
+  The buttons follow the exercise's unit; changing the exercise clears the answer.
+- Saved sets read back the same way: reps 10 → "0 left", 9 → "1 left", 8 → "2 left",
+  7 → "3 left", 6 or less → "4+ left"; seconds 10 max, 9 hard, 7–8 medium, 6 or less
+  easy. Every stored value from 1 to 10 shows as one of these and selects its button.
+- Effort and note sit in a **More** fold below amount and load in every set entry
+  (live and next set, past-session rows, set correction, a set added to a finished
+  session). It opens by itself when it holds a value, such as a corrected set with an
+  effort or a restored draft, and closes again for the next live set, so the default
+  entry stays compact and Save set stays above the tab bar at 320 × 640.
+
+**Why:** new users do not know what RPE is; "reps left" and effort words need no
+explanation and map onto the same 1–10 scale, so existing events stay valid.
+
 ### Targets
 
 Targets, target dates and starting values are entered in the app's goal editor.
@@ -265,7 +288,7 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   with the full batch. The server measures each event in UTF-8 bytes.
 - **Final and retryable rejections.** `invalid`, `too-large` and `id-conflict` are
   final: the events leave the projection and are listed under "Not synced" with their
-  date and readable details (exercise, amount, load, RPE and note of a set; goal and
+  date and readable details (exercise, amount, load, effort and note of a set; goal and
   value of a result or target, and each rubric score), so they can be entered again;
   a test result links back to its test (see test-day input). Refused events are not
   pending, so the sync pill shows "N refused" instead of "Synced" until the user
@@ -378,10 +401,10 @@ A session is logged while it happens:
   with all but the latest three collapsed. Save set opens the next entry at once, with
   the same exercise and load, and puts the cursor in its amount within the same tap,
   so a phone keeps its keyboard and a repeat needs only the amount. Changing an
-  already chosen exercise clears amount, load, RPE, note and the stopwatch, here and
+  already chosen exercise clears amount, load, effort, note and the stopwatch, here and
   in the past-session rows; values typed before the first pick stay. Cancel closes the
   entry and shows "+ Add set", which reopens it with the previous exercise and load;
-  when something was typed (an amount, RPE, note, a changed load or a used stopwatch)
+  when something was typed (an amount, effort, note, a changed load or a used stopwatch)
   it asks first. The prefilled exercise and load alone never count as typed.
 - **Timed sets.** An exercise in seconds offers an optional stopwatch in the set
   entry. Stopping it, or Save set while it runs, fills the seconds unless they were

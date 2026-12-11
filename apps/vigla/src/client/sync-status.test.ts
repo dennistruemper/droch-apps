@@ -60,9 +60,20 @@ describe("refused changes in the sync status", () => {
     ).toEqual({
       title: "Training: set logged",
       date: "Dec 10, 18:12",
-      details: "Dead hang · 30 s · −10 kg · RPE 7 · “slow”",
+      details: "Dead hang · 30 s · −10 kg · medium · “slow”",
       reenter: null,
     });
+    // A correction names the unit by its amount; an unknown set still reads as effort.
+    expect(
+      refusedDetails(
+        refused("training.set-corrected", { setId: "x", reps: 6, rpe: 10 }),
+        projection,
+      ).details,
+    ).toBe("6 reps · 0 left");
+    expect(
+      refusedDetails(refused("training.set-corrected", { setId: "x", rpe: 10 }), projection)
+        .details,
+    ).toBe("effort");
     expect(
       refusedDetails(
         refused("test.result-recorded", { trackId: "preset:max-hang", value: 42 }),

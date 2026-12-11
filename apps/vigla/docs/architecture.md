@@ -267,7 +267,8 @@ connection.
   must be entered, a skip that moves on, a test opened from the summary returning
   there, a refused test opened on a completed day, stored drafts with a running
   stopwatch and stored edits of recorded results dropped once the result changed, the save model (double taps, stale completions),
-  form event builders at the schema bounds, chart geometry, formatting, and the service
+  form event builders at the schema bounds, the effort mapping to and from RPE for
+  every stored value, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
   The build step is tested against a temporary build output.
 - Browser (`e2e/vigla.spec.ts`, production stack): sign-in, presets, goals, a
@@ -277,7 +278,9 @@ connection.
   exercises and contributions, a live session (started from Training, focus, picker,
   saved sets with the next set ready and focused, a refused set, a reload that keeps
   the typed set, Cancel asking first, the Recent group, changing the exercise
-  (cleared and focused), the set stopwatch, a corrected set, Finish asking about a
+  (cleared and focused), the set stopwatch, the reps-left and effort buttons in the
+  More fold (tap again to clear, compact again for the next set, opened by a restored
+  draft and by a corrected set with an effort), a corrected set, Finish asking about a
   half-entered set), voiding a set of the finished session from its detail view and
   adding a forgotten one, a past session that survives a reload with a ranked search,
   the week strip and distribution, a stopwatch result reopened from the summary as a
@@ -296,7 +299,7 @@ connection.
   over a running stopwatch and survives a reload, and typed reps. The accessibility
   audit scans Vigla's entry and signed-in screens, the Exercises view, the session
   start, the exercise picker with hidden matches, a running session with its sections
-  open, the session detail, the set sheet with the void confirmation, the
+  open, the open More fold with an effort chosen, the session detail, the set sheet with the void confirmation, the
   past-session form, the test day with the stopwatch and with a typed time, a test
   reopened from the summary, the set stopwatch, the finish question, adding a set to
   a finished session, and the equipment and exercise sheets.

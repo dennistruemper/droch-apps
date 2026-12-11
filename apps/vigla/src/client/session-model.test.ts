@@ -165,7 +165,7 @@ describe("saving sets", () => {
       { kind: "stopwatch-toggle", now: T },
     ).model;
 
-    // Push-ups with 12 reps, +5 kg and RPE 8 must not become a 12 s dead hang with +5 kg.
+    // Push-ups with 12 reps, +5 kg and 2 reps left must not become a 12 s dead hang with +5 kg.
     const changed = update(typed, { kind: "pick", exerciseId: "hang" });
     expect(changed.model.entry?.input).toEqual({
       exerciseId: "hang",

@@ -1,5 +1,6 @@
 import { trackName, type Envelope, type Projection } from "../domain/index.ts";
 import { clockTime, eventLabel, formatValue, monthDay } from "./format.ts";
+import { effortText } from "./effort.ts";
 
 /**
  * The sync pill's text. Changes the server refused for good are not pending, so they
@@ -85,7 +86,19 @@ export function refusedDetails(event: Envelope, projection: Projection) {
 
       if (load !== null) parts.push(`${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`);
 
-      if (rpe !== null) parts.push(`RPE ${rpe}`);
+      if (rpe !== null) {
+        // A logged set names its unit by its amount; a correction may only name the set.
+        const unit =
+          reps !== null
+            ? "reps"
+            : seconds !== null
+              ? "seconds"
+              : ((setId ? projection.sets.get(setId)?.amount.kind : undefined) ??
+                (exerciseId ? projection.exercises.get(exerciseId)?.unit : undefined) ??
+                null);
+
+        parts.push(effortText(unit, rpe));
+      }
 
       if (note) parts.push(`“${note}”`);
       break;

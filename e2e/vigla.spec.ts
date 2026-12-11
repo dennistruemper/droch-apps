@@ -236,10 +236,27 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await picker.getByRole("button", { name: /^Scap pulls full · reps$/ }).click();
   await page.getByLabel("Reps", { exact: true }).fill("8");
   await page.getByLabel("Extra load, kg").fill("5");
-  await page.getByRole("combobox", { name: "RPE (optional)" }).selectOption("7");
+  // Effort and note wait in a fold; reps ask for the reps left, one tap each.
+  const repsLeft = page.getByRole("group", { name: "Reps left?" });
+  await expect(repsLeft).toBeHidden();
+  await page.getByText("More · reps left, note").click();
+  await repsLeft.getByRole("button", { name: "2", exact: true }).click();
+  await expect(repsLeft.getByRole("button", { name: "2", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  // A second tap clears the optional answer.
+  await repsLeft.getByRole("button", { name: "2", exact: true }).click();
+  await expect(repsLeft.getByRole("button", { name: "2", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "false",
+  );
+  await repsLeft.getByRole("button", { name: "3", exact: true }).click();
   await page.getByLabel("Note").fill("slow");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 1 saved")).toBeVisible();
+  // The next set starts compact again.
+  await expect(repsLeft).toBeHidden();
   // The next set is open at once with the same exercise and load, ready for the reps.
   await expect(page.getByRole("button", { name: "Exercise: Scap pulls" })).toBeVisible();
   await expect(page.getByLabel("Extra load, kg")).toHaveValue("5");
@@ -252,12 +269,19 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 2 saved")).toBeVisible();
 
-  // The running session lives in the log and survives a reload, as does a set being typed.
+  // The running session lives in the log and survives a reload, as does a set being
+  // typed; a restored effort opens the fold.
   await page.getByLabel("Reps", { exact: true }).fill("4");
+  await page.getByText("More · reps left, note").click();
+  await repsLeft.getByRole("button", { name: "1", exact: true }).click();
   await page.reload();
   await expect(page.getByText(/^Session running since /)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^2 sets · \d+ min$/ })).toBeVisible();
   await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("4");
+  await expect(repsLeft.getByRole("button", { name: "1", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   // Cancel asks before a typed set is lost.
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByText(/^Discard this set \(Scap pulls, 4 reps/)).toBeVisible();
@@ -271,6 +295,10 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Seconds", { exact: true })).toBeFocused();
   await expect(page.getByLabel("Extra load, kg")).toHaveValue("");
+  // A timed set asks for an effort word instead, with nothing chosen yet.
+  const effort = page.getByRole("group", { name: "Effort" });
+  await expect(effort.getByRole("button")).toHaveText(["max", "hard", "medium", "easy"]);
+  await expect(effort.getByRole("button", { pressed: true })).toHaveCount(0);
   // A timed set can use a stopwatch; stopping it fills the seconds.
   await page.getByRole("button", { name: "Start stopwatch" }).click();
   await expect(page.getByRole("timer", { name: "Set stopwatch" })).not.toHaveText("00:00.0");
@@ -280,16 +308,18 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByRole("button", { name: "Discard set", exact: true }).click();
   // A saved set can still be corrected.
   await page.getByRole("button", { name: /^2\. Scap pulls/ }).click();
+  await expect(sheet.getByRole("group", { name: "Reps left?" })).toBeHidden();
   await sheet.getByLabel("Reps", { exact: true }).fill("8");
   await sheet.getByRole("button", { name: "Save correction" }).click();
   await expect(
     page.getByRole("button", { name: /^2\. Scap pulls 8 reps · \+5 kg · edited$/ }),
   ).toBeVisible();
-  // Finishing with a half-entered set, here only an RPE, asks next to Finish.
+  // Finishing with a half-entered set, here only the reps left, asks next to Finish.
   await page.getByRole("button", { name: "+ Add set" }).click();
-  await page.getByRole("combobox", { name: "RPE (optional)" }).selectOption("8");
+  await page.getByText("More · reps left, note").click();
+  await repsLeft.getByRole("button", { name: "2", exact: true }).click();
   await page.getByRole("button", { name: "Finish session" }).click();
-  await expect(page.getByText(/^Set 3 is not saved \(Scap pulls, 5 kg, RPE 8\)/)).toBeVisible();
+  await expect(page.getByText(/^Set 3 is not saved \(Scap pulls, 5 kg, 2 left\)/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Save set and finish" })).toBeVisible();
   await page.getByRole("button", { name: "Discard set and finish" }).click();
   await expect(page.getByText(/^Session finished · \d+ min$/)).toBeVisible();
@@ -297,14 +327,21 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   const session = page.locator(".sess");
   await expect(session).toContainText(/\d+ min/);
   await expect(session).toContainText("Scap pulls");
-  await expect(session).toContainText("RPE 7");
+  await expect(session).toContainText("3 left");
   await expect(session).toContainText("edited");
 
   // A finished session opens from the history; its sets are corrected or voided there.
   await page.getByRole("link", { name: /show sets$/ }).click();
   await page.getByRole("button", { name: /^1\. Scap pulls/ }).click();
+  // Its effort and note open the fold in the correction.
+  await expect(
+    sheet
+      .getByRole("group", { name: "Reps left?" })
+      .getByRole("button", { name: "3", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await expect(sheet.getByLabel("Note")).toHaveValue("slow");
   await sheet.getByRole("button", { name: "Void set…" }).click();
-  await expect(sheet).toContainText("Void Scap pulls, 8 reps · +5 kg · RPE 7?");
+  await expect(sheet).toContainText("Void Scap pulls, 8 reps · +5 kg · 3 left?");
   await sheet.getByRole("button", { name: "Void set", exact: true }).click();
   await expect(page.getByText("Set voided")).toBeVisible();
   await expect(
@@ -332,14 +369,21 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(picker.locator(".ex-row b").last()).not.toHaveText(/^Push/);
   await picker.getByRole("button", { name: /^Push-ups Push-ups · reps$/ }).click();
   await page.getByLabel("Reps", { exact: true }).fill("20");
+  await page.getByText("More · reps left, note").click();
+  await repsLeft.getByRole("button", { name: "0", exact: true }).click();
   // The form survives a reload until it is saved or discarded.
   await page.reload();
   await expect(page.getByLabel("Minutes")).toHaveValue("25");
   await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("20");
   await expect(page.getByRole("button", { name: "Set 1 exercise: Push-ups" })).toBeVisible();
+  await expect(repsLeft.getByRole("button", { name: "0", exact: true })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await page.getByRole("button", { name: "Save session" }).click();
   await expect(page.getByText("Session with 1 set saved")).toBeVisible();
   await expect(session.filter({ hasText: "Push-ups" })).toContainText("25 min");
+  await expect(session.filter({ hasText: "Push-ups" })).toContainText("0 left");
   await page.getByRole("button", { name: /, training$/ }).click();
   await expect(page.getByRole("heading", { name: "Selected day" })).toBeVisible();
   await page.getByRole("button", { name: "Show all" }).click();

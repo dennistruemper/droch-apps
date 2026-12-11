@@ -1242,6 +1242,30 @@
   font-size: var(--font-size-lg);
 }
 
+/* Effort and note of a set, folded below amount and load until used. */
+.vigla details.more > summary .meta {
+  overflow: hidden;
+  margin-left: var(--space-xs);
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vigla .effort {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.vigla .effort .label {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.vigla .effort .note {
+  margin-top: calc(-1 * var(--space-xs));
+}
+
 .vigla details.fold {
   padding: 0 var(--space-md);
   border: var(--border-width) solid var(--line);

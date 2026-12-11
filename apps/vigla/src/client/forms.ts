@@ -36,7 +36,7 @@ export type SetRow = SetInput & { key: string };
 
 /**
  * The set with another exercise. Everything typed belongs to the exercise it was typed
- * for, so changing a chosen exercise clears amount, load, RPE and note; values typed
+ * for, so changing a chosen exercise clears amount, load, effort and note; values typed
  * before the first exercise was chosen stay.
  */
 export function withExercise<T extends SetInput>(input: T, exerciseId: string): T {
@@ -60,7 +60,7 @@ export const unitLabel = (unit: ExerciseUnit) => (unit === "reps" ? "Reps" : "Se
 const explain = (label: string, text: string) =>
   label ? label + text : text.charAt(0).toUpperCase() + text.slice(1);
 
-/** Check a set's amount, load, RPE and note against the event schema's bounds. */
+/** Check a set's amount, load, effort (RPE) and note against the event schema's bounds. */
 function setFields(
   input: Omit<SetInput, "exerciseId">,
   unit: ExerciseUnit,
@@ -81,10 +81,11 @@ function setFields(
       ok: false,
       error: explain(label, `extra load is up to ${limits.loadKg} kg, negative for assistance.`),
     };
+  // Effort is typed as RPE by its choice buttons; anything else is a damaged draft.
   const rpe = input.rpe ? Number(input.rpe) : null;
 
   if (rpe !== null && (!Number.isInteger(rpe) || rpe < limits.rpe.min || rpe > limits.rpe.max))
-    return { ok: false, error: explain(label, `RPE is ${limits.rpe.min} to ${limits.rpe.max}.`) };
+    return { ok: false, error: explain(label, `choose the effort again.`) };
   const note = input.note.trim();
 
   if (note.length > limits.note)
