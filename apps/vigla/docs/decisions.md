@@ -495,7 +495,10 @@ The set being entered (with its stopwatch), the past-session form and a test-day
 attempt (typed or counted reps, rubric scores, a typed time, the stopwatch including
 a running one, the current test and whether it returns to the summary) are kept in
 `localStorage` per user, one slot each that names its session or test day, and
-restored after a reload, an app switch or leaving the screen. They are not events
+restored after a reload, an app switch or leaving the screen. The set entry slot
+holds one entry per session (the five most recent): a screen showing no session or
+another one never removes them. Edits of a completed test day are not kept as
+drafts. They are not events
 and never sync. The set entry is removed when it is saved or cancelled, the
 past-session form when it is saved or discarded. A test-day edit of a recorded result
 names the result version it started from and is restored only while that version is
@@ -522,3 +525,76 @@ while only finished input becomes an event.
 - A test result the server refused for good can be entered again: its "Not synced"
   entry shows each rubric score and **Enter again**, which opens that test of its test
   day, also a completed one (`/vigla/test?day=…&test=…`), and returns to the summary.
+
+### Discarding a test day
+
+An unfinished test day can be discarded from Today or its summary, after a
+confirmation. `test.day-discarded {testDayId}` wins in any order: the day leaves
+the schedule, the history and every progress view, its results count for nothing,
+and its due week is free for a new test day. A completed test day cannot be
+discarded. Starting a test day asks first ("Start now" / "Not yet").
+
+**Why:** a test day started by mistake, or abandoned after an injury, otherwise
+blocked the week for good and polluted the comparison between test days.
+
+### Progress uses counted test days only
+
+The Today table, goal summaries and changes are built from completed test days that
+count for a due week. An extra test day (a second one in a week, or an early one
+from an older client) stays in the goal page's result list labelled "extra test
+day, not counted"; a day in progress is labelled "test day in progress, not counted
+yet". Today's table never shows an in-progress column.
+
+**Why:** comparable test days are the point of the schedule; an extra day must not
+change the headline numbers.
+
+### One definition of change
+
+Everywhere (Today's Chg, the goal page, the test-day summary) a change is the
+difference to the last recorded result of the same goal on an earlier counted test
+day. When that result is not from the previous test day (it was skipped there), the
+change names its date ("since Sep 13"). A skip on the latest day shows "skipped";
+a first result shows "first". Arrows stay (↑ up, ↓ down, → unchanged).
+
+**Why:** three screens used three different comparisons (previous test day,
+baseline, last result), so the same goal showed different changes.
+
+### Terms
+
+A _goal_ is the measured thing (Max hang); a _target_ is the aim for it (60 s). A
+goal is tested only while it has a target; targets are set, changed any time,
+retired (reached or abandoned) or deleted when mistyped. Custom goals can be
+renamed and archived (archiving retires the active target; it is final for now).
+Retired targets and archived goals stay reachable from Manage, and a goal page
+keeps its headline after its target retires. Units read as words in sentences
+("1 rep", "45 s", "7 points").
+
+### Sheets close explicitly
+
+Every sheet has a visible **Close**. Closing, Escape or a tap on the backdrop with
+unsaved changes asks "Discard your changes?" first. Destructive actions (void a
+result, delete or retire a target, archive an exercise or goal, discard a test day)
+take two steps. Archived exercises are listed under Training › Exercises with
+**Restore** (`exercise.restored`, last of archive and restore by HLC wins).
+
+### Exercises live under Training
+
+Exercises, with the equipment filter, are Training's third view
+(`/vigla/training?view=exercises&exercise=<id>` opens one). Manage keeps goals,
+equipment, presets, cadence and sync. "Floor only" is a choice of "Equipment today"
+(`equipment.today-set` with `floorOnly: true` and no items) that keeps exercises
+needing no equipment.
+
+### Backfilled sessions without a clock time
+
+A past session takes an optional start time. Without one, the session is written at
+the current clock time with `timeUnknown: true`, and the app shows no clock time for
+it or its sets; sessions of the same day are told apart as "session 1 of 2".
+
+### Theme before first paint
+
+`index.html` applies the saved theme (a known theme name or a validated custom
+palette, else the system default) in a small inline script before the first paint,
+and colour transitions stay off until the app has rendered. The app still applies the
+theme itself. The script repeats the default light and dark themes (paper, ink) of
+the app definition; change both together.

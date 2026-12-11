@@ -53,13 +53,13 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `goal.set {goalId, trackId, target, targetDate?, baselineResultId?}`,
   `goal.target-changed`, `goal.retired {goalId, reason}`, `goal.voided {goalId}`
 - `exercise.defined {exerciseId, name, notes?, equipment, unit?}`, `exercise.renamed`,
-  `exercise.archived`, `exercise.equipment-set {exerciseId, equipment}`,
+  `exercise.archived`, `exercise.restored`, `exercise.equipment-set {exerciseId, equipment}`,
   `exercise.unit-set {exerciseId, unit}` (`reps` or `seconds`; a missing unit is the
   preset's, else reps)
 - `equipment.added {equipmentId, kind, name, loadKg?}`, `equipment.changed {equipmentId, name, loadKg?}`,
   `equipment.removed`, `equipment.preset-defined {presetId, name, equipmentIds}`,
   `equipment.preset-changed`, `equipment.preset-removed`,
-  `equipment.today-set {equipmentIds, presetId?}`
+  `equipment.today-set {equipmentIds, presetId?, floorOnly?}` (Floor only has no items)
 - `exercise.contribution-set {exerciseId, trackId, weight}` and
   `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
 - `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
@@ -71,11 +71,13 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `test.result-recorded {resultId, trackId, testDayId, value, attempts?, protocolRevision, rubricScores?, notes?}`
 - `test.goal-skipped {testDayId, trackId, reason}`
 - `test.day-completed {testDayId}`
+- `test.day-discarded {testDayId}` (an unfinished day; wins in any order)
 
 **Training:**
 
-- `training.session-started {sessionId, focusTrackIds?}`, written when the session
-  starts (or at once with its sets for a past session)
+- `training.session-started {sessionId, focusTrackIds?, timeUnknown?}`, written when
+  the session starts (or at once with its sets for a past session; `timeUnknown`
+  when no start time was given)
 - `training.session-focus-set {sessionId, focusTrackIds}`, last edit wins
 - `training.set-logged {setId, sessionId, exerciseId, reps | seconds, loadKg?, rpe?, note?}`,
   written when the set is saved
@@ -356,6 +358,19 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
 - **Session layout by phase:** focus and "Today I have…" open above the set entry
   before the first saved set, then one expandable "Focus: … · …" line in the status; the
   weighted-sets note is gone from Today and Training (the calculation is unchanged).
+- **UX review (H1–H32):** set entries kept per session; a confirmed test-day start
+  and a discard that frees the week; Close and a discard question on every sheet;
+  two-step void, delete, retire and archive, with archived exercises restorable;
+  skip on a recorded test names the result it replaces; progress from counted test
+  days only, one change definition with dates; sync unavailable and the last
+  successful sync; muted disabled buttons with reasons; retired targets keeping the
+  headline and listed in Manage; renaming and archiving custom goals; a week strip
+  with paging, test-day links and a test-day list; exercises under Training with a
+  Floor only filter; goal sheet protocol and criteria; focused test headings; a
+  smaller stopwatch ring on short phones; an optional start time for past sessions;
+  consistent goal/target terms and unit grammar; whole reps targets; set counts with
+  full and half sets; a per-criterion history; a display-name heading in the shared
+  sign-in; the theme applied before the first paint.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
 
@@ -363,8 +378,8 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
 
 - **Phase 3:** session notes.
 - **Phase 4:** choosing the anchor week in the UI (the cadence is editable; a
-  change continues from the last counted test week or starts this week); creating variant tracks, revising a protocol
-  and renaming or archiving metrics in the UI.
+  change continues from the last counted test week or starts this week); creating
+  variant tracks and revising a protocol in the UI; unarchiving a custom goal.
 - **Phase 5:** unchanged.
 - **Equipment:** copying an item's weight into a set's load.
 - **Smaller gaps:** the meta store does not hold the last user or build ID (the

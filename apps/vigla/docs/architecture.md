@@ -169,10 +169,12 @@ rows). A stale session's screen can save the typed set and finish at the last se
 `stopwatch.ts` holds the stopwatch shared with the test day. The past-session form
 (`past-session-model.ts`) and the test-day drafts are kept like the set entry; a
 test-day edit of a recorded result names the result version it changed. `drafts.ts` keeps the set being entered and the test-day
-drafts in `localStorage` per user (one slot each, naming the session or test day);
+drafts in `localStorage` per user (one slot each, naming the session or test day;
+the set slot holds a list of entries per session, `keepEntry`/`parseStoredEntries`);
 the models turn their state into a stored value and validate it with zod when it is
 read back (`storedEntry`/`parseStoredEntry`, `storedDrafts`/`parseStoredDrafts`). The
-test-day adapter scrolls to the top and focuses the heading when the step changes.
+test-day adapter scrolls to the top and focuses the heading when the test day opens
+and when the step changes.
 `SessionCard` (Start session and Log past session, or Continue) sits on Today and
 above every Training view. History cards link to `session-detail.tsx`, which lists
 each set with its time and opens the same set sheet as the live session; a finished
@@ -185,18 +187,28 @@ check the schema bounds. Every other save (goal, correction, void, exercise,
 archive, cadence, session, starting a test day) goes through `save-model.ts`: one
 append in flight per form, buttons disabled while saving, stale completions
 ignored and failures shown as a toast; `save-action.ts` is its adapter. Today offers
-"Start test day" only when `testDayStart` allows it, and the submit checks it again. The
-goal page lists missed due weeks between its test days and marks extra test days
-that do not count for a week. Manage
+"Start test day…" (confirmed with "Start now") only when `testDayStart` allows it,
+and the submit checks it again; an open test day comes first, with Continue and a
+confirmed Discard (`testDayDiscardEvents`). Progress (`goalTable`, `trackSummary`,
+`resultChange`) uses `countedTestDays` only, and `change.tsx` renders the shared
+`Change`. The goal page lists missed due weeks between its test days, labels extra
+and in-progress days (`testDayStanding`), links each date to its test day, shows a
+per-criterion table for score goals and keeps its headline after the target
+retires; its Back returns through the history when the app opened it. Training's
+week strip pages through weeks, links test days and lists past test days. Manage
 sets the test cadence (4–10 weeks) from this week on; earlier weeks keep theirs. Manage
-also adds custom goals (then opens the goal sheet for the target), exercises with
-full or half links (at least one) and equipment groups, the user's equipment items
-and named equipment presets. Training's Exercises view has "Today I have…"
-(`equipment.tsx`): preset and item toggles and Clear each append an
+also adds custom goals (then opens the goal sheet for the target), lists retired
+targets and archived goals, and holds the user's equipment items and named
+equipment presets. Training's Exercises view lists exercises (rows open the
+exercise sheet, with full or half links and equipment requirements; archived ones
+can be restored) and has "Today I have…"
+(`equipment.tsx`): preset, item and Floor only toggles and Clear each append an
 `equipment.today-set`, and the list shows how many exercises the filter hides. The
 session screen shows focus and the same selection open above the set entry before
 the first saved set, then together in one collapsible "Focus: … · …" line of the
-session status; the first saved set scrolls the screen back to the top. Sheets use native `<dialog>` elements.
+session status; the first saved set scrolls the screen back to the top. Sheets use
+native `<dialog>` elements with a header Close; forms report unsaved changes through
+`useSheetChanges` (a context of `Sheet` in `chrome.tsx`), and closing then asks first.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
