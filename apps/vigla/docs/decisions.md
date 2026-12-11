@@ -266,7 +266,8 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
 - **Final and retryable rejections.** `invalid`, `too-large` and `id-conflict` are
   final: the events leave the projection and are listed under "Not synced" with their
   date and readable details (exercise, amount, load, RPE and note of a set; goal and
-  value of a result or target), so they can be entered again. Refused events are not
+  value of a result or target, and each rubric score), so they can be entered again;
+  a test result links back to its test (see test-day input). Refused events are not
   pending, so the sync pill shows "N refused" instead of "Synced" until the user
   dismisses the warning (remembered per user in `localStorage`), and the sync sheet
   never says that everything is synced while it holds refused events.
@@ -374,14 +375,24 @@ A session is logged while it happens:
   Voiding is final, so it asks first and names the set.
 - **Entering sets.** The set being entered sits directly under a compact status;
   focus and today's equipment are folded below it, then the saved sets, newest first,
-  with all but the latest three collapsed. After Save set a new entry stays open with
-  the same exercise and load and the cursor in the amount, so a repeat needs only the
-  amount. Picking another exercise clears the load, and the amount when the unit
-  differs; values typed before the first pick stay. Cancel closes the entry and shows
-  "+ Add set", which reopens it with the previous exercise and load.
+  with all but the latest three collapsed. Save set opens the next entry at once, with
+  the same exercise and load, and puts the cursor in its amount within the same tap,
+  so a phone keeps its keyboard and a repeat needs only the amount. Changing an
+  already chosen exercise clears amount, load, RPE, note and the stopwatch, here and
+  in the past-session rows; values typed before the first pick stay. Cancel closes the
+  entry and shows "+ Add set", which reopens it with the previous exercise and load;
+  when something was typed (an amount, RPE, note, a changed load or a used stopwatch)
+  it asks first. The prefilled exercise and load alone never count as typed.
+- **Timed sets.** An exercise in seconds offers an optional stopwatch in the set
+  entry. Stopping it, or Save set while it runs, fills the seconds unless they were
+  typed; a typed value always wins, as on test days, and clearing it hands the amount
+  back to the stopwatch. It is kept with the set being entered and runs on across a
+  reload.
 - **Finish session** appends `training.session-finished` now. The length is the
   time between start and finish, shown as "42 min". Finishing needs at least one
-  saved set and no half-entered one.
+  saved set. With a half-entered set (anything typed, as for Cancel) it asks next to
+  Finish: **Save set and finish** (the set, checked like Save set, then the finish in
+  one append) or **Discard set and finish**; without saved sets only the first.
 - The running session is derived from the log: the latest unfinished session by
   HLC. It survives a reload or closing the app, shows "Session running since 18:04"
   on Today, Training and the session screen, and appears on other devices after a
@@ -392,8 +403,12 @@ A session is logged while it happens:
   Opening the session screen offers **Finish at last set** (`training.session-finished`
   with the last set's time) or **Discard**; one without sets offers only Discard.
   Finish at last set drops a set left half-entered and the screen says so beforehand.
-  Its saved sets stay correctable. Until then, lists and charts count it as ended at
-  its last set.
+  When that set passes the Save set checks, **Save it and finish** keeps it: the set
+  is logged at the last saved set's time (the session's start without one) and the
+  session finishes at that time, in one append. An incomplete set cannot be edited
+  there and is only described. Its saved sets stay correctable. Until then, lists and
+  charts count it as ended at its last set. Confirmed by the owner (changes the
+  earlier rule that only offered to discard the typed set).
 - **Discard** (also offered while running, after a confirmation) voids every set and
   finishes the session at its start time. Lists hide sessions without sets and the
   distribution skips voided sets, so a discarded session leaves no trace. No new
@@ -402,7 +417,13 @@ A session is logged while it happens:
   of sessions left open to the implementation; this is the simplest consistent rule.
 - **Log past session** keeps the backfill form: date, minutes and sets, written at
   once with domain times from the date and length. Its picker ignores today's
-  equipment and has no focus.
+  equipment and has no focus. The form is kept on the device until it is saved or
+  discarded (Discard asks first).
+- **A forgotten set** is added from a finished session's detail view (**+ Add set**,
+  the same fields and picker). It is a `training.set-logged` for that session with
+  `occurredAt` set to the session's finish, so the session keeps its day and length
+  and the set stays inside it. A running or left-open session takes sets only from
+  the session screen.
 
 **Why:** real times without typing a length, and a session that survives the app
 being closed in the middle of training.
@@ -419,12 +440,15 @@ HLC wins.
 
 A set's exercise is chosen in a picker sheet instead of a dropdown. It lists only
 active exercises linked to a focus goal (full or half) that today's equipment
-allows, grouped by goal in the fixed test order, full links before half, recently
-trained first, then by name. An exercise linked to several shown goals appears under
-each. Without focus and without an equipment selection it lists every exercise by
-goal; exercises without a listed goal follow under "Other exercises". A search field
-narrows by name, and "Show all" drops focus and equipment for that pick. A search
-whose matches the filters hide says "N matches outside your filters" with Show.
+allows. "Recent" leads with the last five distinct exercises trained among them. The
+rest appear once each, under their first full goal in the fixed test order (else
+their first half goal), with their other shown goals named compactly; within a goal,
+full links come before half, recently trained first, then by name. Without focus and
+without an equipment selection it lists every exercise this way; exercises without a
+listed goal follow under "Other exercises". A search lists only its matches: exact
+names first, then names and then words that start with it, recently trained first,
+then by name. "Show all" drops focus and equipment for that pick. A search whose
+matches the filters hide says "N matches outside your filters" with Show.
 
 ### Exercise units
 
@@ -439,13 +463,16 @@ never alters logged sets; a correction keeps the set's own unit.
 
 ### Unsaved input stays on the device
 
-The set being entered and a test-day attempt (typed or counted reps, rubric scores,
-a typed time, the stopwatch including a running one, and the current test) are kept
-in `localStorage` per user, one slot each that names its session or test day, and
+The set being entered (with its stopwatch), the past-session form and a test-day
+attempt (typed or counted reps, rubric scores, a typed time, the stopwatch including
+a running one, the current test and whether it returns to the summary) are kept in
+`localStorage` per user, one slot each that names its session or test day, and
 restored after a reload, an app switch or leaving the screen. They are not events
-and never sync. The set entry is removed when it is saved or cancelled; test-day
-drafts only for tests without a recorded result are restored, and all are removed
-when the day is completed. A stopwatch stores its start time, so it runs on.
+and never sync. The set entry is removed when it is saved or cancelled, the
+past-session form when it is saved or discarded. A test-day edit of a recorded result
+names the result version it started from and is restored only while that version is
+still the latest, so a correction synced meanwhile wins; all test-day drafts are
+removed when the day is completed. A stopwatch stores its start time, so it runs on.
 
 **Why:** a phone switches apps or reloads mid-workout; typed values must not vanish,
 while only finished input becomes an event.
@@ -455,8 +482,15 @@ while only finished input becomes an event.
 - A duration test records either the stopwatch or a typed time, chosen explicitly
   with **Use stopwatch** or **Enter time**. A typed time is recorded as typed even
   while the stopwatch runs; switching to a typed time stops the stopwatch and offers
-  its reading. A recorded duration reopens as a typed time.
+  its current reading, each time, until a time is typed. A recorded duration reopens
+  as a typed time, right after saving as after a reload, so the stopwatch never adds
+  to a recorded time.
 - A rep test has a number field next to the counter (+1, −1 and Reset stay). It
   starts empty, so 0 reps must be entered.
 - A confirmed skip moves on to the next test. Every test starts at the top of the
-  screen with its heading focused, and the summary opens any test by its name.
+  screen with its heading focused, and the summary opens any test by its name. A test
+  opened from the summary offers **Save & back to summary** and **Cancel** (back
+  without saving) instead of moving on; Review still walks through every test.
+- A test result the server refused for good can be entered again: its "Not synced"
+  entry shows each rubric score and **Enter again**, which opens that test of its test
+  day, also a completed one (`/vigla/test?day=…&test=…`), and returns to the summary.

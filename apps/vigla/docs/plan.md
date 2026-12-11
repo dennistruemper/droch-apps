@@ -342,6 +342,17 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   matches offered; Start, Continue and Log past session on Today and every Training
   view; test-day navigation (top and focused heading, skip moves on, the summary opens
   a test); a "refused" sync warning with readable details; 44 px hit areas.
+- **Second training-day review (G1–G21):** the past-session form kept on the device;
+  a changed exercise clears everything typed, in the live entry and past-session rows;
+  Finish asks about a half-entered set next to Finish (save or discard it and finish),
+  and a stale session can save its typed set and finish at its last set; Cancel asks
+  before typed input is lost; Save set focuses the next amount within the tap; an
+  optional stopwatch for timed sets; "+ Add set" on a finished session; "Show older
+  sessions" in Training; a picker with Recent, each exercise once and ranked search;
+  a test opened from the summary returns there (Save & back, Cancel), its edit survives
+  a reload, and a recorded stopwatch result reopens as a typed time; a refused test
+  result shows its rubric scores and opens its test again, also on a completed day;
+  larger hit areas (session cards, week strip, disclosures, adding equipment in place).
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
 

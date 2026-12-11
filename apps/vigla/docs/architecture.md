@@ -60,7 +60,9 @@ cached user and a `rememberUser` callback that stores the last user through
   unfinished session by HLC, stale after 12 hours), `sessionEnd` (the finish, else
   the last set, else the start), `minutesBetween` and `exercisePicker` (focus goals
   and today's equipment unless "show all", grouped by goal in test order, full before
-  half, recently trained first, then by name; other exercises last; a name search).
+  half, recently trained first, then by name; up to five recent exercises first; each
+  exercise once, under its first full goal, with its other shown goals; other
+  exercises last; a name search ranked exact, then name prefix, then word prefix).
 - **Progress.** `goalSummary`, `goalTable`, `schedule` (every N-th ISO week, 4 by
   default, from the week of the first completed test day; each cadence event, in
   HLC order, starts a grid segment from the week of its own date through its
@@ -148,23 +150,34 @@ Exercises and Distribution through `?view=`), `/training/log` (the live session)
 session's sets), `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
 `test-day-model.ts` (steps, drafts, an explicit stopwatch or typed-time source, typed
 or counted reps that start empty, skip with reason that moves on, summary that opens
-any test, completion with a pending guard; Save stops a running stopwatch),
-`session-model.ts` and `sync-model.ts`. The live session (`session.tsx`) reads the
+any test and gets it back after Save or Cancel, completion with a pending guard; Save
+stops a running stopwatch, and a stored result reads as a typed value),
+`session-model.ts`, `past-session-model.ts` and `sync-model.ts`. `/test?day=…&test=…`
+opens one test of any test day, also a completed one, to enter a refused result
+again; the sync sheet links there from the refused entry. The live session (`session.tsx`) reads the
 running session from the projection at every dispatch; its model holds only the
-focus picked before starting, the set being entered, the discard confirmation and
-one pending append. Start, Save set, a focus change, Finish and Discard each append
-at once; a double tap or a stale completion changes nothing, a failed append keeps
-the entry, and Finish announces the length and returns to Training. After Save set
-the entry stays open with the same exercise and load, and a `focus-amount` command
-puts the cursor in the amount. Picking another exercise clears the load, and the
-amount when the unit differs. `drafts.ts` keeps the set being entered and the test-day
+focus picked before starting, the set being entered (with the load it was opened
+with and an optional stopwatch), one open question (cancel the set, finish with a
+half-entered set, discard the session) and one pending append. Start, Save set, a
+focus change, Finish and Discard each append at once; a double tap or a stale
+completion changes nothing, and Finish announces the length and returns to Training.
+Save set opens the next entry (same exercise and load) at once and keeps the saved
+one to restore if the append fails; its `focus-amount` command renders with `flush()`
+and focuses the amount inside the tap, so iOS keeps the keyboard. Changing a chosen
+exercise clears the entry (`withExercise` in `forms.ts`, also used by past-session
+rows). A stale session's screen can save the typed set and finish at the last set.
+`stopwatch.ts` holds the stopwatch shared with the test day. The past-session form
+(`past-session-model.ts`) and the test-day drafts are kept like the set entry; a
+test-day edit of a recorded result names the result version it changed. `drafts.ts` keeps the set being entered and the test-day
 drafts in `localStorage` per user (one slot each, naming the session or test day);
 the models turn their state into a stored value and validate it with zod when it is
 read back (`storedEntry`/`parseStoredEntry`, `storedDrafts`/`parseStoredDrafts`). The
 test-day adapter scrolls to the top and focuses the heading when the step changes.
 `SessionCard` (Start session and Log past session, or Continue) sits on Today and
 above every Training view. History cards link to `session-detail.tsx`, which lists
-each set with its time and opens the same set sheet as the live session. The
+each set with its time and opens the same set sheet as the live session; a finished
+session takes a forgotten set there, logged at its finish (`addedSetEvents`). Training
+lists twelve sessions per page with "Show older sessions" (`session-list.ts`). The
 exercise picker and the set correction sheet (with a confirmed void) are in
 `exercise-picker.tsx`; a past session's picker ignores today's equipment, and a
 search lists how many matches the filters hide. Forms build events through the pure helpers in `forms.ts`, which
@@ -235,19 +248,25 @@ connection.
   recreation after the row is deleted (also by two racing connections), guards,
   session renewal cookie, the update trigger and erasure.
 - Client: live session transitions (start with focus, double taps, saving sets in the
-  exercise's unit, the next set kept open with the same exercise and load, clearing
-  the load and amount when the exercise changes, failed and stale completions,
-  resuming after a reload with the stored entry of the same session only, a session
-  ended elsewhere or left open, finishing with its length, finishing a stale session
-  at its last set and dropping its unsaved set, discard), refused-event labels and
-  readable details,
+  exercise's unit, the next set opened at once with the same exercise and load and
+  focused in the same tap, clearing everything typed when the exercise changes,
+  failed and stale completions, Cancel asking only after real input, the set
+  stopwatch filling untyped seconds, resuming after a reload with the stored entry of
+  the same session only, a session ended elsewhere or left open, finishing with its
+  length, asking about a half-entered set and saving or discarding it, finishing a
+  stale session at its last set with or without its typed set, discard), the
+  past-session form (restore after a reload, exercise change), session paging,
+  refused-event labels, readable details with rubric scores and the link back to the
+  test, adding a set to a finished session,
   past-session and set-correction builders, exercise, custom-goal and equipment form builders (at least one goal,
   requirement normalisation, score rubrics, weights only for kettlebells and
   dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including
-  saving a running stopwatch, a typed time winning over a running stopwatch, typed
-  reps that must be entered, a skip that moves on and stored drafts with a running
-  stopwatch, the save model (double taps, stale completions),
+  saving a running stopwatch, a typed time winning over a running stopwatch, the
+  Enter-time prefill following the stopwatch until a time is typed, typed reps that
+  must be entered, a skip that moves on, a test opened from the summary returning
+  there, a refused test opened on a completed day, stored drafts with a running
+  stopwatch and stored edits of recorded results dropped once the result changed, the save model (double taps, stale completions),
   form event builders at the schema bounds, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
   The build step is tested against a temporary build output.
@@ -257,9 +276,13 @@ connection.
   overflow, and `/vortoj/` not controlled by the worker. A second flow covers
   exercises and contributions, a live session (started from Training, focus, picker,
   saved sets with the next set ready and focused, a refused set, a reload that keeps
-  the typed set, changing the exercise, a corrected set, finish), voiding a set of
-  the finished session from its detail view, a past session, the week strip and
-  distribution, opening a test from the summary,
+  the typed set, Cancel asking first, the Recent group, changing the exercise
+  (cleared and focused), the set stopwatch, a corrected set, Finish asking about a
+  half-entered set), voiding a set of the finished session from its detail view and
+  adding a forgotten one, a past session that survives a reload with a ranked search,
+  the week strip and distribution, a stopwatch result reopened from the summary as a
+  typed time, Save & back to summary, an edit of a recorded test kept over a reload
+  and dropped by Cancel,
   rubric correction, retiring and voiding goals, voiding a result, recovery from a
   rejected session with local changes kept, and sign-out. A third flow at 320 px adds
   a custom duration goal with a target and a score goal without one, an exercise that
@@ -274,5 +297,6 @@ connection.
   audit scans Vigla's entry and signed-in screens, the Exercises view, the session
   start, the exercise picker with hidden matches, a running session with its sections
   open, the session detail, the set sheet with the void confirmation, the
-  past-session form, the test day with the stopwatch and with a typed time, and the
-  equipment and exercise sheets.
+  past-session form, the test day with the stopwatch and with a typed time, a test
+  reopened from the summary, the set stopwatch, the finish question, adding a set to
+  a finished session, and the equipment and exercise sheets.
