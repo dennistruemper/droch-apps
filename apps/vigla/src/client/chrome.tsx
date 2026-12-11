@@ -5,7 +5,8 @@ import { deviceOf } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
 import { isFinalRejection } from "../contracts/index.ts";
-import { changes, eventLabel, monthDay, rejectionText, relativeTime } from "./format.ts";
+import { monthDay, rejectionText, relativeTime } from "./format.ts";
+import { refusedDetails, syncLabel, syncSummary } from "./sync-status.ts";
 
 /** A bottom sheet on the native modal dialog: focus containment, Escape and backdrop close. */
 export function Sheet(props: {
@@ -47,28 +48,27 @@ export function Sheet(props: {
   );
 }
 
-function syncLabel(status: string, pending: number, online: boolean) {
-  if (status === "signed-out") return "Signed out";
-
-  if (status === "outdated-client") return "Update needed";
-  const count = pending ? `${pending} unsynced` : "Synced";
-
-  return online && status !== "offline" ? count : `Offline · ${count}`;
-}
-
 export function SyncPill(props: { onOpen: () => void }) {
   const vigla = useContext(ViglaContext);
   const offline = () => !vigla.online() || vigla.sync().status.kind === "offline";
 
+  const label = () =>
+    syncLabel({
+      status: vigla.sync().status.kind,
+      pending: vigla.pending(),
+      refused: vigla.unseenRefused(),
+      online: !offline(),
+    });
+
   return (
     <button
       type="button"
-      class={{ pill: true, off: offline() }}
-      aria-label={`Sync status: ${syncLabel(vigla.sync().status.kind, vigla.pending(), !offline())}`}
+      class={{ pill: true, off: offline(), warn: vigla.unseenRefused() > 0 }}
+      aria-label={`Sync status: ${label()}`}
       onClick={() => props.onOpen()}
     >
       <span class="dot" aria-hidden="true" />
-      {syncLabel(vigla.sync().status.kind, vigla.pending(), !offline())}
+      {label()}
     </button>
   );
 }
@@ -94,13 +94,17 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
   const known = createMemo(() => devices(vigla.records()));
 
   const notSynced = createMemo(() =>
-    vigla
-      .records()
-      .flatMap((record) =>
-        isFinallyRejected(record) && isFinalRejection(record.rejected)
-          ? [{ record, reason: record.rejected }]
-          : [],
-      ),
+    vigla.records().flatMap((record) =>
+      isFinallyRejected(record) && isFinalRejection(record.rejected)
+        ? [
+            {
+              record,
+              reason: record.rejected,
+              details: refusedDetails(record.event, vigla.projection()),
+            },
+          ]
+        : [],
+    ),
   );
 
   return (
@@ -117,11 +121,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
                   ? "Syncing…"
                   : "Online"}
         </b>
-        <span>
-          {vigla.pending()
-            ? `${changes(vigla.pending())} saved on this device, not yet synced.`
-            : "Everything on this device is synced."}
-        </span>
+        <span>{syncSummary(vigla.pending(), notSynced().length)}</span>
         <small>
           Last successful sync {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}
           {offline() ? ". Syncs automatically when the connection returns." : "."}
@@ -148,21 +148,31 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         <div>
           <h4 class="sec-h">Not synced</h4>
           <p class="note">
-            The server refused these changes for good. They stay on this device but are not shown.
+            The server refused these changes for good. They stay on this device but are not shown in
+            Vigla. Enter them again if you still need them.
           </p>
           <ul class="not-synced">
             <For each={notSynced()}>
               {(entry) => (
                 <li>
                   <span>
-                    {eventLabel(entry.record.event.type)} ·{" "}
-                    {monthDay(entry.record.event.occurredAt.slice(0, 10))}
+                    <b>{entry.details.title}</b>
+                    {entry.details.date ? ` · ${entry.details.date}` : ""}
+                    <Show when={entry.details.details}>
+                      <br />
+                      {entry.details.details}
+                    </Show>
                   </span>
                   <small>{rejectionText(entry.reason)}</small>
                 </li>
               )}
             </For>
           </ul>
+          <Show when={vigla.unseenRefused()}>
+            <button type="button" class="ghost" onClick={() => vigla.dismissRefused()}>
+              Dismiss warning
+            </button>
+          </Show>
         </div>
       </Show>
       <Show when={vigla.projection().unknown.length}>

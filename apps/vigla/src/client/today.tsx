@@ -17,6 +17,7 @@ import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
 import { SessionCard } from "./session.tsx";
+import { isFinallyRejected } from "./event-store.ts";
 import { testDayStartEvents } from "./forms.ts";
 import {
   changes,
@@ -64,6 +65,7 @@ export function Today() {
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const running = createMemo(() => openSession(vigla.projection(), vigla.now()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
+  const refused = createMemo(() => vigla.records().filter(isFinallyRejected).length);
 
   const headers = createMemo(() => {
     const labels = table().days.map((day) => monthShort(day.date));
@@ -309,7 +311,14 @@ export function Today() {
               <Show when={!vigla.online()}>
                 <b>Offline.</b>{" "}
               </Show>
-              <Show when={vigla.pending()} fallback="All changes synced">
+              <Show
+                when={vigla.pending()}
+                fallback={
+                  refused()
+                    ? `${changes(refused())} refused by the server, not synced`
+                    : "All changes synced"
+                }
+              >
                 <b>{changes(vigla.pending())}</b> saved on this device, not yet synced
               </Show>
             </span>

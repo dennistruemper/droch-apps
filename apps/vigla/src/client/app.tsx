@@ -3,6 +3,7 @@ import type { JSX } from "@solidjs/web";
 import { createRouter } from "@solidjs/router";
 import type { User } from "@repo/shared/contracts/auth";
 import type { AccountControls } from "@repo/shared/account";
+import { createAppStorage } from "@repo/shared/storage";
 import {
   InvalidEventError,
   localIso,
@@ -42,6 +43,38 @@ type Phase = { kind: "opening" } | { kind: "failed"; error: string } | { kind: "
 const appendDelayMs = 1500;
 const intervalMs = 60_000;
 
+/** Refused events the user dismissed, so the sync pill stops warning about them. */
+function seenRefusals(userId: string) {
+  const key = `refused-seen:${userId}`;
+
+  const storage = () => {
+    try {
+      return createAppStorage("vigla", localStorage);
+    } catch {
+      return null;
+    }
+  };
+
+  return {
+    read(): readonly string[] {
+      try {
+        const value: unknown = JSON.parse(storage()?.get(key) ?? "[]");
+
+        return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+      } catch {
+        return [];
+      }
+    },
+    write(ids: readonly string[]) {
+      try {
+        storage()?.set(key, JSON.stringify(ids));
+      } catch {
+        // Without storage the warning returns after a reload.
+      }
+    },
+  };
+}
+
 /** Owns the device log, the projection and the sync loop for one signed-in user. */
 export function ViglaApp(props: { user: User; account: AccountControls }) {
   const [phase, setPhase] = createSignal<Phase>({ kind: "opening" });
@@ -63,6 +96,24 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   );
 
   const pending = createMemo(() => records().filter(isPending).length);
+  const refusals = seenRefusals(props.user.id);
+  const [seen, setSeen] = createSignal<readonly string[]>(refusals.read());
+
+  const unseenRefused = createMemo(
+    () =>
+      records().filter((record) => isFinallyRejected(record) && !seen().includes(record.event.id))
+        .length,
+  );
+
+  /** Keep the refused events listed, but stop warning about them. */
+  function dismissRefused() {
+    const ids = records()
+      .filter(isFinallyRejected)
+      .map((record) => record.event.id);
+
+    refusals.write(ids);
+    setSeen(ids);
+  }
 
   let store: EventStore | null = null;
   let current = syncInit();
@@ -278,6 +329,8 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
     records,
     projection,
     pending,
+    unseenRefused,
+    dismissRefused,
     append,
     sync: syncModel,
     syncNow: () => dispatch({ kind: "trigger", reason: "manual" }),

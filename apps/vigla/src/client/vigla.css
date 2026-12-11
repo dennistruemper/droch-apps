@@ -222,6 +222,17 @@
   box-shadow: inset 0 0 0 2px var(--color-fg);
 }
 
+/* Refused changes: a heavier outline and a diamond; the text says "refused". */
+.vigla .pill.warn {
+  border-width: var(--border-width-strong);
+  font-weight: 700;
+}
+
+.vigla .pill.warn .dot {
+  border-radius: 0;
+  transform: rotate(45deg);
+}
+
 .vigla .update {
   display: flex;
   align-items: center;

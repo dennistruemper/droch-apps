@@ -13,6 +13,9 @@ export type Vigla = {
   records: () => readonly StoredRecord[];
   projection: () => Projection;
   pending: () => number;
+  /** Changes the server refused for good that the user has not dismissed yet. */
+  unseenRefused: () => number;
+  dismissRefused: () => void;
   append: (drafts: readonly EventDraft[], occurredAt?: string) => Promise<void>;
   sync: () => SyncModel;
   syncNow: () => void;
