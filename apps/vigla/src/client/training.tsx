@@ -28,6 +28,7 @@ import {
 } from "./format.ts";
 import { TodayEquipment } from "./equipment.tsx";
 import { SessionCard } from "./session.tsx";
+import { sessionPage, trainedSessions } from "./session-list.ts";
 
 type View = "sessions" | "exercises" | "distribution";
 
@@ -103,17 +104,15 @@ export function Training() {
   const vigla = useContext(ViglaContext);
   const [search, setSearch] = useSearchParams<{ view?: string }>();
   const [selected, setSelected] = createSignal<string | null>(null);
+  const [pages, setPages] = createSignal(1);
 
   const view = (): View =>
     search.view === "distribution" || search.view === "exercises" ? search.view : "sessions";
 
   const week = createMemo(() => weekOf(vigla.today()));
 
-  const sessions = createMemo(() =>
-    [...vigla.projection().sessions.values()]
-      .filter((session) => session.setIds.some((id) => !vigla.projection().sets.get(id)?.voided))
-      .sort((a, b) => (a.startedAt < b.startedAt ? 1 : -1)),
-  );
+  const sessions = createMemo(() => trainedSessions(vigla.projection()));
+  const page = createMemo(() => sessionPage(sessions(), pages()));
 
   const testDates = createMemo(
     () => new Set([...vigla.projection().testDays.values()].map((day) => day.date)),
@@ -124,7 +123,7 @@ export function Training() {
 
     return day
       ? sessions().filter((session) => localDate(session.startedAt) === day)
-      : sessions().slice(0, 12);
+      : page().shown;
   });
 
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
@@ -307,6 +306,11 @@ export function Training() {
               </article>
             )}
           </For>
+          <Show when={!selected() && page().older}>
+            <button type="button" class="ghost" onClick={() => setPages(pages() + 1)}>
+              Show older sessions ({page().older})
+            </button>
+          </Show>
         </section>
       </Show>
     </Screen>
