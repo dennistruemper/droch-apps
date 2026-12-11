@@ -69,7 +69,8 @@ function ChangeCell(props: { change: Change }) {
 
   return (
     <Show when={delta() !== null} fallback={<span class="skip">{changeText(props.change)}</span>}>
-      <span aria-label={changeLabel(delta() ?? 0)}>{arrowChange(delta() ?? 0)}</span>
+      <span aria-hidden="true">{arrowChange(delta() ?? 0)}</span>
+      <span class="visually-hidden">{changeLabel(delta() ?? 0)}</span>
     </Show>
   );
 }

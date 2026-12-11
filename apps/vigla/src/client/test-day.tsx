@@ -120,6 +120,8 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
   let heading: HTMLElement | undefined;
   let current: Model | null = null;
   let disposed = false;
+  // Read the props during setup: a prop getter creates a memo, which onSettled forbids.
+  const opening = { dayId: props.dayId, openTrackId: props.openTrackId };
 
   function dispatch(message: Message) {
     if (!current || disposed) return;
@@ -163,7 +165,7 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
   }
 
   onSettled(() => {
-    current = init(props.dayId, contexts(), drafts.read(parseStoredDrafts), props.openTrackId);
+    current = init(opening.dayId, contexts(), drafts.read(parseStoredDrafts), opening.openTrackId);
     setModel(current);
     const timer = setInterval(() => setNow(Date.now()), 100);
 
