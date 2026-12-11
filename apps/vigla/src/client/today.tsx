@@ -25,7 +25,6 @@ import {
   monthDay,
   monthShort,
   relativeTime,
-  signed,
   weeks,
 } from "./format.ts";
 
@@ -43,7 +42,7 @@ function CellValue(props: { cell: Cell }) {
 function changeText(change: Change) {
   switch (change.kind) {
     case "delta":
-      return signed(change.value);
+      return arrowChange(change.value);
     case "previous-skipped":
     case "latest-skipped":
       return "n/a";
@@ -51,6 +50,28 @@ function changeText(change: Change) {
     case "none":
       return "–";
   }
+}
+
+function arrowChange(value: number) {
+  if (value > 0) return `↑${formatValue(value)}`;
+
+  return value < 0 ? `↓${formatValue(Math.abs(value))}` : "→";
+}
+
+function changeLabel(value: number) {
+  if (value > 0) return `up ${formatValue(value)}`;
+
+  return value < 0 ? `down ${formatValue(Math.abs(value))}` : "unchanged";
+}
+
+function ChangeCell(props: { change: Change }) {
+  const delta = () => (props.change.kind === "delta" ? props.change.value : null);
+
+  return (
+    <Show when={delta() !== null} fallback={<span class="skip">{changeText(props.change)}</span>}>
+      <span aria-label={changeLabel(delta() ?? 0)}>{arrowChange(delta() ?? 0)}</span>
+    </Show>
+  );
 }
 
 export function Today() {
@@ -219,7 +240,7 @@ export function Today() {
                     )}
                   </For>
                   <th scope="col" class="r">
-                    <abbr title="Change since the previous test day">Δ</abbr>
+                    <abbr title="Change since the previous test day">Chg</abbr>
                   </th>
                   <th scope="col" class="r">
                     <abbr title="Target">Tgt</abbr>
@@ -244,18 +265,8 @@ export function Today() {
                           </td>
                         )}
                       </For>
-                      <td
-                        class={{
-                          r: true,
-                          neg: row.change.kind === "delta" && row.change.value < 0,
-                        }}
-                      >
-                        <Show
-                          when={row.change.kind === "delta"}
-                          fallback={<span class="skip">{changeText(row.change)}</span>}
-                        >
-                          {changeText(row.change)}
-                        </Show>
+                      <td class="r">
+                        <ChangeCell change={row.change} />
                       </td>
                       <td class="r">{formatValue(row.goal.target)}</td>
                     </tr>
@@ -265,7 +276,7 @@ export function Today() {
             </table>
           </article>
           <p class="note">
-            Δ: change since the previous test day; dotted underline: decrease.{" "}
+            Chg: change since the previous test day (↑ up, ↓ down, → unchanged).{" "}
             {skipNotes().join(" ")}
           </p>
         </section>
