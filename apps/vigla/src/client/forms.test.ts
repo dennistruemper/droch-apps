@@ -10,6 +10,7 @@ import {
   type Schedule,
 } from "../domain/index.ts";
 import {
+  addedSetEvents,
   cadenceEvents,
   correctionEvents,
   equipmentItemEvents,
@@ -801,5 +802,43 @@ describe("exercise unit", () => {
       ok: true,
       value: [{ type: "exercise.unit-set", payload: { exerciseId: plank.id, unit: "reps" } }],
     });
+  });
+});
+
+describe("adding a set to a finished session", () => {
+  const input = { exerciseId: "e1", amount: "8", load: "", rpe: "", note: "" };
+
+  it("logs it at the session's end, so the session keeps its day and length", () => {
+    const result = addedSetEvents(
+      input,
+      "reps",
+      { id: "s1", finishedAt: "2026-12-08T19:10:00+01:00" },
+      "set-9",
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        {
+          type: "training.set-logged",
+          payload: { setId: "set-9", sessionId: "s1", exerciseId: "e1", reps: 8 },
+          occurredAt: "2026-12-08T19:10:00+01:00",
+        },
+      ],
+    });
+    assertValidDrafts(result.ok ? result.value : []);
+  });
+
+  it("checks the set like Save set and refuses a running session", () => {
+    expect(
+      addedSetEvents(
+        { ...input, amount: "" },
+        "reps",
+        { id: "s1", finishedAt: "2026-12-08T19:10:00+01:00" },
+        "x",
+        "Set 4: ",
+      ),
+    ).toEqual({ ok: false, error: "Set 4: enter reps from 0 to 10000." });
+    expect(addedSetEvents(input, "reps", { id: "s1", finishedAt: null }, "x").ok).toBe(false);
   });
 });

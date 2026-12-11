@@ -1,12 +1,12 @@
 import { createAppStorage } from "@repo/shared/storage";
 
 /**
- * Unsaved input (the set being entered, a test-day attempt) kept in localStorage per
+ * Unsaved input (the set being entered, a past session, a test-day attempt) kept in localStorage per
  * user, so a reload, an app switch or leaving the screen does not lose it. Each kind
  * has one slot that names the session or test day it belongs to. Stored values are
  * external data: callers validate them before use.
  */
-export function draftStorage(userId: string, kind: "session" | "test-day") {
+export function draftStorage(userId: string, kind: "session" | "past-session" | "test-day") {
   const key = `draft:${kind}:${userId}`;
 
   const storage = () => {

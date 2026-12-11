@@ -34,6 +34,19 @@ export type SetInput = {
 
 export type SetRow = SetInput & { key: string };
 
+/**
+ * The set with another exercise. Everything typed belongs to the exercise it was typed
+ * for, so changing a chosen exercise clears amount, load, RPE and note; values typed
+ * before the first exercise was chosen stay.
+ */
+export function withExercise<T extends SetInput>(input: T, exerciseId: string): T {
+  if (input.exerciseId === exerciseId) return input;
+
+  return input.exerciseId
+    ? { ...input, exerciseId, amount: "", load: "", rpe: "", note: "" }
+    : { ...input, exerciseId };
+}
+
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
 const parseNumber = (text: string) => Number(text.trim().replace(",", ".").replace("−", "-"));
@@ -114,6 +127,38 @@ export function setEvents(
     ],
   };
 }
+
+/**
+ * A forgotten set added to a finished session. It is logged at the session's end, so
+ * the session keeps its day and length and the set stays inside it.
+ */
+export function addedSetEvents(
+  input: SetInput,
+  unit: ExerciseUnit | null,
+  session: { id: string; finishedAt: string | null },
+  setId: string,
+  label = "",
+): Checked<EventDraft[]> {
+  if (!session.finishedAt)
+    return { ok: false, error: "Add sets to a running session from the session screen." };
+  const checked = setEvents(input, unit, { setId, sessionId: session.id }, label);
+
+  return checked.ok
+    ? {
+        ok: true,
+        value: checked.value.map((draft) => ({ ...draft, occurredAt: session.finishedAt! })),
+      }
+    : checked;
+}
+
+/** Something typed beyond the exercise and the load the entry was opened with. */
+export const hasSetInput = (input: SetInput, prefillLoad = "") =>
+  !!(
+    input.amount.trim() ||
+    input.rpe ||
+    input.note.trim() ||
+    input.load.trim() !== prefillLoad.trim()
+  );
 
 /** Correct a logged set; only changed fields become an event. The unit stays the set's. */
 export function setCorrectionEvents(
