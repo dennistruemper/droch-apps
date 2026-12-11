@@ -166,6 +166,7 @@ describe("exercise picker", () => {
   const today = "2026-12-10";
   const hang = "preset:max-hang";
   const pullUps = "preset:pull-up-standard";
+  const squatForm = "preset:deep-squat-form";
 
   const base = phone([
     ...presetEvents(),
@@ -174,11 +175,14 @@ describe("exercise picker", () => {
 
   const names = (picker: ReturnType<typeof exercisePicker>) =>
     picker.groups.map((group) => [
-      group.trackId,
+      group.kind === "goal" ? group.trackId : group.kind,
       group.entries.map((entry) => `${entry.exercise.name} (${entry.weight ?? "-"})`),
     ]);
 
-  it("shows everything grouped by goal without focus or equipment", () => {
+  const listedIds = (picker: ReturnType<typeof exercisePicker>) =>
+    picker.groups.flatMap((group) => group.entries.map((entry) => entry.exercise.id));
+
+  it("lists every exercise once, under its first full goal, with its other goals", () => {
     const picker = exercisePicker(project(base), {
       today,
       focusTrackIds: [],
@@ -189,16 +193,29 @@ describe("exercise picker", () => {
     expect(picker.filtered).toBe(false);
     expect(picker.hidden).toBe(0);
     expect(picker.groups.map((group) => group.trackId)).toEqual(project(base).trackOrder);
-    // Every exercise appears under every goal it pays onto.
+    // No exercise repeats, even one that pays onto three goals.
+    expect(listedIds(picker)).toHaveLength(exercisePresets.length);
+    expect(new Set(listedIds(picker)).size).toBe(exercisePresets.length);
 
-    const listed = new Set(
-      picker.groups.flatMap((group) => group.entries.map((e) => e.exercise.id)),
+    const cossack = picker.groups
+      .flatMap((group) => group.entries.map((entry) => ({ group, entry })))
+      .find(({ entry }) => entry.exercise.name === "Cossack squat")!;
+
+    expect(cossack.group.trackId).toBe(squatForm);
+    expect(cossack.entry).toMatchObject({
+      weight: "primary",
+      otherTrackIds: ["preset:deep-squat-hold", "preset:horse-stance-hold"],
+    });
+
+    // A half link never comes before the exercise's full goal.
+    const scapular = picker.groups.find((group) =>
+      group.entries.some((entry) => entry.exercise.name === "Scapular pull-ups"),
     );
 
-    expect(listed.size).toBe(exercisePresets.length);
+    expect(scapular?.trackId).toBe(pullUps);
   });
 
-  it("keeps focus goals and today's equipment, full before half, recently trained first", () => {
+  it("leads with recently trained exercises, then focus goals and today's equipment", () => {
     const projection = project([
       ...base,
       ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
@@ -217,14 +234,14 @@ describe("exercise picker", () => {
 
     expect(picker.filtered).toBe(true);
     expect(names(picker)).toEqual([
+      ["recent", ["Flexed-arm hang (-)"]],
       [
         hang,
         [
-          // Full links: the recently trained one first, then by name.
-          "Flexed-arm hang (primary)",
+          // Full links by name, then half links; a towel hang (needs a towel) and the
+          // farmer's carry are hidden.
           "Dead hang (primary)",
           "One-arm assisted hang (primary)",
-          // Half links; a towel hang (needs a towel) and the farmer's carry are hidden.
           "Negative pull-ups (secondary)",
           "Scapular pull-ups (secondary)",
         ],
@@ -232,7 +249,7 @@ describe("exercise picker", () => {
     ]);
     expect(picker.hidden).toBe(exercisePresets.length - 5);
 
-    // Show all drops focus and equipment for this pick.
+    // Show all drops focus and equipment for this pick; each exercise still appears once.
     const all = exercisePicker(projection, {
       today,
       focusTrackIds: [hang],
@@ -241,33 +258,81 @@ describe("exercise picker", () => {
     });
 
     expect(all.filtered).toBe(false);
-    expect(all.groups.length).toBe(projection.trackOrder.length);
-    expect(all.groups.find((group) => group.trackId === hang)?.entries).toHaveLength(7);
+    expect(all.groups[0]).toMatchObject({ kind: "recent" });
+    expect(new Set(listedIds(all)).size).toBe(exercisePresets.length);
+    expect(listedIds(all)).toHaveLength(exercisePresets.length);
   });
 
-  it("counts search matches the filters hide, and can ignore today's equipment", () => {
+  it("keeps at most five recent exercises, most recent first", () => {
+    const trained = [
+      "preset:exercise-dead-hang",
+      "preset:exercise-pull-ups",
+      "preset:exercise-chin-ups",
+      "preset:exercise-cossack-squat",
+      "preset:exercise-negative-pull-ups",
+      "preset:exercise-flexed-arm-hang",
+    ];
+
+    const projection = project([
+      ...base,
+      ...phone([started("s0")], "2026-12-01T17:00:00+01:00"),
+      ...trained.flatMap((exerciseId, index) =>
+        phone([set(`set-${index}`, "s0", exerciseId)], `2026-12-0${index + 1}T18:00:00+01:00`),
+      ),
+    ]);
+
+    const picker = exercisePicker(projection, {
+      today,
+      focusTrackIds: [],
+      showAll: false,
+      query: "",
+    });
+
+    expect(picker.groups[0]?.entries.map((entry) => entry.exercise.id)).toEqual(
+      trained.slice(1).reverse(),
+    );
+  });
+
+  it("ranks exact and prefix name matches first and counts matches the filters hide", () => {
     const projection = project([
       ...base,
       ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
+      // A recently trained match does not outrank a better name match.
+      ...phone(
+        [started("s0"), set("x", "s0", "preset:exercise-scapular-pull-ups"), finished("s0")],
+        "2026-12-08T18:00:00+01:00",
+      ),
     ]);
 
-    const search = (query: string, ignoreEquipment?: boolean) =>
+    const search = (query: string, focusTrackIds: string[] = [], ignoreEquipment?: boolean) =>
       exercisePicker(projection, {
         today,
-        focusTrackIds: [hang],
+        focusTrackIds,
         showAll: false,
         query,
         ...(ignoreEquipment === undefined ? {} : { ignoreEquipment }),
       });
 
+    expect(names(search("pull"))[0]).toEqual([
+      "matches",
+      [
+        "Pull-ups (-)",
+        "Scapular pull-ups (-)",
+        // Band-assisted pull-ups need a band, which today's selection lacks.
+        "Negative pull-ups (-)",
+      ],
+    ]);
+    expect(search("pull-ups").groups[0]?.entries[0]?.exercise.name).toBe("Pull-ups");
+    expect(search("pull").groups[0]?.entries[0]?.otherTrackIds).toEqual([pullUps]);
+
     // Push-up variants pay onto another goal: no match here, but some outside the filters.
-    expect(search("push-ups").groups).toEqual([]);
-    expect(search("push-ups").hiddenMatches).toBeGreaterThan(0);
+    expect(search("push-ups", [hang]).groups).toEqual([]);
+    expect(search("push-ups", [hang]).hiddenMatches).toBeGreaterThan(0);
     // A towel hang needs a towel, which today's selection lacks.
-    expect(search("towel").hiddenMatches).toBe(1);
-    expect(search("towel", true).hiddenMatches).toBe(0);
-    expect(names(search("towel", true))).toEqual([[hang, ["Towel hang (primary)"]]]);
-    expect(search("").hiddenMatches).toBe(0);
+    expect(search("towel", [hang]).hiddenMatches).toBe(1);
+    expect(search("towel", [hang], true).hiddenMatches).toBe(0);
+    expect(names(search("towel", [hang], true))).toEqual([["matches", ["Towel hang (-)"]]]);
+    expect(search("", [hang]).hiddenMatches).toBe(0);
 
     // A past session lists everything without the equipment of today.
     const backfill = exercisePicker(projection, {
@@ -282,27 +347,19 @@ describe("exercise picker", () => {
     expect(backfill.hidden).toBe(0);
   });
 
-  it("lists every focus goal and narrows by search", () => {
+  it("groups several focus goals in the fixed order, each exercise once", () => {
     const picker = exercisePicker(project(base), {
       today,
       focusTrackIds: [pullUps, hang],
       showAll: false,
-      query: " HANG",
+      query: "",
     });
 
     // Groups follow the fixed test order, not the order of the chips.
-    expect(names(picker)).toEqual([
-      [
-        hang,
-        [
-          "Dead hang (primary)",
-          "Flexed-arm hang (primary)",
-          "One-arm assisted hang (primary)",
-          "Towel hang (primary)",
-        ],
-      ],
-      [pullUps, ["Dead hang (secondary)", "Flexed-arm hang (secondary)"]],
-    ]);
+    expect(picker.groups.map((group) => group.trackId)).toEqual([hang, pullUps]);
+    expect(names(picker)[0]?.[1]).toContain("Dead hang (primary)");
+    expect(names(picker)[1]?.[1]).not.toContain("Dead hang (secondary)");
+    expect(names(picker)[1]?.[1]).toContain("Negative pull-ups (primary)");
   });
 
   it("collects exercises without a shown goal under Other, and skips archived ones", () => {
@@ -322,11 +379,9 @@ describe("exercise picker", () => {
     });
 
     expect(picker.groups.at(-1)).toMatchObject({
-      trackId: null,
-      entries: [{ exercise: { id: "own" }, weight: null }],
+      kind: "other",
+      entries: [{ exercise: { id: "own" }, weight: null, otherTrackIds: [] }],
     });
-    expect(
-      picker.groups.some((group) => group.entries.some((entry) => entry.exercise.id === pushUps)),
-    ).toBe(false);
+    expect(listedIds(picker)).not.toContain(pushUps);
   });
 });

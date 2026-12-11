@@ -4,6 +4,8 @@ import {
   limits,
   trackName,
   type ExerciseUnit,
+  type PickerEntry,
+  type PickerGroup,
   type TrainingSet,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
@@ -65,8 +67,31 @@ function PickerList(props: {
       : "For today's equipment";
   };
 
-  const groupName = (trackId: string | null) =>
-    trackId ? trackName(vigla.projection(), trackId).name : "Other exercises";
+  const groupName = (group: PickerGroup) => {
+    switch (group.kind) {
+      case "recent":
+        return "Recent";
+      case "matches":
+        return "Matches";
+      case "other":
+        return "Other exercises";
+      case "goal":
+        return group.trackId ? trackName(vigla.projection(), group.trackId).name : "";
+    }
+  };
+
+  /** "half · also Pull-ups, Hang · reps": the group link, other goals and the unit. */
+  const entryMeta = (entry: PickerEntry, group: PickerGroup) => {
+    const others = entry.otherTrackIds.map(
+      (trackId) => trackName(vigla.projection(), trackId).short,
+    );
+
+    return [
+      ...(entry.weight ? [weightLabel(entry.weight)] : []),
+      ...(others.length ? [`${group.kind === "goal" ? "also " : ""}${others.join(", ")}`] : []),
+      entry.exercise.unit === "reps" ? "reps" : "seconds",
+    ].join(" · ");
+  };
 
   return (
     <>
@@ -120,7 +145,7 @@ function PickerList(props: {
       >
         {(group) => (
           <section>
-            <h4 class="sec-h">{groupName(group.trackId)}</h4>
+            <h4 class="sec-h">{groupName(group)}</h4>
             <div class="list">
               <For each={group.entries}>
                 {(entry) => (
@@ -130,10 +155,7 @@ function PickerList(props: {
                     onClick={() => props.onPick(entry.exercise.id)}
                   >
                     <b>{entry.exercise.name}</b>
-                    <span class="meta">
-                      {entry.weight ? `${weightLabel(entry.weight)} · ` : ""}
-                      {entry.exercise.unit === "reps" ? "reps" : "seconds"}
-                    </span>
+                    <span class="meta">{entryMeta(entry, group)}</span>
                   </button>
                 )}
               </For>

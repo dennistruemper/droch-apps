@@ -55,10 +55,24 @@ export function minutesBetween(from: string, to: string | number) {
   return Math.max(0, Math.round((end - Date.parse(from)) / 60000));
 }
 
-export type PickerEntry = { exercise: Exercise; weight: Contribution | null };
+export type PickerEntry = {
+  exercise: Exercise;
+  /** How it pays onto the group's goal; null outside a goal group. */
+  weight: Contribution | null;
+  /** The other shown goals it pays onto, full ones first, in test order. */
+  otherTrackIds: string[];
+};
 
-/** Exercises under one goal; `trackId` null collects exercises without a shown goal. */
-export type PickerGroup = { trackId: string | null; entries: PickerEntry[] };
+/**
+ * "recent": the last exercises trained; "goal": exercises whose first full (else half)
+ * shown goal is `trackId`; "other": exercises without a shown goal; "matches": a search,
+ * best matches first.
+ */
+export type PickerGroup = {
+  kind: "recent" | "goal" | "other" | "matches";
+  trackId: string | null;
+  entries: PickerEntry[];
+};
 
 export type ExercisePicker = {
   groups: PickerGroup[];
@@ -69,6 +83,9 @@ export type ExercisePicker = {
   /** Exercises matching the search that the filters left out. */
   hiddenMatches: number;
 };
+
+/** How many recently trained exercises lead the picker. */
+export const recentExercises = 5;
 
 /** When each exercise was last trained, from sets that are not voided. */
 function lastUsed(projection: Projection) {
@@ -85,10 +102,23 @@ function lastUsed(projection: Projection) {
   return used;
 }
 
+/** 0 an exact name, 1 a name that starts with the query, 2 a word that does, 3 any match. */
+function matchRank(name: string, query: string) {
+  const text = name.toLocaleLowerCase();
+
+  if (text === query) return 0;
+
+  if (text.startsWith(query)) return 1;
+
+  return text.split(/[\s\-–/(),]+/).some((word) => word.startsWith(query)) ? 2 : 3;
+}
+
 /**
  * The exercises to pick from for a set. Without `showAll`, only exercises linked to a
- * focus goal (full or half) that today's equipment allows. Grouped by goal in the
- * fixed order, full links before half, recently trained first, then by name.
+ * focus goal (full or half) that today's equipment allows. The recently trained ones
+ * lead; the rest appear once each, under their first full (else half) goal in the fixed
+ * order, full links before half, recently trained first, then by name. A search lists
+ * the matches alone: exact names, then names and then words that start with it.
  * `ignoreEquipment` drops the equipment filter (a past session was not trained with
  * today's equipment).
  */
@@ -121,43 +151,77 @@ export function exercisePicker(
   const query = input.query.trim().toLocaleLowerCase();
   const matches = (exercise: Exercise) => exercise.name.toLocaleLowerCase().includes(query);
   const matching = query ? allowed.filter(matches) : allowed;
-
   const used = lastUsed(projection);
-
-  const order = (a: PickerEntry, b: PickerEntry) =>
-    (a.weight === "secondary" ? 1 : 0) - (b.weight === "secondary" ? 1 : 0) ||
-    (used.get(b.exercise.id) ?? 0) - (used.get(a.exercise.id) ?? 0) ||
-    a.exercise.name.localeCompare(b.exercise.name);
 
   const trackIds = focused
     ? focus
     : projection.trackOrder.filter((id) => !projection.tracks.get(id)?.archived);
 
-  const grouped = new Set<string>();
+  /** The shown goals an exercise pays onto: full ones first, each in test order. */
+  const goalsOf = (exercise: Exercise) =>
+    (["primary", "secondary"] as const).flatMap((weight) =>
+      trackIds.filter((trackId) => exercise.contributions.get(trackId) === weight),
+    );
 
-  const groups: PickerGroup[] = trackIds.map((trackId) => ({
-    trackId,
-    entries: matching
-      .flatMap((exercise): PickerEntry[] => {
-        const weight = exercise.contributions.get(trackId);
+  const entry = (exercise: Exercise, trackId: string | null): PickerEntry => ({
+    exercise,
+    weight: trackId ? (exercise.contributions.get(trackId) ?? null) : null,
+    otherTrackIds: goalsOf(exercise).filter((id) => id !== trackId),
+  });
 
-        if (!weight) return [];
-        grouped.add(exercise.id);
+  const recency = (a: Exercise, b: Exercise) =>
+    (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || a.name.localeCompare(b.name);
 
-        return [{ exercise, weight }];
-      })
-      .sort(order),
-  }));
-
-  const rest = matching
-    .filter((exercise) => !grouped.has(exercise.id))
-    .map((exercise) => ({ exercise, weight: null }))
-    .sort(order);
-
-  return {
-    groups: [...groups, { trackId: null, entries: rest }].filter((group) => group.entries.length),
+  const counts = {
     filtered: !input.showAll && (focused || equipment.active),
     hidden: all.length - allowed.length,
     hiddenMatches: query ? all.filter(matches).length - matching.length : 0,
   };
+
+  if (query) {
+    const ranked = [...matching].sort(
+      (a, b) => matchRank(a.name, query) - matchRank(b.name, query) || recency(a, b),
+    );
+
+    return {
+      groups: ranked.length
+        ? [{ kind: "matches", trackId: null, entries: ranked.map((item) => entry(item, null)) }]
+        : [],
+      ...counts,
+    };
+  }
+
+  const recent = matching
+    .filter((exercise) => used.has(exercise.id))
+    .sort(recency)
+    .slice(0, recentExercises);
+
+  const rest = matching.filter((exercise) => !recent.includes(exercise));
+  const home = (exercise: Exercise) => goalsOf(exercise)[0] ?? null;
+
+  const order = (a: PickerEntry, b: PickerEntry) =>
+    (a.weight === "secondary" ? 1 : 0) - (b.weight === "secondary" ? 1 : 0) ||
+    recency(a.exercise, b.exercise);
+
+  const groups: PickerGroup[] = [
+    { kind: "recent", trackId: null, entries: recent.map((item) => entry(item, null)) },
+    ...trackIds.map((trackId): PickerGroup => ({
+      kind: "goal",
+      trackId,
+      entries: rest
+        .filter((exercise) => home(exercise) === trackId)
+        .map((item) => entry(item, trackId))
+        .sort(order),
+    })),
+    {
+      kind: "other",
+      trackId: null,
+      entries: rest
+        .filter((exercise) => home(exercise) === null)
+        .sort(recency)
+        .map((item) => entry(item, null)),
+    },
+  ];
+
+  return { groups: groups.filter((group) => group.entries.length), ...counts };
 }
