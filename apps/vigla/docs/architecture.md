@@ -111,7 +111,11 @@ pulled events, the merged HLC and the cursor in one transaction. `adoptLog`
 stores a new server log ID and, when it replaces another, clears every
 `serverSeq` and the cursor. A record is `{ event, tags, serverSeq?, rejected? }`;
 `rejected` holds a final reason from the server and removes the event from the
-projection. Such events are listed under "Not synced" in the sync sheet.
+projection. Such events are listed under "Not synced" in the sync sheet with readable
+details from `sync-status.ts` (`refusedDetails`, which reads the payload leniently).
+Until the user dismisses them (event IDs kept per user in `localStorage`), the sync
+pill reads "N refused" (`syncLabel`) and the sheet summary (`syncSummary`) never says
+that everything is synced.
 
 The app keeps all records in a signal and re-projects in memory after each append
 or sync. This is fast enough for the expected volume (about 15k events a year).
@@ -140,17 +144,30 @@ local events and returns to sign-in with the shared expired-session message. A
 
 The router has base `/vigla` and the routes `/`, `/training` (views Sessions,
 Exercises and Distribution through `?view=`), `/training/log` (the live session),
-`/training/log/past` (a past session at once), `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
-`test-day-model.ts` (steps, drafts, stopwatch, skip with reason, summary,
-completion with a pending guard; Save stops a running stopwatch),
+`/training/log/past` (a past session at once), `/training/session/:sessionId` (one
+session's sets), `/manage`, `/goal/:trackId` and `/test`. Coupled workflows use local models:
+`test-day-model.ts` (steps, drafts, an explicit stopwatch or typed-time source, typed
+or counted reps that start empty, skip with reason that moves on, summary that opens
+any test, completion with a pending guard; Save stops a running stopwatch),
 `session-model.ts` and `sync-model.ts`. The live session (`session.tsx`) reads the
 running session from the projection at every dispatch; its model holds only the
 focus picked before starting, the set being entered, the discard confirmation and
 one pending append. Start, Save set, a focus change, Finish and Discard each append
 at once; a double tap or a stale completion changes nothing, a failed append keeps
-the entry, and Finish announces the length and returns to Training. Today and
-Training show "Session running since…" with a link to continue. The exercise picker
-and the set correction sheet are in `exercise-picker.tsx`. Forms build events through the pure helpers in `forms.ts`, which
+the entry, and Finish announces the length and returns to Training. After Save set
+the entry stays open with the same exercise and load, and a `focus-amount` command
+puts the cursor in the amount. Picking another exercise clears the load, and the
+amount when the unit differs. `drafts.ts` keeps the set being entered and the test-day
+drafts in `localStorage` per user (one slot each, naming the session or test day);
+the models turn their state into a stored value and validate it with zod when it is
+read back (`storedEntry`/`parseStoredEntry`, `storedDrafts`/`parseStoredDrafts`). The
+test-day adapter scrolls to the top and focuses the heading when the step changes.
+`SessionCard` (Start session and Log past session, or Continue) sits on Today and
+above every Training view. History cards link to `session-detail.tsx`, which lists
+each set with its time and opens the same set sheet as the live session. The
+exercise picker and the set correction sheet (with a confirmed void) are in
+`exercise-picker.tsx`; a past session's picker ignores today's equipment, and a
+search lists how many matches the filters hide. Forms build events through the pure helpers in `forms.ts`, which
 check the schema bounds. Every other save (goal, correction, void, exercise,
 archive, cadence, session, starting a test day) goes through `save-model.ts`: one
 append in flight per form, buttons disabled while saving, stale completions
@@ -211,20 +228,26 @@ connection.
   existing log lacks, a unit for each), units derived for definitions without one,
   the running session (any arrival order, stale after 12 hours, an older unfinished
   one after the latest is finished), session focus, and the exercise picker's
-  filtering, grouping and order.
+  filtering, grouping and order, search matches hidden by the filters and ignoring
+  today's equipment.
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
   paging, user isolation, 409 for another account's session, the log ID and its
   recreation after the row is deleted (also by two racing connections), guards,
   session renewal cookie, the update trigger and erasure.
 - Client: live session transitions (start with focus, double taps, saving sets in the
-  exercise's unit, "+ Add set" with the previous exercise and load, failed and stale
-  completions, resuming after a reload, a session ended elsewhere or left open,
-  finishing with its length, finishing a stale session at its last set, discard),
+  exercise's unit, the next set kept open with the same exercise and load, clearing
+  the load and amount when the exercise changes, failed and stale completions,
+  resuming after a reload with the stored entry of the same session only, a session
+  ended elsewhere or left open, finishing with its length, finishing a stale session
+  at its last set and dropping its unsaved set, discard), refused-event labels and
+  readable details,
   past-session and set-correction builders, exercise, custom-goal and equipment form builders (at least one goal,
   requirement normalisation, score rubrics, weights only for kettlebells and
   dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including
-  saving a running stopwatch, the save model (double taps, stale completions),
+  saving a running stopwatch, a typed time winning over a running stopwatch, typed
+  reps that must be entered, a skip that moves on and stored drafts with a running
+  stopwatch, the save model (double taps, stale completions),
   form event builders at the schema bounds, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
   The build step is tested against a temporary build output.
@@ -232,17 +255,24 @@ connection.
   test day, offline reload through the worker, an offline correction that syncs on
   reconnect and appears on a second signed-in context at 320 px, no horizontal
   overflow, and `/vortoj/` not controlled by the worker. A second flow covers
-  exercises and contributions, a live session (focus, picker, saved sets, a refused
-  set, a reload that resumes it, a corrected set, finish), a past session, the week
-  strip and distribution,
+  exercises and contributions, a live session (started from Training, focus, picker,
+  saved sets with the next set ready and focused, a refused set, a reload that keeps
+  the typed set, changing the exercise, a corrected set, finish), voiding a set of
+  the finished session from its detail view, a past session, the week strip and
+  distribution, opening a test from the summary,
   rubric correction, retiring and voiding goals, voiding a result, recovery from a
   rejected session with local changes kept, and sign-out. A third flow at 320 px adds
   a custom duration goal with a target and a score goal without one, an exercise that
   needs a goal and equipment, equipment items and a preset, filters the Training
   exercise list with the preset and an item, clears it after a reload, and checks
-  that a session focused on the custom goal with the Park preset offers no fitting
-  exercise until "Show all" and records the timed exercise in seconds, and that the
-  test day covers only the custom goal with a target. The accessibility audit scans
-  Vigla's entry and signed-in screens, the Exercises view, the session start, the
-  exercise picker, a running session with a set being entered, the past-session form
-  and the equipment and exercise sheets.
+  that a session started from Today, focused on the custom goal with the Park preset,
+  offers no fitting exercise until a search shows the match outside the filters,
+  records the timed exercise in seconds and keeps Save set above the tab bar after
+  several sets, and that the test day covers only the custom goal with a target. The
+  first flow also checks the focused heading of each test, a typed time that wins
+  over a running stopwatch and survives a reload, and typed reps. The accessibility
+  audit scans Vigla's entry and signed-in screens, the Exercises view, the session
+  start, the exercise picker with hidden matches, a running session with its sections
+  open, the session detail, the set sheet with the void confirmation, the
+  past-session form, the test day with the stopwatch and with a typed time, and the
+  equipment and exercise sheets.

@@ -333,13 +333,21 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   Finish at last set or Discard for one left open; correcting and voiding saved sets),
   session focus, the exercise picker (focus, equipment, grouped by goal, search, show
   all), a unit per exercise, and the past-session form.
+- **Training-day UX review (F1–F15):** unsaved set and test-day input kept on the
+  device; an explicit stopwatch or typed-time source; typed reps that start empty;
+  the set entry first with the next set ready after Save set; the load and amount
+  cleared when the exercise changes; a session detail view to correct or void sets of
+  any session; a confirmed void; Finish at last set dropping an unsaved set; wrapping
+  history rows; the past-session picker without today's equipment and hidden search
+  matches offered; Start, Continue and Log past session on Today and every Training
+  view; test-day navigation (top and focused heading, skip moves on, the summary opens
+  a test); a "refused" sync warning with readable details; 44 px hit areas.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
 
 ### Remaining
 
-- **Phase 3:** correcting or voiding sets of finished sessions from the session list
-  (the running session's sets can be corrected); session notes.
+- **Phase 3:** session notes.
 - **Phase 4:** choosing the anchor week in the UI (the cadence is editable; a
   change continues from the last counted test week or starts this week); creating variant tracks, revising a protocol
   and renaming or archiving metrics in the UI.

@@ -49,6 +49,17 @@ async function expectNoHorizontalScroll(page: Page) {
   expect(wide, `${page.url()} overflows horizontally`).toEqual([]);
 }
 
+/** Visible on the first screen and not covered by the fixed tab bar. */
+async function expectAboveTabs(page: Page, name: string) {
+  const box = await page.getByRole("button", { name, exact: true }).boundingBox();
+  const tabs = await page.locator(".tabs").boundingBox();
+
+  expect(box, `${name} is rendered`).not.toBeNull();
+  expect(box!.y + box!.height, `${name} is above the tab bar`).toBeLessThanOrEqual(
+    tabs?.y ?? page.viewportSize()!.height,
+  );
+}
+
 test("Vigla records a test day, works offline and syncs a correction to another device", async ({
   browser,
   baseURL,
@@ -93,15 +104,26 @@ test("Vigla records a test day, works offline and syncs a correction to another 
       await group.getByRole("button").last().click();
     await page.getByRole("button", { name: "Save & next" }).click();
 
-    await expect(page.getByRole("heading", { name: "Max hang" })).toBeVisible();
+    // The next test starts at its top with its heading focused.
+    await expect(page.getByRole("heading", { name: "Max hang" })).toBeFocused();
+    // A typed time is recorded as typed, even while the stopwatch runs.
+    await page.getByRole("button", { name: "Start", exact: true }).click();
+    await page.getByRole("button", { name: "Enter time" }).click();
     await page.getByLabel("Result in seconds").fill("42");
+    // The attempt survives a reload.
+    await page.reload();
+    await expect(page.getByLabel("Result in seconds")).toHaveValue("42");
     await page.getByRole("button", { name: "Save & next" }).click();
 
-    await expect(page.getByRole("heading", { name: "Max pull-ups" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Max pull-ups" })).toBeFocused();
     await expectNoHorizontalScroll(page);
+    // Reps start empty, so finishing without any is refused; they can be typed and counted.
+    await page.getByRole("button", { name: "Finish" }).click();
+    await expect(page.getByRole("alert")).toContainText("Enter the reps");
+    await page.getByLabel("Reps").fill("6");
 
-    for (let rep = 0; rep < 8; rep++) await page.getByRole("button", { name: "+1 rep" }).click();
-    await expect(page.getByLabel("Reps")).toHaveText("8");
+    for (let rep = 0; rep < 2; rep++) await page.getByRole("button", { name: "+1 rep" }).click();
+    await expect(page.getByLabel("Reps")).toHaveValue("8");
     await page.getByRole("button", { name: "Finish" }).click();
 
     await expect(page.getByRole("heading", { name: /^Test day, / })).toBeVisible();
@@ -197,14 +219,15 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
 
   // A live session: Start writes the start now, each set is saved on its own.
   await page.getByRole("link", { name: "Training" }).click();
-  await page.getByRole("button", { name: "+ Start session" }).click();
+  // A double tap starts one session.
+  await page.getByRole("button", { name: "Start session" }).dblclick();
+  await expect(page.getByText(/^Session running since \d\d:\d\d$/)).toBeVisible();
+  // Before the first set the focus is open; it narrows the picker.
   await page
     .getByRole("group", { name: "Session focus" })
     .getByRole("button", { name: "Hang" })
     .click();
-  // A double tap starts one session.
-  await page.getByRole("button", { name: "Start session" }).dblclick();
-  await expect(page.getByText(/^Session running since \d\d:\d\d$/)).toBeVisible();
+  await expect(page.getByText("Focus: Hang")).toBeVisible();
   // The picker lists the focus goal's exercises; the exercise decides the unit.
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Choose exercise" });
@@ -217,9 +240,11 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByLabel("Note").fill("slow");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 1 saved")).toBeVisible();
-  // A new set starts with the previous exercise; invalid input is explained, never saved.
-  await page.getByRole("button", { name: "+ Add set" }).click();
+  // The next set is open at once with the same exercise and load, ready for the reps.
   await expect(page.getByRole("button", { name: "Exercise: Scap pulls" })).toBeVisible();
+  await expect(page.getByLabel("Extra load, kg")).toHaveValue("5");
+  await expect(page.getByLabel("Reps", { exact: true })).toBeFocused();
+  // Invalid input is explained, never saved.
   await page.getByLabel("Reps", { exact: true }).fill("15000");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByRole("alert")).toContainText("Set 2: enter reps from 0 to 10000");
@@ -227,10 +252,18 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 2 saved")).toBeVisible();
 
-  // The running session lives in the log and survives a reload.
+  // The running session lives in the log and survives a reload, as does a set being typed.
+  await page.getByLabel("Reps", { exact: true }).fill("4");
   await page.reload();
   await expect(page.getByText(/^Session running since /)).toBeVisible();
   await expect(page.getByRole("heading", { name: /^2 sets · \d+ min$/ })).toBeVisible();
+  await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("4");
+  // Changing the exercise drops the load typed for the previous one.
+  await page.getByRole("button", { name: "Exercise: Scap pulls" }).click();
+  await picker.getByRole("button", { name: /^Dead hang full · seconds$/ }).click();
+  await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue("");
+  await expect(page.getByLabel("Extra load, kg")).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel" }).click();
   // A saved set can still be corrected.
   await page.getByRole("button", { name: /^2\. Scap pulls/ }).click();
   await sheet.getByLabel("Reps", { exact: true }).fill("8");
@@ -247,9 +280,21 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(session).toContainText("RPE 7");
   await expect(session).toContainText("edited");
 
+  // A finished session opens from the history; its sets are corrected or voided there.
+  await page.getByRole("link", { name: /show sets$/ }).click();
+  await page.getByRole("button", { name: /^1\. Scap pulls/ }).click();
+  await sheet.getByRole("button", { name: "Void set…" }).click();
+  await expect(sheet).toContainText("Void Scap pulls, 8 reps · +5 kg · RPE 7?");
+  await sheet.getByRole("button", { name: "Void set", exact: true }).click();
+  await expect(page.getByText("Set voided")).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /^1\. Scap pulls .* 8 reps · \+5 kg · edited$/ }),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: /^2\. / })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back" }).click();
+
   // A past session is still logged at once, with its length.
-  await page.getByRole("button", { name: "+ Start session" }).click();
-  await page.getByRole("link", { name: "Log past session" }).click();
+  await page.getByRole("button", { name: "Log past session" }).click();
   await page.getByLabel("Minutes").fill("25");
   await page.getByRole("button", { name: "Set 1 exercise: Choose exercise" }).click();
   await picker.getByLabel("Search").fill("push");
@@ -262,13 +307,13 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByRole("heading", { name: "Selected day" })).toBeVisible();
   await page.getByRole("button", { name: "Show all" }).click();
   await page.getByRole("button", { name: "Distribution" }).click();
-  // Full sets count 1, half ones 0.5.
+  // Full sets count 1, half ones 0.5; the voided set no longer counts.
   await expect(page.locator(".bar").filter({ hasText: "Max hang" }).locator(".hd b")).toHaveText(
-    "2",
+    "1",
   );
   await expect(
     page.locator(".bar").filter({ hasText: "Deep squat form" }).locator(".hd b"),
-  ).toHaveText("1");
+  ).toHaveText("0.5");
 
   await page.getByRole("link", { name: "Today" }).click();
   // A double tap starts one test day; a second one would stay open after completing.
@@ -278,7 +323,13 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   for (const group of await page.locator(".o3").all())
     await group.getByRole("button").first().click();
   await page.getByRole("button", { name: "Save & next" }).click();
+  await page.getByRole("button", { name: "Enter time" }).click();
   await page.getByLabel("Result in seconds").fill("30");
+  await page.getByRole("button", { name: "Finish" }).click();
+  // The summary opens a single test to change it.
+  await page.getByRole("button", { name: "2. Max hang" }).click();
+  await expect(page.getByRole("heading", { name: "Max hang" })).toBeFocused();
+  await expect(page.getByLabel("Result in seconds")).toHaveValue("30");
   await page.getByRole("button", { name: "Finish" }).click();
   await page.getByRole("button", { name: "Complete test day" }).click();
   await expect(
@@ -479,9 +530,14 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     await page.getByRole("button", { name: "Clear" }).click();
     await expect(status).toHaveText(/^No filter: /);
 
-    // A session focused on L-sit with the Park equipment offers only fitting exercises.
-    await page.getByRole("button", { name: "Sessions" }).click();
-    await page.getByRole("button", { name: "+ Start session" }).click();
+    // Today starts a session at once. Focused on L-sit with the Park equipment, the
+    // picker offers only fitting exercises.
+    await page.getByRole("link", { name: "Today" }).click();
+    await page.getByRole("button", { name: "Start session" }).click();
+    await expect(page).toHaveURL(/\/vigla\/training\/log$/);
+    await expect(page.getByRole("button", { name: "Save set" })).toBeVisible();
+    await expectAboveTabs(page, "Save set");
+    await page.getByText("Equipment today").click();
     await page
       .getByRole("group", { name: "Equipment presets" })
       .getByRole("button", { name: "Park" })
@@ -490,26 +546,39 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
       .getByRole("group", { name: "Session focus" })
       .getByRole("button", { name: "L-sit" })
       .click();
-    await page.getByRole("button", { name: "Start session" }).click();
     await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
     const picker = page.getByRole("dialog", { name: "Choose exercise" });
     // Box L-sit needs a box, which Park lacks.
     await expect(picker.getByText("No exercise fits.")).toBeVisible();
-    await picker.getByRole("button", { name: "Show all" }).click();
+    await picker.getByLabel("Search").fill("box l");
+    await expect(picker.getByText("1 match outside your filters")).toBeVisible();
+    await picker.getByRole("button", { name: "Show", exact: true }).click();
     await picker.getByRole("button", { name: /^Box L-sit full · seconds$/ }).click();
     await expect(page.getByLabel("Seconds", { exact: true })).toBeVisible();
     await page.getByLabel("Seconds", { exact: true }).fill("12");
     await expectNoHorizontalScroll(page);
     await page.getByRole("button", { name: "Save set" }).click();
     await expect(page.getByRole("button", { name: /^1\. Box L-sit 12 s$/ })).toBeVisible();
+
+    // The next set stays at the top, clear of the tab bar, also after more sets.
+    for (const seconds of ["10", "9", "8"]) {
+      await page.getByLabel("Seconds", { exact: true }).fill(seconds);
+      await page.getByRole("button", { name: "Save set" }).click();
+      await expect(page.getByText(/^Set \d saved$/)).toBeVisible();
+    }
+
+    await expectAboveTabs(page, "Save set");
+    await expect(page.getByText("Earlier sets (1)")).toBeVisible();
     await expectNoHorizontalScroll(page);
     await page.getByRole("button", { name: "Finish session" }).click();
     await expect(page.getByText(/^Session finished · /)).toBeVisible();
+    await expectNoHorizontalScroll(page);
 
     // The test day covers the custom goal with a target, not the one without.
     await page.getByRole("link", { name: "Today" }).click();
     await page.getByRole("button", { name: "Start test day" }).click();
     await expect(page.getByRole("heading", { name: "L-sit" })).toBeVisible();
+    await page.getByRole("button", { name: "Enter time" }).click();
     await page.getByLabel("Result in seconds").fill("12");
     await page.getByRole("button", { name: "Finish" }).click();
     await expect(page.getByRole("heading", { name: /^Test day, / })).toBeVisible();

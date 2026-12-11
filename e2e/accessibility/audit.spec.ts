@@ -203,6 +203,8 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await expect(page.getByRole("button", { name: "Start test day" })).toBeVisible();
   await scan(page, info, "today");
   await page.getByRole("button", { name: "Start test day" }).click();
+  await scan(page, info, "test-day-stopwatch");
+  await page.getByRole("button", { name: "Enter time" }).click();
   await page.getByLabel("Result in seconds").fill("40");
   await scan(page, info, "test-day");
   await page.getByRole("button", { name: "Finish" }).click();
@@ -215,7 +217,7 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await page.getByRole("button", { name: "Exercises" }).click();
   await scan(page, info, "training-exercises");
   await page.getByRole("button", { name: "Sessions" }).click();
-  await page.getByRole("button", { name: "+ Start session" }).click();
+  await page.goto("/vigla/training/log");
   await page
     .getByRole("group", { name: "Session focus" })
     .getByRole("button", { name: "Hang" })
@@ -224,16 +226,25 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await page.getByRole("button", { name: "Start session" }).click();
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   await expect(page.getByRole("dialog", { name: "Choose exercise" })).toBeVisible();
+  await page.getByLabel("Search").fill("push");
   await scan(page, info, "exercise-picker");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByLabel("Search").fill("dead hang");
   await page.getByRole("button", { name: /^Dead hang full · seconds$/ }).click();
   await page.getByLabel("Seconds", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Save set" }).click();
-  await page.getByRole("button", { name: "+ Add set" }).click();
+  await expect(page.getByText("Set 1 saved")).toBeVisible();
+  await page.getByText("Equipment today").click();
   await scan(page, info, "session-running");
-  await page.getByRole("button", { name: "Cancel" }).click();
   await page.getByRole("button", { name: "Finish session" }).click();
-  await page.getByRole("button", { name: "+ Start session" }).click();
-  await page.getByRole("link", { name: "Log past session" }).click();
+  await page.getByRole("link", { name: /show sets$/ }).click();
+  await scan(page, info, "session-detail");
+  await page.getByRole("button", { name: /^1\. Dead hang/ }).click();
+  await page.getByRole("button", { name: "Void set…" }).click();
+  await scan(page, info, "set-sheet");
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Log past session" }).click();
   await scan(page, info, "past-session");
   await page.getByRole("link", { name: "Manage", exact: true }).click();
   await page.getByRole("button", { name: "+ Add equipment" }).click();
