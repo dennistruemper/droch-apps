@@ -64,6 +64,46 @@ export function formatValue(value: number) {
   return Number.isInteger(value) ? String(value) : value.toFixed(1);
 }
 
+/**
+ * A track unit in words that agree with the number: "1 rep", "2 reps", "1 point",
+ * "8 points"; seconds stay "s". Without a value, the plural for column headings.
+ */
+export function unitText(unit: string, value?: number) {
+  const one = value !== undefined && Math.abs(value) === 1;
+
+  if (unit === "reps") return one ? "rep" : "reps";
+
+  if (unit === "pts") return one ? "point" : "points";
+
+  return unit;
+}
+
+/** "8 reps", "1 rep", "42 s", "6 points". */
+export const valueText = (value: number, unit: string) =>
+  `${formatValue(value)} ${unitText(unit, value)}`;
+
+/** "+1 rep", "−3 s", "±0 points". */
+export const signedText = (value: number, unit: string) =>
+  `${signed(value)} ${unitText(unit, value)}`;
+
+/** "Mar 3", with the year when it is not the year of `today`. */
+export const dateText = (date: string, today: string) =>
+  date.slice(0, 4) === today.slice(0, 4) ? monthDay(date) : monthDayYear(date);
+
+/** "↑2", "↓1.5" or "→": the arrows of a change, as on Today. */
+export function arrowText(value: number) {
+  if (value > 0) return `↑${formatValue(value)}`;
+
+  return value < 0 ? `↓${formatValue(Math.abs(value))}` : "→";
+}
+
+/** The spoken form of a change arrow: "up 2", "down 1.5", "unchanged". */
+export function arrowLabel(value: number) {
+  if (value > 0) return `up ${formatValue(value)}`;
+
+  return value < 0 ? `down ${formatValue(Math.abs(value))}` : "unchanged";
+}
+
 /** The device's local calendar date. */
 export function localToday(now = Date.now()) {
   const date = new Date(now);

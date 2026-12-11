@@ -84,6 +84,20 @@ describe("today's equipment", () => {
     expect(filter.shown.length + filter.hidden.length).toBe(exercisePresets.length);
   });
 
+  it("shows only exercises that need nothing for Floor only", () => {
+    const projection = project([
+      ...base,
+      ...phone([{ type: "equipment.today-set", payload: { equipmentIds: [], floorOnly: true } }]),
+    ]);
+
+    const filter = filterExercises(projection, today);
+    expect(filter.active).toBe(true);
+    expect(filter.shown.map((exercise) => exercise.name)).toContain("Push-ups");
+    expect(filter.shown.every((exercise) => exercise.equipment.length === 0)).toBe(true);
+    expect(filter.hidden.map((exercise) => exercise.name)).toContain("Pull-ups");
+    expect(todayEquipment(projection, today)).toMatchObject({ floorOnly: true, equipmentIds: [] });
+  });
+
   it("applies a selection only on the day it was made", () => {
     const projection = project([
       ...base,
@@ -94,10 +108,15 @@ describe("today's equipment", () => {
     ]);
 
     expect(todayEquipment(projection, "2026-12-09")).toEqual({
+      floorOnly: false,
       equipmentIds: ["bar"],
       presetId: "gym",
     });
-    expect(todayEquipment(projection, today)).toEqual({ equipmentIds: [], presetId: null });
+    expect(todayEquipment(projection, today)).toEqual({
+      floorOnly: false,
+      equipmentIds: [],
+      presetId: null,
+    });
   });
 
   it("uses the last selection by HLC, whatever order devices sync in", () => {

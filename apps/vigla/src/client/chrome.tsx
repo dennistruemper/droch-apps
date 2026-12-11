@@ -1,14 +1,39 @@
-import { createEffect, createMemo, createSignal, For, Show, useContext } from "solid-js";
+import {
+  createContext,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+  useContext,
+} from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { useLocation } from "@solidjs/router";
-import { deviceOf } from "../domain/index.ts";
+import { useLocation, useNavigate } from "@solidjs/router";
+import { parseHlc } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
 import { isFinalRejection } from "../contracts/index.ts";
-import { monthDay, rejectionText, relativeTime } from "./format.ts";
-import { refusedDetails, syncLabel, syncSummary } from "./sync-status.ts";
+import { rejectionText, relativeTime } from "./format.ts";
+import { refusedDetails, syncLabel, syncState, syncSummary } from "./sync-status.ts";
 
-/** A bottom sheet on the native modal dialog: focus containment, Escape and backdrop close. */
+const SheetContext = createContext<{ setChanged: (changed: boolean) => void } | null>(null);
+
+/**
+ * A form inside a sheet reports whether it holds unsaved changes. Closing the sheet
+ * (Close, Escape or the backdrop) then asks before the changes are lost.
+ */
+export function useSheetChanges(changed: () => boolean) {
+  const sheet = useContext(SheetContext);
+
+  createEffect(changed, (value) => sheet?.setChanged(value));
+  onSettled(() => () => sheet?.setChanged(false));
+}
+
+/**
+ * A bottom sheet on the native modal dialog: focus containment, a visible Close, and
+ * Escape and backdrop close. With unsaved changes every way of closing asks first.
+ */
 export function Sheet(props: {
   open: boolean;
   title: string;
@@ -16,6 +41,39 @@ export function Sheet(props: {
   children: JSX.Element;
 }) {
   let dialog: HTMLDialogElement | undefined;
+  let keep: HTMLButtonElement | undefined;
+  // Read at the tap, not a signal still waiting for a flush.
+  let changed = false;
+  const [asking, setAsking] = createSignal(false);
+
+  const sheet = {
+    setChanged(value: boolean) {
+      changed = value;
+
+      if (!value) setAsking(false);
+    },
+  };
+
+  function requestClose() {
+    if (!changed) {
+      props.onClose();
+
+      return;
+    }
+
+    setAsking(true);
+    // Show the question at the top of the sheet, with its safe choice focused.
+    requestAnimationFrame(() => {
+      if (dialog) dialog.scrollTop = 0;
+      keep?.focus();
+    });
+  }
+
+  function discard() {
+    changed = false;
+    setAsking(false);
+    props.onClose();
+  }
 
   createEffect(
     () => props.open,
@@ -24,6 +82,11 @@ export function Sheet(props: {
 
       if (open && !dialog.open) dialog.showModal();
       else if (!open && dialog.open) dialog.close();
+
+      if (!open) {
+        changed = false;
+        setAsking(false);
+      }
     },
   );
 
@@ -34,15 +97,47 @@ export function Sheet(props: {
       ref={(element) => {
         dialog = element;
       }}
+      onCancel={(event) => {
+        // Escape asks first when there are unsaved changes.
+        event.preventDefault();
+        requestClose();
+      }}
       onClose={() => props.onClose()}
       onClick={(event) => {
-        if (event.target === event.currentTarget) props.onClose();
+        if (event.target === event.currentTarget) requestClose();
       }}
     >
       <div class="grab" aria-hidden="true" />
-      <h3>{props.title}</h3>
+      <div class="sheet-head">
+        <h3>{props.title}</h3>
+        <button type="button" class="ghost compact" onClick={requestClose}>
+          Close
+        </button>
+      </div>
+      <Show when={asking()}>
+        <div class="confirm stack" role="alert">
+          <p>Discard your changes?</p>
+          <div class="row">
+            <button type="button" class="grow" onClick={discard}>
+              Discard changes
+            </button>
+            <button
+              type="button"
+              class="ghost grow"
+              ref={(element) => {
+                keep = element;
+              }}
+              onClick={() => setAsking(false)}
+            >
+              Keep editing
+            </button>
+          </div>
+        </div>
+      </Show>
       <Show when={props.open}>
-        <div class="sheet-body">{props.children}</div>
+        <SheetContext value={sheet}>
+          <div class="sheet-body">{props.children}</div>
+        </SheetContext>
       </Show>
     </dialog>
   );
@@ -60,11 +155,14 @@ export function SyncPill(props: { onOpen: () => void }) {
       online: !offline(),
     });
 
+  const failing = () => vigla.sync().status.kind === "backoff";
+
   return (
     <button
       type="button"
-      class={{ pill: true, off: offline(), warn: vigla.unseenRefused() > 0 }}
+      class={{ pill: true, off: offline() || failing(), warn: vigla.unseenRefused() > 0 }}
       aria-label={`Sync status: ${label()}`}
+      title={`Last successful sync ${relativeTime(vigla.sync().lastSyncedAt, vigla.now())}`}
       onClick={() => props.onOpen()}
     >
       <span class="dot" aria-hidden="true" />
@@ -73,18 +171,20 @@ export function SyncPill(props: { onOpen: () => void }) {
   );
 }
 
-/** Devices that wrote to this log, from the device part of each event's HLC. */
+/**
+ * Devices that wrote to this log and when each last wrote, from the HLC of each
+ * event: its record time, not the domain time a past session was logged for.
+ */
 function devices(records: readonly StoredRecord[]) {
-  const latest = new Map<string, string>();
+  const latest = new Map<string, number>();
 
   for (const record of records) {
-    const device = deviceOf(record.event.id);
+    const hlc = parseHlc(record.event.id);
 
-    if (device && (latest.get(device) ?? "") < record.event.occurredAt)
-      latest.set(device, record.event.occurredAt);
+    if (hlc && (latest.get(hlc.deviceId) ?? 0) < hlc.wall) latest.set(hlc.deviceId, hlc.wall);
   }
 
-  return [...latest].sort(([, a], [, b]) => (a < b ? 1 : -1));
+  return [...latest].sort(([, a], [, b]) => b - a);
 }
 
 export function SyncSheet(props: { open: boolean; onClose: () => void }) {
@@ -110,24 +210,20 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
   return (
     <Sheet open={props.open} title="Sync" onClose={props.onClose}>
       <article class="stack strong">
-        <b>
-          {vigla.sync().status.kind === "signed-out"
-            ? "Signed out"
-            : vigla.sync().status.kind === "outdated-client"
-              ? "Update needed"
-              : offline()
-                ? "Offline"
-                : vigla.sync().status.kind === "syncing"
-                  ? "Syncing…"
-                  : "Online"}
-        </b>
-        <span>{syncSummary(vigla.pending(), notSynced().length)}</span>
+        <b>{syncState(vigla.sync().status.kind, !offline())}</b>
+        <span>Signed in as {vigla.user.name}</span>
+        <span>
+          {syncSummary(vigla.pending(), notSynced().length, vigla.sync().status.kind === "backoff")}
+        </span>
         <small>
           Last successful sync {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}
           {offline() ? ". Syncs automatically when the connection returns." : "."}
         </small>
-        <Show when={vigla.sync().status.kind === "backoff" && vigla.sync().error}>
-          <small>{vigla.sync().error} Retrying automatically.</small>
+        <Show when={vigla.sync().status.kind === "backoff"}>
+          <small>
+            {vigla.sync().error ? `${vigla.sync().error} ` : ""}The server cannot be reached;
+            retrying automatically.
+          </small>
         </Show>
         <Show when={vigla.sync().status.kind === "outdated-client"}>
           <small>The server uses a newer version. Reload the app to keep syncing.</small>
@@ -207,8 +303,8 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
               </span>
               <small>
                 {device[0] === vigla.deviceId()
-                  ? `${vigla.pending()} pending`
-                  : `last change ${monthDay(device[1].slice(0, 10))}`}
+                  ? `${vigla.pending()} pending · last change ${relativeTime(device[1], vigla.now())}`
+                  : `last change ${relativeTime(device[1], vigla.now())}`}
               </small>
             </div>
           )}
@@ -217,13 +313,16 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
       <button
         type="button"
         disabled={offline() || vigla.sync().status.kind === "syncing"}
+        aria-describedby="vigla-sync-now-reason"
         onClick={() => vigla.syncNow()}
       >
         Sync now
       </button>
-      <button type="button" class="ghost" onClick={() => props.onClose()}>
-        Close
-      </button>
+      <Show when={offline() || vigla.sync().status.kind === "syncing"}>
+        <small id="vigla-sync-now-reason">
+          {offline() ? "Sync now needs a connection." : "Syncing right now."}
+        </small>
+      </Show>
     </Sheet>
   );
 }
@@ -271,6 +370,8 @@ function TabIcon(props: { label: string }) {
 export function Screen(props: {
   title?: string;
   back?: string;
+  /** Back returns to the previous Vigla screen when there is one, else to `back`. */
+  backHistory?: boolean;
   full?: boolean;
   /** The content has its own h1, so the top bar title stays plain text. */
   ownHeading?: boolean;
@@ -278,7 +379,14 @@ export function Screen(props: {
 }) {
   const vigla = useContext(ViglaContext);
   const location = useLocation();
+  const navigate = useNavigate();
   const [syncOpen, setSyncOpen] = createSignal(false);
+
+  // Count the screens visited in this app, so Back knows whether history stays inside it.
+  createEffect(
+    () => location.pathname + location.search,
+    (path) => vigla.visited(path),
+  );
 
   return (
     <>
@@ -298,7 +406,18 @@ export function Screen(props: {
           >
             {(back) => (
               <>
-                <a class="back" href={back()} aria-label="Back">
+                <a
+                  class="back"
+                  href={back()}
+                  aria-label="Back"
+                  onClick={(event) => {
+                    if (!props.backHistory) return;
+                    event.preventDefault();
+
+                    if (vigla.canGoBack()) history.back();
+                    else navigate(back());
+                  }}
+                >
                   ‹
                 </a>
                 <Show when={!props.ownHeading} fallback={<span class="title">{props.title}</span>}>

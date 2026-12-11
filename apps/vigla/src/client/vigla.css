@@ -974,7 +974,8 @@
 
 .vigla .ringwatch {
   position: relative;
-  width: min(240px, 70vw);
+  /* Short phones (320 × 640) keep Start in view below the ring. */
+  width: min(240px, 70vw, 32dvh);
   aspect-ratio: 1;
   margin: 0 auto;
 }
@@ -1285,6 +1286,11 @@
   content: "▾" / "";
 }
 
+/* A fold has one marker, the triangle before its label; no chevron after it. */
+.vigla details.fold > summary::after {
+  content: none;
+}
+
 .vigla details.fold[open] {
   padding-bottom: var(--space-md);
 }
@@ -1429,4 +1435,150 @@
 .score-target input[type="range"] {
   width: 100%;
   accent-color: currentColor;
+}
+
+/* --- Sheet header: title and an always visible Close --- */
+.vigla .sheet-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.vigla .sheet-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
+ * Disabled buttons look muted, not like a dashed outline of an active one; the reason
+ * is written next to them. Scoped to Vigla: the shared rule keeps full opacity.
+ */
+.vigla button:disabled,
+.vigla [role="button"][aria-disabled="true"] {
+  border-color: color-mix(in srgb, var(--color-fg) 35%, var(--color-bg)) !important;
+  background: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg));
+  color: color-mix(in srgb, var(--color-fg) 55%, var(--color-bg));
+  box-shadow: none;
+  cursor: not-allowed;
+  transform: none;
+}
+
+/* --- Training week strip and lists --- */
+.vigla .week-nav {
+  justify-content: space-between;
+}
+
+.vigla .plain-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.vigla .plain-list li {
+  min-height: 32px;
+}
+
+.vigla .goal-row.archived {
+  color: color-mix(in srgb, var(--color-fg) 70%, var(--color-bg));
+}
+
+/* Change since an older result names its date on its own line. */
+.vigla .since {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.vigla .mini a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vigla .bar .hd span {
+  font-weight: 400;
+}
+
+/* --- Goal sheet and page --- */
+.vigla .criteria {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: var(--font-size-sm);
+}
+
+.vigla .protocol {
+  font-size: var(--font-size-sm);
+}
+
+.vigla .chips a.chip {
+  color: inherit;
+  text-decoration: none;
+}
+
+.vigla table.results td,
+.vigla table.rubric-history td {
+  vertical-align: middle;
+}
+
+.vigla table.results td.act {
+  width: 1%;
+  white-space: nowrap;
+  text-align: right;
+}
+
+.vigla table.rubric-history th,
+.vigla table.rubric-history td {
+  text-align: center;
+}
+
+.vigla table.rubric-history th:first-child,
+.vigla table.rubric-history td:first-child {
+  text-align: left;
+}
+
+@media (max-width: 359px) {
+  .vigla .chart text {
+    font-size: 11px;
+  }
+}
+
+.vigla .chips a.chip {
+  min-height: 32px;
+}
+
+/* Shared sign-in: going back a step is secondary to Sign in or Save name. */
+.vigla .account-actions button.secondary {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  box-shadow: none;
+}
+
+/* No colour transition while the app starts in its saved theme. */
+html[data-booting] body,
+html[data-booting] body * {
+  transition: none !important;
+}
+
+/*
+ * Short phones (320 × 640): the test with a stopwatch keeps Start in view above the
+ * Skip and Finish bar, with a smaller ring and tighter spacing.
+ */
+@media (max-height: 700px) {
+  .vigla main.full:has(.ringwatch) {
+    gap: var(--space-sm);
+    padding-top: var(--space-sm);
+  }
+
+  .vigla .ringwatch {
+    width: min(240px, 70vw, 26dvh);
+  }
+
+  .vigla .ringwatch .t b {
+    font-size: 1.9rem;
+  }
 }

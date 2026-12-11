@@ -9,6 +9,8 @@ import type { Field } from "./session-model.ts";
  */
 export type Model = {
   date: string;
+  /** "HH:MM", or empty when the start time is not known. */
+  time: string;
   minutes: string;
   /** Stable keys keep focus in a row while others change. */
   rows: SetRow[];
@@ -18,6 +20,7 @@ export type Model = {
 
 export type Message =
   | { kind: "date"; text: string }
+  | { kind: "time"; text: string }
   | { kind: "minutes"; text: string }
   | { kind: "row-input"; key: string; field: Field; text: string }
   | { kind: "row-pick"; key: string; exerciseId: string }
@@ -48,6 +51,7 @@ const row = (
 
 const fresh = (today: string): Model => ({
   date: today,
+  time: "",
   minutes: defaultMinutes,
   rows: [row(1)],
   nextKey: 2,
@@ -55,10 +59,12 @@ const fresh = (today: string): Model => ({
 });
 
 /** The form as kept on the device; keys are given again when it is restored. */
-export type StoredForm = { date: string; minutes: string; rows: SetInput[] };
+export type StoredForm = { date: string; time: string; minutes: string; rows: SetInput[] };
 
 const storedFormSchema = z.object({
   date: z.string().max(10),
+  // Forms stored before the start time existed have none.
+  time: z.string().max(5).default(""),
   minutes: z.string().max(10),
   rows: z
     .array(
@@ -83,6 +89,7 @@ export function parseStoredForm(value: unknown): StoredForm | null {
 
 const formOf = (model: Model): StoredForm => ({
   date: model.date,
+  time: model.time,
   minutes: model.minutes,
   rows: model.rows.map(({ key: _key, ...input }) => input),
 });
@@ -101,6 +108,7 @@ export function init(today: string, stored: StoredForm | null = null): Model {
 
   return {
     date: stored.date,
+    time: stored.time,
     minutes: stored.minutes,
     rows: stored.rows.map((input, index) => row(index + 1, input)),
     nextKey: stored.rows.length + 1,
@@ -117,6 +125,8 @@ export function update(model: Model, message: Message): Model {
   switch (message.kind) {
     case "date":
       return { ...model, date: message.text };
+    case "time":
+      return { ...model, time: message.text };
     case "minutes":
       return { ...model, minutes: message.text };
     case "row-input":

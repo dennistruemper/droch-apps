@@ -29,7 +29,10 @@ describe("goal chart", () => {
     expect(chart.revisions[0]!.x).toBeGreaterThan(series!.points[0]!.x);
     expect(chart.revisions[0]!.x).toBeLessThan(series!.points[1]!.x);
     expect(series!.target!.y).toBeLessThan(series!.points[2]!.y);
-    expect(chart.months.map((month) => month.label)).toEqual(["Oct", "Dec", "Feb", "Apr", "Jun"]);
+    // The first label is the month of the first point, starting at the axis.
+    expect(chart.months[0]).toEqual({ x: chart.left, label: "Sep" });
+    expect(chart.months[0]!.x).toBeLessThanOrEqual(series!.points[0]!.x);
+    expect(chart.months.map((month) => month.label)).toEqual(["Sep", "Nov", "Jan", "Mar", "May"]);
   });
 
   it("draws an empty goal without results", () => {

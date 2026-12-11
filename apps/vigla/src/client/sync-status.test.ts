@@ -43,6 +43,14 @@ describe("refused changes in the sync status", () => {
     expect(syncSummary(3, 1)).toBe("3 changes saved on this device, not yet synced.");
   });
 
+  it("never says synced while the server cannot be reached, even with nothing pending", () => {
+    const failing = { status: "backoff", pending: 0, refused: 0, online: true };
+
+    expect(syncLabel(failing)).toBe("Sync unavailable");
+    expect(syncLabel({ ...failing, pending: 2 })).toBe("Sync unavailable · 2 unsynced");
+    expect(syncSummary(0, 0, true)).not.toMatch(/synced\.$/);
+  });
+
   it("describes a refused set well enough to enter it again", () => {
     expect(
       refusedDetails(

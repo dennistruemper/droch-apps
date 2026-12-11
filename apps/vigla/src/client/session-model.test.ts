@@ -3,6 +3,8 @@ import {
   canSave,
   hasInput,
   init,
+  keepEntry,
+  parseStoredEntries,
   parseStoredEntry,
   storedEntry,
   update,
@@ -509,6 +511,32 @@ describe("the set being entered survives a reload", () => {
     expect(parseStoredEntry("broken")).toBeNull();
     expect(storedEntry(update(init(session), { kind: "cancel-set" }).model, session)).toBeNull();
     expect(storedEntry(init(session), null)).toBeNull();
+  });
+
+  it("keeps entries per session, so another session or none never drops them", () => {
+    const typed = update(init(session), { kind: "input", field: "rpe", text: "8" }).model;
+    const other = running({ id: "s2" });
+    const stored = keepEntry([], typed, session);
+
+    // A screen with no session, or with another one and nothing typed, leaves it alone.
+    expect(keepEntry(stored, init(null), null)).toEqual(stored);
+    const both = keepEntry(stored, update(init(other), { kind: "cancel-set" }).model, other);
+    expect(both.map((item) => item.sessionId)).toEqual(["s1"]);
+
+    const restored = parseStoredEntries(JSON.parse(JSON.stringify(both)));
+    expect(
+      init(
+        session,
+        restored.find((item) => item.sessionId === "s1"),
+      ).entry,
+    ).toEqual(typed.entry);
+    // Clearing this session's entry removes only its own.
+    const withOther = keepEntry(both, init(other), other);
+    const cleared = keepEntry(withOther, { ...typed, entry: null }, session);
+    expect(cleared.map((item) => item.sessionId)).toEqual(["s2"]);
+    // A single entry from before entries were kept per session still restores.
+    expect(parseStoredEntries(storedEntry(typed, session))).toHaveLength(1);
+    expect(parseStoredEntries([{ sessionId: "s1", entry: { amount: 8 } }])).toEqual([]);
   });
 });
 

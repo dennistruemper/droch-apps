@@ -50,15 +50,17 @@ export function SessionDetail() {
             <section>
               <h2>{longDay(localDate(current().startedAt))}</h2>
               <p class="note">
-                {clockTime(current().startedAt)}
-                {running()
-                  ? " · running"
-                  : ` – ${clockTime(sessionEnd(vigla.projection(), current()))} · ${minutesText(
-                      minutesBetween(
-                        current().startedAt,
-                        sessionEnd(vigla.projection(), current()),
-                      ),
-                    )}`}
+                {(() => {
+                  const end = sessionEnd(vigla.projection(), current());
+                  const length = minutesText(minutesBetween(current().startedAt, end));
+
+                  if (running()) return `${clockTime(current().startedAt)} · running`;
+
+                  // A past session logged without a start time shows only its length.
+                  return current().timeKnown
+                    ? `${clockTime(current().startedAt)} – ${clockTime(end)} · ${length}`
+                    : `${length}, start time not given`;
+                })()}
               </p>
             </section>
             <Show when={running()}>
@@ -81,7 +83,8 @@ export function SessionDetail() {
                           {index() + 1}. {exerciseName(set.exerciseId)}
                         </b>
                         <span class="meta">
-                          {clockTime(set.loggedAt)} · {setDetails(set)}
+                          {current().timeKnown ? `${clockTime(set.loggedAt)} · ` : ""}
+                          {setDetails(set)}
                           {set.edited ? " · edited" : ""}
                           {set.note ? ` · “${set.note}”` : ""}
                         </span>

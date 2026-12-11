@@ -323,6 +323,10 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
     };
   });
 
+  // Screens seen in this app since it opened; the first one has nothing to go back to.
+  let lastPath: string | null = null;
+  let screens = 0;
+
   const vigla: Vigla = {
     user: props.user,
     account: props.account,
@@ -340,6 +344,12 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
     today: () => localToday(now()),
     toast,
     update,
+    visited(path) {
+      if (path === lastPath) return;
+      lastPath = path;
+      screens++;
+    },
+    canGoBack: () => screens > 1,
   };
 
   const Router = createRouter({

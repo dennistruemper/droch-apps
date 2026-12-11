@@ -19,9 +19,12 @@ import {
   goalEvents,
   sessionEvents,
   setCorrectionEvents,
+  testDayDiscardEvents,
   testDayStartEvents,
   todayEquipmentEvents,
+  trackArchiveEvents,
   trackEvents,
+  trackRenameEvents,
   voidResultEvents,
   type Checked,
   type SetRow,
@@ -64,8 +67,9 @@ describe("past session log", () => {
       ok: true,
       value: [
         {
+          // No start time typed: the clock time stands in, and the session says so.
           type: "training.session-started",
-          payload: { sessionId: "s" },
+          payload: { sessionId: "s", timeUnknown: true },
           occurredAt: "2026-12-04T18:30:00.000+01:00",
         },
         {
@@ -93,6 +97,21 @@ describe("past session log", () => {
           occurredAt: "2026-12-04T19:05:00.000+01:00",
         },
       ],
+    });
+  });
+
+  it("uses a typed start time instead of the clock and rejects a malformed one", () => {
+    const input = { date: "2026-12-04", time: "07:15", minutes: "20", rows: [row()] };
+    const result = sessionEvents(input, ids, clock, unitOf);
+
+    expect(result.ok && result.value.map((event) => [event.occurredAt, event.payload])).toEqual([
+      ["2026-12-04T07:15:00.000+01:00", { sessionId: "s" }],
+      ["2026-12-04T07:15:00.000+01:00", expect.objectContaining({ setId: "x" })],
+      ["2026-12-04T07:35:00.000+01:00", { sessionId: "s" }],
+    ]);
+    expect(sessionEvents({ ...input, time: "7.15" }, ids, clock, unitOf)).toMatchObject({
+      ok: false,
+      error: /start time/,
     });
   });
 
@@ -206,6 +225,24 @@ describe("goal editor", () => {
       false,
       true,
       true,
+      false,
+      false,
+    ]);
+  });
+
+  it("takes whole reps of at least one as a reps target", () => {
+    const target = (value: string) =>
+      goalEvents({ trackId: "t", target: value, targetDate: "", baselineResultId: "" }, null, "g", {
+        kind: "reps",
+        rubric: null,
+      }).ok;
+
+    expect(["0", "1", "25", "2.5", "2,5", "-3", ""].map(target)).toEqual([
+      false,
+      true,
+      true,
+      false,
+      false,
       false,
       false,
     ]);
@@ -461,6 +498,51 @@ describe("custom goals", () => {
     expect(testDayStartEvents(withGoal, "2026-12-10", "d")).toMatchObject({
       value: [{ payload: { plannedTrackIds: [pushUps, "lsit"] } }],
     });
+  });
+});
+
+describe("renaming and archiving goals", () => {
+  const custom = trackEvents({
+    trackId: "lsit",
+    name: "L-sit",
+    kind: "duration",
+    protocol: "",
+    rubric: [],
+  });
+
+  const projection = seeded([
+    ...(custom.ok ? custom.value : []),
+    { type: "goal.set", payload: { goalId: "g", trackId: "lsit", target: 20 } },
+  ]);
+
+  it("renames and archives only custom goals", () => {
+    expect(trackRenameEvents(projection, pushUps, "Push").ok).toBe(false);
+    expect(trackArchiveEvents(projection, pushUps).ok).toBe(false);
+    expect(trackRenameEvents(projection, "lsit", " L-sit ")).toEqual({ ok: true, value: [] });
+    expect(trackRenameEvents(projection, "lsit", "Tuck L-sit")).toMatchObject({
+      ok: true,
+      value: [{ type: "metric.renamed", payload: { name: "Tuck L-sit" } }],
+    });
+  });
+
+  it("retires the active target before archiving, and archives once", () => {
+    const archive = trackArchiveEvents(projection, "lsit");
+    expect(archive).toEqual({
+      ok: true,
+      value: [
+        { type: "goal.retired", payload: { goalId: "g", reason: "abandoned" } },
+        { type: "track.archived", payload: { trackId: "lsit" } },
+      ],
+    });
+
+    const archived = seeded([
+      ...(custom.ok ? custom.value : []),
+      { type: "goal.set", payload: { goalId: "g", trackId: "lsit", target: 20 } },
+      ...(archive.ok ? archive.value : []),
+    ]);
+
+    expect(trackArchiveEvents(archived, "lsit").ok).toBe(false);
+    expect(testDayStartEvents(archived, "2026-12-10", "d").ok).toBe(false);
   });
 });
 
@@ -772,6 +854,26 @@ describe("test day start", () => {
       ok: false,
       error: "A test day is already in progress.",
     });
+  });
+
+  it("discards only an unfinished test day, which frees the week for a new one", () => {
+    const open = [
+      ...events,
+      ...stamp("2026-12-28", [
+        { type: "test.day-started", payload: { testDayId: "d2", plannedTrackIds: [pushUps] } },
+      ]),
+    ];
+
+    expect(testDayDiscardEvents(project(events), "d1").ok).toBe(false);
+    const discard = testDayDiscardEvents(project(open), "d2");
+    expect(discard).toEqual({
+      ok: true,
+      value: [{ type: "test.day-discarded", payload: { testDayId: "d2" } }],
+    });
+
+    const discarded = [...open, ...stamp("2026-12-28", discard.ok ? discard.value : [])];
+    expect(testDayDiscardEvents(project(discarded), "d2").ok).toBe(false);
+    expect(testDayStartEvents(project(discarded), "2026-12-28", "d3").ok).toBe(true);
   });
 });
 

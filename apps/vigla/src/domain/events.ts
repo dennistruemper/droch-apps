@@ -156,6 +156,8 @@ export const payloadSchemas = {
   }),
   "exercise.renamed": z.strictObject({ exerciseId: idSchema, name }),
   "exercise.archived": z.strictObject({ exerciseId: idSchema }),
+  /** Brings an archived exercise back; the last archive or restore by HLC wins. */
+  "exercise.restored": z.strictObject({ exerciseId: idSchema }),
   "exercise.contribution-set": z.strictObject({
     exerciseId: idSchema,
     trackId: idSchema,
@@ -181,7 +183,16 @@ export const payloadSchemas = {
   "equipment.preset-defined": z.strictObject({ presetId: idSchema, name, equipmentIds }),
   "equipment.preset-changed": z.strictObject({ presetId: idSchema, name, equipmentIds }),
   "equipment.preset-removed": z.strictObject({ presetId: idSchema }),
-  "equipment.today-set": z.strictObject({ equipmentIds, presetId: idSchema.optional() }),
+  "equipment.today-set": z
+    .strictObject({
+      equipmentIds,
+      presetId: idSchema.optional(),
+      // Added before the first release: only exercises that need nothing but the floor.
+      floorOnly: z.literal(true).optional(),
+    })
+    .refine((selection) => !selection.floorOnly || !selection.equipmentIds.length, {
+      message: "Floor only selects no equipment",
+    }),
   "schedule.test-cadence-set": z.strictObject({
     everyWeeks: z.number().int().min(cadenceWeeks.min).max(cadenceWeeks.max),
     anchorWeek: mondaySchema,
@@ -206,6 +217,8 @@ export const payloadSchemas = {
     reason,
   }),
   "test.day-completed": z.strictObject({ testDayId: idSchema }),
+  /** Abandons a test day that was not completed; it frees its week and counts for nothing. */
+  "test.day-discarded": z.strictObject({ testDayId: idSchema }),
   "test.result-corrected": z.strictObject({
     resultId: idSchema,
     value: resultValue.optional(),
@@ -221,6 +234,8 @@ export const payloadSchemas = {
     sessionId: idSchema,
     // Goals this session focuses on, to narrow the exercise picker; optional.
     focusTrackIds: z.array(idSchema).max(limits.plannedTracks).optional(),
+    // Added before the first release: a past session logged without a start time.
+    timeUnknown: z.literal(true).optional(),
   }),
   "training.session-focus-set": z.strictObject({
     sessionId: idSchema,

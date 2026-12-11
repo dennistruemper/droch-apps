@@ -80,6 +80,8 @@ export type EquipmentSelection = {
   date: string;
   equipmentIds: readonly string[];
   presetId: string | null;
+  /** Only exercises that need nothing but the floor; selects no items. */
+  floorOnly: boolean;
 };
 
 export type TestEntry = { kind: "result"; resultId: string } | { kind: "skipped"; reason: string };
@@ -91,6 +93,8 @@ export type TestDay = {
   plannedTrackIds: string[];
   entries: ReadonlyMap<string, TestEntry>;
   completed: boolean;
+  /** Abandoned before completion: it frees its week and counts for nothing. */
+  discarded: boolean;
 };
 
 export type ResultVersion = {
@@ -114,6 +118,8 @@ export type Result = ResultVersion & {
 export type Session = {
   id: string;
   startedAt: string;
+  /** False for a past session logged without a start time; its clock time is made up. */
+  timeKnown: boolean;
   finishedAt: string | null;
   notes: string | null;
   /** Goals the session focuses on; the last change by HLC wins. */
@@ -438,6 +444,7 @@ export function project(events: readonly Envelope[]): Projection {
           date,
           equipmentIds: event.payload.equipmentIds,
           presetId: event.payload.presetId ?? null,
+          floorOnly: event.payload.floorOnly ?? false,
         };
         break;
 
@@ -449,10 +456,15 @@ export function project(events: readonly Envelope[]): Projection {
         break;
       }
 
-      case "exercise.archived": {
+      case "exercise.archived":
+      case "exercise.restored": {
         const exercise = exercises.get(event.payload.exerciseId);
 
-        if (exercise) exercises.set(exercise.id, { ...exercise, archived: true });
+        if (exercise)
+          exercises.set(exercise.id, {
+            ...exercise,
+            archived: event.type === "exercise.archived",
+          });
         else orphan();
         break;
       }
@@ -496,6 +508,7 @@ export function project(events: readonly Envelope[]): Projection {
           plannedTrackIds: event.payload.plannedTrackIds.filter((id) => tracks.has(id)),
           entries: new Map(),
           completed: false,
+          discarded: false,
         });
         break;
       case "test.result-recorded": {
@@ -544,6 +557,15 @@ export function project(events: readonly Envelope[]): Projection {
         const day = testDays.get(event.payload.testDayId);
 
         if (day) day.completed = true;
+        else orphan();
+        break;
+      }
+
+      case "test.day-discarded": {
+        // Like a void, a discard wins over a completion in any order.
+        const day = testDays.get(event.payload.testDayId);
+
+        if (day) day.discarded = true;
         else orphan();
         break;
       }
@@ -598,6 +620,7 @@ export function project(events: readonly Envelope[]): Projection {
           sessions.set(event.payload.sessionId, {
             id: event.payload.sessionId,
             startedAt: event.occurredAt,
+            timeKnown: !event.payload.timeUnknown,
             finishedAt: null,
             notes: null,
             focusTrackIds: event.payload.focusTrackIds ?? [],
@@ -714,6 +737,7 @@ export function project(events: readonly Envelope[]): Projection {
         equipmentSelection.presetId && equipmentPresets.has(equipmentSelection.presetId)
           ? equipmentSelection.presetId
           : null,
+      floorOnly: equipmentSelection.floorOnly,
     },
     cadenceChanges,
     testDays,

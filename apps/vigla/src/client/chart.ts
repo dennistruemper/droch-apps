@@ -27,7 +27,8 @@ export function chartGeometry(
     ]),
   ].sort();
 
-  const start = addDays(dates[0]!, -6);
+  // The axis starts on the first day of the earliest month, so its label covers the first point.
+  const start = `${addDays(dates[0]!, -6).slice(0, 7)}-01`;
 
   const end = addDays(
     dates.at(-1)! > addDays(input.today, 14) ? dates.at(-1)! : addDays(input.today, 14),
@@ -51,14 +52,12 @@ export function chartGeometry(
     (value) => ({ y: y(value), label: String(value) }),
   );
 
+  // Each label starts at the first day of its month; one too close to the edge is left out.
   const months: { x: number; label: string }[] = [];
-  let month = `${start.slice(0, 7)}-01`;
 
-  for (let guard = 0; guard < 60; guard++) {
+  for (let month = start, guard = 0; month <= end && guard < 60; guard++) {
+    if (x(month) <= width - right - 18) months.push({ x: x(month), label: monthShort(month) });
     month = addDays(month, 32).slice(0, 7) + "-01";
-
-    if (month > end) break;
-    months.push({ x: x(month), label: monthShort(month) });
   }
 
   const every = months.length > 6 ? 2 : 1;

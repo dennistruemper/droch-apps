@@ -193,20 +193,28 @@ export function setCorrectionEvents(
  * between the start and finish events, which both carry domain time.
  */
 export function sessionEvents(
-  input: { date: string; minutes: string; rows: readonly SetInput[] },
+  input: { date: string; time?: string; minutes: string; rows: readonly SetInput[] },
   ids: { sessionId: string; setIds: readonly string[] },
+  /** `time` ("HH:MM:SS") is used when no start time was typed; the session says so. */
   clock: { time: string; offsetMinutes: number },
   unitOf: (exerciseId: string) => ExerciseUnit | null,
 ): Checked<EventDraft[]> {
   const minutes = Number(input.minutes);
+  const time = input.time?.trim() ?? "";
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) return { ok: false, error: "Choose a date." };
+
+  if (time && !/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+    return { ok: false, error: "Enter the start time as hours and minutes, or leave it empty." };
 
   if (!Number.isInteger(minutes) || minutes < 1 || minutes > 600)
     return { ok: false, error: "Enter the session length in whole minutes (1–600)." };
 
   if (!input.rows.length) return { ok: false, error: "Add at least one set." };
-  const start = Date.parse(`${input.date}T${clock.time}Z`) - clock.offsetMinutes * 60000;
+
+  const start =
+    Date.parse(`${input.date}T${time ? `${time}:00` : clock.time}Z`) - clock.offsetMinutes * 60000;
+
   const startedAt = localIso(start, clock.offsetMinutes);
   const sets: EventDraft[] = [];
 
@@ -227,7 +235,7 @@ export function sessionEvents(
     value: [
       {
         type: "training.session-started",
-        payload: { sessionId: ids.sessionId },
+        payload: { sessionId: ids.sessionId, ...(time ? {} : { timeUnknown: true }) },
         occurredAt: startedAt,
       },
       ...sets,
@@ -253,13 +261,17 @@ export function goalEvents(
   if (scoreMax !== null) {
     if (!Number.isInteger(target) || target < 1 || target > scoreMax)
       return { ok: false, error: `Choose a target from 1 to ${scoreMax} points.` };
+  } else if (track?.kind === "reps") {
+    // A reps target is a whole number of reps, at least one.
+    if (!/^\d+$/.test(input.target.trim()) || target < 1 || target > limits.resultValue)
+      return { ok: false, error: `Enter whole reps from 1 to ${limits.resultValue}.` };
   } else if (
     !input.target.trim() ||
     !Number.isFinite(target) ||
-    target < 0 ||
+    target <= 0 ||
     target > limits.resultValue
   )
-    return { ok: false, error: `Enter a target from 0 to ${limits.resultValue}.` };
+    return { ok: false, error: `Enter a target above 0 and up to ${limits.resultValue}.` };
   const targetDate = input.targetDate || null;
   const baselineResultId = input.baselineResultId || null;
 
@@ -540,11 +552,20 @@ export function equipmentPresetEvents(
   return { ok: true, value: [{ type: "equipment.preset-changed", payload }] };
 }
 
-/** Save today's equipment; an empty selection clears the filter. */
+/**
+ * Save today's equipment; an empty selection clears the filter. "Floor only" selects
+ * no items and shows only exercises that need nothing but the floor.
+ */
 export function todayEquipmentEvents(
   projection: Projection,
-  input: { equipmentIds: readonly string[]; presetId: string | null },
+  input: { equipmentIds: readonly string[]; presetId: string | null; floorOnly?: boolean },
 ): Checked<EventDraft[]> {
+  if (input.floorOnly)
+    return {
+      ok: true,
+      value: [{ type: "equipment.today-set", payload: { equipmentIds: [], floorOnly: true } }],
+    };
+
   const equipmentIds = [...projection.equipment.keys()].filter((id) =>
     input.equipmentIds.includes(id),
   );
@@ -694,10 +715,110 @@ export function testDayStartEvents(
 
   const plannedTrackIds = activeGoals(projection).map((goal) => goal.track.id);
 
-  if (!plannedTrackIds.length) return { ok: false, error: "Set a goal first." };
+  if (!plannedTrackIds.length) return { ok: false, error: "Set a target first." };
 
   return {
     ok: true,
     value: [{ type: "test.day-started", payload: { testDayId, plannedTrackIds } }],
+  };
+}
+
+/**
+ * Abandon a test day that is not completed. It frees its week for a new test day, and
+ * its results count for nothing.
+ */
+export function testDayDiscardEvents(
+  projection: Projection,
+  testDayId: string,
+): Checked<EventDraft[]> {
+  const day = projection.testDays.get(testDayId);
+
+  if (!day || day.discarded) return { ok: false, error: "This test day is already discarded." };
+
+  if (day.completed) return { ok: false, error: "A completed test day cannot be discarded." };
+
+  return { ok: true, value: [{ type: "test.day-discarded", payload: { testDayId } }] };
+}
+
+/**
+ * Archive an exercise (it leaves pickers but keeps its sets) or restore it. Checked
+ * against the projection at submit time, so a stale button writes nothing.
+ */
+export function exerciseArchiveEvents(
+  projection: Projection,
+  exerciseId: string,
+  archived: boolean,
+): Checked<EventDraft[]> {
+  const exercise = projection.exercises.get(exerciseId);
+
+  if (!exercise) return { ok: false, error: "This exercise no longer exists." };
+
+  if (exercise.archived === archived)
+    return {
+      ok: false,
+      error: archived ? "This exercise is already archived." : "This exercise is not archived.",
+    };
+
+  return {
+    ok: true,
+    value: [
+      { type: archived ? "exercise.archived" : "exercise.restored", payload: { exerciseId } },
+    ],
+  };
+}
+
+/** Preset goals keep their name and stay; only custom goals are renamed or archived. */
+export const isCustomTrack = (trackId: string) => !trackId.startsWith("preset:");
+
+/** Rename a custom goal (its metric). Nothing changes for the same name. */
+export function trackRenameEvents(
+  projection: Projection,
+  trackId: string,
+  name: string,
+): Checked<EventDraft[]> {
+  const track = projection.tracks.get(trackId);
+
+  if (!track || !isCustomTrack(trackId))
+    return { ok: false, error: "Only your own goals can be renamed." };
+  const trimmed = name.trim();
+
+  if (!trimmed || trimmed.length > limits.name)
+    return { ok: false, error: `Enter a name of up to ${limits.name} characters.` };
+
+  if (projection.metrics.get(track.metricId)?.name === trimmed) return { ok: true, value: [] };
+
+  return {
+    ok: true,
+    value: [{ type: "metric.renamed", payload: { metricId: track.metricId, name: trimmed } }],
+  };
+}
+
+/**
+ * Archive a custom goal: it leaves Manage, test days and the focus chips, and its
+ * active target retires as abandoned. Its results stay on its goal page.
+ */
+export function trackArchiveEvents(projection: Projection, trackId: string): Checked<EventDraft[]> {
+  const track = projection.tracks.get(trackId);
+
+  if (!track || !isCustomTrack(trackId) || track.archived)
+    return { ok: false, error: "Only your own active goals can be archived." };
+
+  const active = [...projection.goals.values()].find(
+    (goal) => goal.trackId === trackId && goal.status.kind === "active",
+  );
+
+  return {
+    ok: true,
+    value: [
+      ...(active
+        ? [
+            {
+              type: "goal.retired" as const,
+              payload: { goalId: active.id, reason: "abandoned" as const },
+            },
+          ]
+        : []),
+      { type: "track.archived", payload: { trackId } },
+    ],
   };
 }

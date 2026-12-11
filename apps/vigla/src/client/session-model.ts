@@ -191,6 +191,40 @@ export function storedEntry(model: Model, session: SessionContext): StoredEntry 
   return session && model.entry ? { sessionId: session.id, entry: model.entry } : null;
 }
 
+/** How many sessions keep an unsaved entry on the device; older ones are dropped. */
+const keptEntries = 5;
+
+/**
+ * The stored entries, one per session. A single entry stored before entries were kept
+ * per session still counts; invalid items are dropped one by one.
+ */
+export function parseStoredEntries(value: unknown): StoredEntry[] {
+  const items = Array.isArray(value) ? value : [value];
+
+  return items.flatMap((item) => {
+    const entry = parseStoredEntry(item);
+
+    return entry ? [entry] : [];
+  });
+}
+
+/**
+ * The stored entries after a change in this session: its entry first, or removed when
+ * it has none. Entries of other sessions stay, so a screen showing no session (or
+ * another one) never discards them.
+ */
+export function keepEntry(
+  stored: StoredEntry[],
+  model: Model,
+  session: SessionContext,
+): StoredEntry[] {
+  if (!session) return stored;
+  const others = stored.filter((item) => item.sessionId !== session.id);
+  const own = storedEntry(model, session);
+
+  return (own ? [own, ...others] : others).slice(0, keptEntries);
+}
+
 /**
  * Something typed that leaving the entry would lose: an amount, RPE, note, a changed
  * load or a used stopwatch. The exercise and load it was opened with do not count.

@@ -22,16 +22,38 @@ export function syncLabel(input: {
     ...(input.refused ? [`${input.refused} refused`] : []),
   ];
 
-  const count = parts.length ? parts.join(" · ") : "Synced";
+  if (!input.online || input.status === "offline")
+    return `Offline · ${parts.length ? parts.join(" · ") : "Synced"}`;
 
-  return input.online && input.status !== "offline" ? count : `Offline · ${count}`;
+  // The server cannot be reached (e.g. 503): never "Synced", even with nothing pending.
+  if (input.status === "backoff") return ["Sync unavailable", ...parts].join(" · ");
+
+  return parts.length ? parts.join(" · ") : "Synced";
 }
 
-/** The sync sheet's summary of what is on this device. */
-export function syncSummary(pending: number, refused: number) {
+/** The sync sheet's headline for a sync status. */
+export function syncState(status: string, online: boolean) {
+  if (status === "signed-out") return "Signed out";
+
+  if (status === "outdated-client") return "Update needed";
+
+  if (!online || status === "offline") return "Offline";
+
+  if (status === "syncing") return "Syncing…";
+
+  return status === "backoff" ? "Sync unavailable, retrying" : "Online";
+}
+
+/**
+ * The summary of what is on this device. While the server cannot be reached it never
+ * claims that everything is synced; the last successful sync is shown next to it.
+ */
+export function syncSummary(pending: number, refused: number, unavailable = false) {
   const changes = (count: number) => `${count} ${count === 1 ? "change" : "changes"}`;
 
   if (pending) return `${changes(pending)} saved on this device, not yet synced.`;
+
+  if (unavailable) return "Nothing waits on this device, but the server cannot be reached.";
 
   if (refused)
     return `${changes(refused)} the server refused ${refused === 1 ? "is" : "are"} not synced; see below. Everything else is synced.`;

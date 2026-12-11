@@ -12,12 +12,15 @@ import {
 /**
  * Adapter for `save-model.ts` inside a component: appends through Vigla, reports
  * failures as a toast and calls `onDone` once an action is stored. Completions
- * after the component is gone only report failures.
+ * after the component is gone report failures, and call `onStoredAfterCleanup` when
+ * given: for an action that removes its own component, such as discarding the test
+ * day it belongs to.
  */
 export function createSaveAction<Action>(effects: {
   append: (drafts: readonly EventDraft[]) => Promise<void>;
   toast: (message: string) => void;
   onDone: (action: Action) => void;
+  onStoredAfterCleanup?: (action: Action) => void;
 }) {
   let current = init<Action>();
   const [model, setModel] = createSignal(current);
@@ -39,10 +42,16 @@ export function createSaveAction<Action>(effects: {
 
   function execute(command: Command<Action>) {
     switch (command.kind) {
-      case "append":
+      case "append": {
+        // The model has just taken the submitted action as pending.
+        const action = current.pending?.action;
+
         effects
           .append(command.drafts)
-          .then(() => dispatch({ kind: "saved", requestId: command.requestId }))
+          .then(() => {
+            if (!disposed) dispatch({ kind: "saved", requestId: command.requestId });
+            else if (action !== undefined) effects.onStoredAfterCleanup?.(action);
+          })
           .catch((error: unknown) => {
             const text = appendErrorText(error);
 
@@ -50,6 +59,8 @@ export function createSaveAction<Action>(effects: {
             else dispatch({ kind: "failed", requestId: command.requestId, error: text });
           });
         break;
+      }
+
       case "done":
         effects.onDone(command.action);
         break;

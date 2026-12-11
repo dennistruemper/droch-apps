@@ -18,7 +18,7 @@ import {
   type TrainingSet,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
-import { Sheet } from "./chrome.tsx";
+import { Sheet, useSheetChanges } from "./chrome.tsx";
 import { setCorrectionEvents, unitLabel, type SetInput } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue, weightLabel } from "./format.ts";
@@ -388,6 +388,14 @@ function SetForm(props: { setId: string; onClose: () => void }) {
   const [rpe, setRpe] = createSignal(() => savedRpe());
   const [note, setNote] = createSignal(() => savedNote());
   const [confirmVoid, setConfirmVoid] = createSignal(false);
+
+  useSheetChanges(
+    () =>
+      amount().trim() !== savedAmount() ||
+      load().trim() !== savedLoad() ||
+      rpe() !== savedRpe() ||
+      note().trim() !== savedNote(),
+  );
 
   const action = createSaveAction<"save" | "void">({
     append: (drafts) => vigla.append(drafts),

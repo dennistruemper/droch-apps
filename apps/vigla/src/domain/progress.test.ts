@@ -5,9 +5,13 @@ import { project } from "./projection.ts";
 import {
   addDays,
   cadenceAnchor,
+  countedTestDays,
   goalTable,
+  openTestDay,
+  resultChange,
   schedule,
   testDayStart,
+  testDayStanding,
   trackName,
   trainingDistribution,
 } from "./progress.ts";
@@ -107,14 +111,21 @@ describe("goal progress", () => {
     expect(table.rows.map((row) => row.short)).toEqual(["Hang", "Pull-ups", "Push-ups"]);
 
     const [hangRow, pullRow, pushRow] = table.rows;
-    expect(pushRow?.change).toEqual({ kind: "delta", value: 8, since: "2026-10-11" });
+    expect(pushRow?.change).toEqual({
+      kind: "delta",
+      value: 8,
+      adjacent: true,
+      since: "2026-10-11",
+    });
     expect(pushRow?.baseline?.value).toBe(22);
     expect(pushRow?.cells.map((cell) => cell.kind)).toEqual(["result", "result", "result"]);
+    // Skipped on the previous test day: the change is since the last recorded result,
+    // which is not the previous test day, so it is dated.
     expect(hangRow?.change).toEqual({
-      kind: "previous-skipped",
-      reason: "knee sore",
-      date: "2026-10-11",
-      sinceBaseline: -3,
+      kind: "delta",
+      value: -3,
+      since: "2026-09-13",
+      adjacent: false,
     });
     expect(pullRow?.change).toEqual({ kind: "latest-skipped", reason: "no bar" });
     expect(pullRow?.latest?.value).toBe(7);
@@ -180,6 +191,77 @@ const status = (events: readonly DomainEvent[], today: string) =>
 
 const canStart = (events: readonly DomainEvent[], today: string) =>
   testDayStart(project(events), today);
+
+describe("counted test days", () => {
+  it("builds progress from counted test days only and labels extra and open ones", () => {
+    const { events, write } = history();
+    // An early test day from an older client and one still in progress.
+    testDay(write, "early", "2026-11-26", [[pushUps, 50]]);
+    write("2026-12-01", [
+      { type: "test.day-started", payload: { testDayId: "open", plannedTrackIds: [pushUps] } },
+    ]);
+    const projection = project(events);
+    const counted = new Map(countedTestDays(projection).map((day) => [day.id, day.date]));
+
+    expect([...counted.keys()]).toEqual(["sep", "oct", "nov"]);
+    expect(goalTable(projection).days.map((day) => day.id)).toEqual(["sep", "oct", "nov"]);
+    expect(goalTable(projection).rows[2]?.latest?.value).toBe(38);
+    expect(testDayStanding(projection.testDays.get("early")!, counted)).toBe("extra");
+    expect(testDayStanding(projection.testDays.get("open")!, counted)).toBe("in-progress");
+    expect(testDayStanding(projection.testDays.get("nov")!, counted)).toBe("counted");
+  });
+
+  it("compares a result with the last recorded one and says when that is not the previous day", () => {
+    const { events, write } = history();
+    write("2026-12-01", [
+      { type: "test.day-started", payload: { testDayId: "dec", plannedTrackIds: [pullUps] } },
+    ]);
+    const projection = project(events);
+    const nov = projection.testDays.get("nov")!;
+
+    // Push-ups were recorded on the previous test day; the hang was skipped there.
+    expect(resultChange(projection, pushUps, nov, 38)).toEqual({
+      kind: "delta",
+      value: 8,
+      since: "2026-10-11",
+      adjacent: true,
+    });
+    expect(resultChange(projection, hang, nov, 35)).toMatchObject({
+      value: -3,
+      since: "2026-09-13",
+      adjacent: false,
+    });
+    expect(resultChange(projection, hang, projection.testDays.get("sep")!, 38)).toEqual({
+      kind: "first",
+    });
+    // The test day in progress: pull-ups were skipped in November, so October counts.
+    expect(resultChange(projection, pullUps, projection.testDays.get("dec")!, 9)).toMatchObject({
+      value: 2,
+      since: "2026-10-11",
+      adjacent: false,
+    });
+  });
+
+  it("frees the week of a discarded test day and drops its results, in any order", () => {
+    const { events, write } = history();
+    testDay(write, "dec", "2026-12-01", [[pushUps, 45]]);
+    write("2026-12-01", [{ type: "test.day-discarded", payload: { testDayId: "dec" } }]);
+    write("2026-12-02", [
+      { type: "test.day-started", payload: { testDayId: "dec-2", plannedTrackIds: [pushUps] } },
+      { type: "test.day-discarded", payload: { testDayId: "dec-2" } },
+    ]);
+
+    for (const order of [events, [...events].reverse()]) {
+      const projection = project(order);
+      expect(schedule(projection, "2026-12-03").status).toEqual({
+        kind: "due",
+        week: "2026-11-30",
+      });
+      expect(openTestDay(projection)).toBeNull();
+      expect(goalTable(projection).rows[2]?.latest?.value).toBe(38);
+    }
+  });
+});
 
 describe("test schedule", () => {
   it("is due this week before the first test day", () => {
@@ -468,14 +550,20 @@ describe("training distribution", () => {
       {
         trackId: hang,
         weighted: 2,
-        exercises: [{ id: "dead-hang", name: "Dead hangs", weight: "primary" }],
+        full: 2,
+        half: 0,
+        exercises: [{ id: "dead-hang", name: "Dead hangs", weight: "primary", sets: 2 }],
       },
       {
+        // A set that pays half onto a goal counts 0.5, and the row says so.
         trackId: pullUps,
         weighted: 1,
-        exercises: [{ id: "dead-hang", name: "Dead hangs", weight: "secondary" }],
+        full: 0,
+        half: 2,
+        exercises: [{ id: "dead-hang", name: "Dead hangs", weight: "secondary", sets: 2 }],
       },
-      { trackId: pushUps, weighted: 0, exercises: [] },
+      // Exercises not trained in the window are not listed.
+      { trackId: pushUps, weighted: 0, full: 0, half: 0, exercises: [] },
     ]);
   });
 });

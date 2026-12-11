@@ -12,26 +12,32 @@ import {
   type TrackKind,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
-import { Sheet } from "./chrome.tsx";
+import { Sheet, useSheetChanges } from "./chrome.tsx";
 import {
   correctionEvents,
+  exerciseArchiveEvents,
   exerciseEvents,
   goalEvents,
+  isCustomTrack,
+  trackArchiveEvents,
   trackEvents,
+  trackRenameEvents,
   unitLabel,
   voidResultEvents,
 } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
-import { formatValue, monthDay } from "./format.ts";
+import { dateText, formatValue, unitText, valueText } from "./format.ts";
 
-/** Set, change, retire or void the goal of one track. */
+/** Set, change, retire or delete the target of one goal; rename or archive a custom goal. */
 export function GoalSheet(props: { trackId: string | null; onClose: () => void }) {
   const vigla = useContext(ViglaContext);
 
   return (
     <Sheet
       open={props.trackId !== null}
-      title={props.trackId ? `${trackName(vigla.projection(), props.trackId).name} goal` : "Goal"}
+      title={
+        props.trackId ? `${trackName(vigla.projection(), props.trackId).name} target` : "Target"
+      }
       onClose={props.onClose}
     >
       <Show when={props.trackId} keyed>
@@ -52,9 +58,15 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
       ) ?? null,
   );
 
+  // Results of discarded test days count for nothing and cannot be a baseline.
   const results = createMemo(() =>
     [...vigla.projection().results.values()]
-      .filter((result) => result.trackId === props.trackId && !result.voided)
+      .filter(
+        (result) =>
+          result.trackId === props.trackId &&
+          !result.voided &&
+          !vigla.projection().testDays.get(result.testDayId)?.discarded,
+      )
       .sort((a, b) => (a.date < b.date ? -1 : 1)),
   );
 
@@ -62,10 +74,13 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
   const savedTarget = createMemo(() => (active() ? String(active()!.target) : ""));
   const savedDate = createMemo(() => active()?.targetDate ?? "");
   const savedBaseline = createMemo(() => active()?.baselineResultId ?? "");
+  const savedName = createMemo(() => trackName(vigla.projection(), props.trackId).name);
   const [target, setTarget] = createSignal(() => savedTarget());
   const [targetDate, setTargetDate] = createSignal(() => savedDate());
   const [baseline, setBaseline] = createSignal(() => savedBaseline());
-  const [confirm, setConfirm] = createSignal<"none" | "retire" | "void">("none");
+  const [name, setName] = createSignal(() => savedName());
+  const [confirm, setConfirm] = createSignal<"none" | "retire" | "delete" | "archive">("none");
+  const custom = () => isCustomTrack(props.trackId);
 
   /** Score tracks pick a target from 1 to the rubric maximum on a slider. */
   const scoreMax = createMemo(() => {
@@ -74,28 +89,47 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
     return current?.kind === "score" && current.rubric?.length ? current.rubric.length * 2 : null;
   });
 
-  const scoreTarget = (maximum: number) => {
-    const value = Number(target());
+  const scoreTarget = (maximum: number, value = target()) => {
+    const number = Number(value);
 
-    return Number.isInteger(value) && value >= 1 && value <= maximum
-      ? String(value)
+    return Number.isInteger(number) && number >= 1 && number <= maximum
+      ? String(number)
       : String(maximum);
   };
 
-  const action = createSaveAction<"set" | "change" | "reached" | "abandoned" | "void">({
+  const effectiveTarget = (value: string) => {
+    const maximum = scoreMax();
+
+    return maximum ? scoreTarget(maximum, value) : value.trim();
+  };
+
+  useSheetChanges(
+    () =>
+      effectiveTarget(target()) !== effectiveTarget(savedTarget()) ||
+      targetDate() !== savedDate() ||
+      baseline() !== savedBaseline() ||
+      (custom() && name().trim() !== savedName()),
+  );
+
+  const action = createSaveAction<
+    "set" | "change" | "reached" | "abandoned" | "delete" | "rename" | "archive"
+  >({
     append: (drafts) => vigla.append(drafts),
     toast: vigla.toast,
     onDone: (kind) => {
-      vigla.toast(
-        kind === "set"
-          ? "Goal set"
-          : kind === "change"
-            ? "Target saved"
-            : kind === "void"
-              ? "Goal voided"
-              : "Goal retired. Set the next goal when ready.",
-      );
-      props.onClose();
+      const texts = {
+        set: "Target set",
+        change: "Target saved",
+        delete: "Target deleted",
+        reached: "Target retired. Set the next one when ready.",
+        abandoned: "Target retired. Set the next one when ready.",
+        rename: "Goal renamed",
+        archive: "Goal archived",
+      } as const;
+
+      vigla.toast(texts[kind]);
+
+      if (kind !== "rename") props.onClose();
     },
   });
 
@@ -115,14 +149,14 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
     );
   }
 
-  function finish(kind: "reached" | "abandoned" | "void") {
+  function finish(kind: "reached" | "abandoned" | "delete") {
     const goal = active();
 
     if (!goal) return;
     action.submit(kind, () => ({
       ok: true,
       value: [
-        kind === "void"
+        kind === "delete"
           ? { type: "goal.voided", payload: { goalId: goal.id } }
           : { type: "goal.retired", payload: { goalId: goal.id, reason: kind } },
       ],
@@ -131,13 +165,19 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
 
   return (
     <>
+      <Show when={track()?.protocol}>
+        <div class="stack protocol">
+          <span class="label">How it is tested</span>
+          <p class="note">{track()!.protocol}</p>
+        </div>
+      </Show>
       <Show
         when={scoreMax()}
         fallback={
           <label>
-            Target ({track()?.unit})
+            Target ({unitText(track()?.unit ?? "")})
             <input
-              inputmode="decimal"
+              inputmode={track()?.kind === "reps" ? "numeric" : "decimal"}
               value={target()}
               onInput={(event) => setTarget(event.currentTarget.value)}
             />
@@ -145,26 +185,35 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
         }
       >
         {(maximum) => (
-          <label class="score-target">
-            <span>
-              Target: <strong>{scoreTarget(maximum())}</strong> of {maximum()} points
-            </span>
-            <input
-              type="range"
-              min="1"
-              max={maximum()}
-              step="1"
-              value={scoreTarget(maximum())}
-              onInput={(event) => setTarget(event.currentTarget.value)}
-            />
-            <span class="note">
-              {track()?.rubric?.length} criteria, each scored 0 (no), 1 (partly) or 2 (yes).
-            </span>
-          </label>
+          <div class="stack">
+            <label class="score-target">
+              <span>
+                Target: <strong>{scoreTarget(maximum())}</strong> of {maximum()} points
+              </span>
+              <input
+                type="range"
+                min="1"
+                max={maximum()}
+                step="1"
+                value={scoreTarget(maximum())}
+                onInput={(event) => setTarget(event.currentTarget.value)}
+              />
+            </label>
+            <div class="note">
+              Each criterion scores 0 (no), 1 (partly) or 2 (yes):
+              <ol class="criteria">
+                <For each={track()?.rubric ?? []}>{(criterion) => <li>{criterion}</li>}</For>
+              </ol>
+            </div>
+          </div>
         )}
       </Show>
+      <small>
+        No baseline needed: pick a target that feels right. You can change it any time, for example
+        after your first test day.
+      </small>
       <label>
-        Target date
+        Target date (optional)
         <input
           type="date"
           value={targetDate()}
@@ -174,11 +223,12 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
       <label>
         Baseline
         <select value={baseline()} onChange={(event) => setBaseline(event.currentTarget.value)}>
-          <option value="">First test day after setting the goal</option>
+          <option value="">First test day after setting the target</option>
           <For each={results()}>
             {(result) => (
               <option value={result.id}>
-                {monthDay(result.date)} test day · {formatValue(result.value)} {track()?.unit}
+                {dateText(result.date, vigla.today())} test day ·{" "}
+                {valueText(result.value, track()?.unit ?? "")}
               </option>
             )}
           </For>
@@ -188,25 +238,27 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
         <p role="alert">{action.error()}</p>
       </Show>
       <button type="button" disabled={action.busy()} onClick={save}>
-        {active() ? "Save target" : "Set goal"}
+        {active() ? "Save target" : "Set target"}
       </button>
       <Show when={active()}>
         <Show
-          when={confirm() === "none"}
+          when={confirm() === "none" || confirm() === "archive"}
           fallback={
             <Show
               when={confirm() === "retire"}
               fallback={
-                <div class="stack">
-                  <p>Void this goal? Use this for a mistyped goal; it disappears from charts.</p>
+                <div class="stack confirm">
+                  <p>
+                    Delete this target? Use this for a mistyped target; it disappears from charts.
+                  </p>
                   <div class="row">
                     <button
                       type="button"
                       class="grow"
                       disabled={action.busy()}
-                      onClick={() => finish("void")}
+                      onClick={() => finish("delete")}
                     >
-                      Void goal
+                      Delete target
                     </button>
                     <button type="button" class="ghost grow" onClick={() => setConfirm("none")}>
                       Keep
@@ -215,8 +267,8 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
                 </div>
               }
             >
-              <div class="stack">
-                <p>Retire this goal? It stays in the history.</p>
+              <div class="stack confirm">
+                <p>Retire this target? It stays in the history.</p>
                 <div class="row">
                   <button
                     type="button"
@@ -244,16 +296,75 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
         >
           <div class="row">
             <button type="button" class="ghost grow" onClick={() => setConfirm("retire")}>
-              Retire goal…
+              Retire target…
             </button>
-            <button type="button" class="ghost grow" onClick={() => setConfirm("void")}>
-              Void (mistyped)
+            <button type="button" class="ghost grow" onClick={() => setConfirm("delete")}>
+              Delete target…
             </button>
           </div>
         </Show>
         <small>
-          Retiring keeps the goal in the history; then set the next goal for this track.
+          Retiring keeps the target in the history; then set the next one for this goal.
         </small>
+      </Show>
+      <Show when={custom() && track() && !track()!.archived}>
+        <div class="danger">
+          <h4 class="sec-h">Your goal</h4>
+          <div class="row end-row">
+            <label class="grow">
+              Goal name
+              <input
+                maxlength={limits.name}
+                value={name()}
+                onInput={(event) => setName(event.currentTarget.value)}
+              />
+            </label>
+            <button
+              type="button"
+              class="ghost"
+              disabled={action.busy()}
+              onClick={() =>
+                action.submit("rename", () =>
+                  trackRenameEvents(vigla.projection(), props.trackId, name()),
+                )
+              }
+            >
+              Rename
+            </button>
+          </div>
+          <Show
+            when={confirm() === "archive"}
+            fallback={
+              <button type="button" class="ghost" onClick={() => setConfirm("archive")}>
+                Archive goal…
+              </button>
+            }
+          >
+            <div class="stack confirm">
+              <p>
+                Archive this goal? It leaves Manage, test days and session focus, and its target
+                retires. Its results stay on its goal page. This cannot be undone.
+              </p>
+              <div class="row">
+                <button
+                  type="button"
+                  class="grow"
+                  disabled={action.busy()}
+                  onClick={() =>
+                    action.submit("archive", () =>
+                      trackArchiveEvents(vigla.projection(), props.trackId),
+                    )
+                  }
+                >
+                  Archive goal
+                </button>
+                <button type="button" class="ghost grow" onClick={() => setConfirm("none")}>
+                  Keep
+                </button>
+              </div>
+            </div>
+          </Show>
+        </div>
       </Show>
     </>
   );
@@ -273,9 +384,19 @@ export function CorrectSheet(props: { result: Result | null; onClose: () => void
 function CorrectForm(props: { result: Result; onClose: () => void }) {
   const vigla = useContext(ViglaContext);
   const track = () => vigla.projection().tracks.get(props.result.trackId);
-  const [value, setValue] = createSignal(() => formatValue(props.result.value));
-  const [scores, setScores] = createSignal<number[]>(() => props.result.rubricScores ?? []);
+  const savedValue = createMemo(() => formatValue(props.result.value));
+  const savedScores = createMemo(() => props.result.rubricScores ?? []);
+  const [value, setValue] = createSignal(() => savedValue());
+  const [scores, setScores] = createSignal<number[]>(() => [...savedScores()]);
   const [reason, setReason] = createSignal("");
+  const [confirmVoid, setConfirmVoid] = createSignal(false);
+
+  useSheetChanges(
+    () =>
+      value().trim() !== savedValue() ||
+      JSON.stringify(scores()) !== JSON.stringify(savedScores()) ||
+      reason().trim() !== "",
+  );
 
   const action = createSaveAction<"correct" | "void">({
     append: (drafts) => vigla.append(drafts),
@@ -292,7 +413,7 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
 
       return current
         ? correctionEvents(current, props.result, { value: value(), scores: scores() })
-        : { ok: false, error: "This result's track is not available." };
+        : { ok: false, error: "This result's goal is not available." };
     });
   }
 
@@ -303,8 +424,8 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
   return (
     <>
       <small>
-        {trackName(vigla.projection(), props.result.trackId).name} · {monthDay(props.result.date)}{" "}
-        test day
+        {trackName(vigla.projection(), props.result.trackId).name} ·{" "}
+        {dateText(props.result.date, vigla.today())} test day
       </small>
       <Show
         when={track()?.kind === "score"}
@@ -312,7 +433,7 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
           <label>
             Corrected result ({track()?.unit})
             <input
-              inputmode="decimal"
+              inputmode={track()?.kind === "reps" ? "numeric" : "decimal"}
               value={value()}
               onInput={(event) => setValue(event.currentTarget.value)}
             />
@@ -355,25 +476,61 @@ function CorrectForm(props: { result: Result; onClose: () => void }) {
       <button type="button" disabled={action.busy()} onClick={save}>
         Save correction
       </button>
-      <label>
-        Reason for voiding (optional)
-        <input
-          maxlength={limits.reason}
-          value={reason()}
-          onInput={(event) => setReason(event.currentTarget.value)}
-        />
-      </label>
-      <button type="button" class="ghost" disabled={action.busy()} onClick={voidResult}>
-        Void result
-      </button>
+      {/* Voiding is final, so it sits apart from Save and asks first. */}
+      <div class="danger">
+        <Show
+          when={confirmVoid()}
+          fallback={
+            <button
+              type="button"
+              class="ghost"
+              disabled={action.busy()}
+              onClick={() => setConfirmVoid(true)}
+            >
+              Void result…
+            </button>
+          }
+        >
+          <p>
+            Void the {dateText(props.result.date, vigla.today())} result of{" "}
+            {valueText(props.result.value, track()?.unit ?? "")}? It leaves the charts and the test
+            day. This cannot be undone.
+          </p>
+          <label>
+            Reason (optional)
+            <input
+              maxlength={limits.reason}
+              value={reason()}
+              onInput={(event) => setReason(event.currentTarget.value)}
+            />
+          </label>
+          <div class="row">
+            <button type="button" class="grow" disabled={action.busy()} onClick={voidResult}>
+              Void result
+            </button>
+            <button type="button" class="ghost grow" onClick={() => setConfirmVoid(false)}>
+              Keep
+            </button>
+          </div>
+        </Show>
+      </div>
     </>
   );
 }
 
 /** Define or edit an exercise and which goals it pays onto. */
 export function ExerciseSheet(props: { exerciseId: string | null; onClose: () => void }) {
+  const vigla = useContext(ViglaContext);
+
   return (
-    <Sheet open={props.exerciseId !== null} title="Exercise" onClose={props.onClose}>
+    <Sheet
+      open={props.exerciseId !== null}
+      title={
+        (props.exerciseId && vigla.projection().exercises.get(props.exerciseId)?.name) ||
+        "New exercise"
+      }
+      onClose={props.onClose}
+    >
       <Show when={props.exerciseId} keyed>
         {(exerciseId) => <ExerciseForm exerciseId={exerciseId} onClose={props.onClose} />}
       </Show>
@@ -410,16 +567,39 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
   const [name, setName] = createSignal(() => savedName());
   const [weights, setWeights] = createSignal(() => savedWeights());
   const [unit, setUnit] = createSignal(() => savedUnit());
+  const [confirmArchive, setConfirmArchive] = createSignal(false);
 
   const [groups, setGroups] = createSignal<EquipmentGroup[]>(() =>
     savedEquipment().map((kinds) => newGroup(kinds)),
   );
 
-  const action = createSaveAction<"save" | "archive">({
+  const linked = (map: ReadonlyMap<string, Contribution | null>) =>
+    JSON.stringify(
+      [...map]
+        .filter(([, weight]) => weight)
+        .map(([trackId, weight]) => `${trackId}:${weight}`)
+        .sort((a, b) => a.localeCompare(b)),
+    );
+
+  useSheetChanges(
+    () =>
+      name().trim() !== savedName() ||
+      unit() !== savedUnit() ||
+      linked(weights()) !== linked(savedWeights()) ||
+      JSON.stringify(groups().map((group) => group.kinds)) !== JSON.stringify(savedEquipment()),
+  );
+
+  const action = createSaveAction<"save" | "archive" | "restore">({
     append: (drafts) => vigla.append(drafts),
     toast: vigla.toast,
     onDone: (kind) => {
-      vigla.toast(kind === "archive" ? "Exercise archived" : "Exercise saved");
+      vigla.toast(
+        kind === "archive"
+          ? "Exercise archived"
+          : kind === "restore"
+            ? "Exercise restored"
+            : "Exercise saved",
+      );
       props.onClose();
     },
   });
@@ -429,6 +609,11 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       .projection()
       .trackOrder.filter((trackId) => !vigla.projection().tracks.get(trackId)?.archived),
   );
+
+  const hasTarget = (trackId: string) =>
+    [...vigla.projection().goals.values()].some(
+      (goal) => goal.trackId === trackId && goal.status.kind === "active",
+    );
 
   function toggleKind(key: string, kind: EquipmentKind) {
     setGroups((current) =>
@@ -457,11 +642,12 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
     );
   }
 
-  function archive() {
-    action.submit("archive", () => ({
-      ok: true,
-      value: [{ type: "exercise.archived", payload: { exerciseId: props.exerciseId } }],
-    }));
+  function archive(type: "exercise.archived" | "exercise.restored") {
+    const archived = type === "exercise.archived";
+
+    action.submit(archived ? "archive" : "restore", () =>
+      exerciseArchiveEvents(vigla.projection(), props.exerciseId, archived),
+    );
   }
 
   return (
@@ -497,7 +683,12 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
         <For each={tracks()}>
           {(trackId) => (
             <label class="cont">
-              <span>{trackName(vigla.projection(), trackId).name}</span>
+              <span>
+                {trackName(vigla.projection(), trackId).name}
+                <Show when={!hasTarget(trackId)}>
+                  <small> · no target, not tested</small>
+                </Show>
+              </span>
               <select
                 value={weights().get(trackId) ?? ""}
                 onChange={(event) => {
@@ -517,7 +708,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
             </label>
           )}
         </For>
-        <small>Link at least one goal. Full sets count 1, half sets 0.5.</small>
+        <small>Link at least one goal. A full set counts 1 for that goal, a half set 0.5.</small>
       </div>
       <div class="stack">
         <h4 class="sec-h">Needs</h4>
@@ -527,7 +718,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
         <For each={groups()} keyed={(group) => group.key}>
           {(group, index) => (
             <fieldset class="needs">
-              <legend>Equipment {index() + 1}: one of</legend>
+              <legend>Requirement {index() + 1}: one of</legend>
               <div class="chips">
                 <For each={equipmentKinds}>
                   {(kind) => (
@@ -549,7 +740,7 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                   setGroups((current) => current.filter((entry) => entry.key !== group().key))
                 }
               >
-                Remove equipment {index() + 1}
+                Remove requirement {index() + 1}
               </button>
             </fieldset>
           )}
@@ -560,12 +751,13 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
             class="ghost"
             onClick={() => setGroups((current) => [...current, newGroup()])}
           >
-            + Add equipment
+            + Add requirement
           </button>
         </Show>
         <small>
-          Each piece of equipment can be one of several items; all of them are needed. The floor is
-          always available.
+          Every requirement is needed; within one, any of the chosen items will do. Example: “needs
+          a bar AND (kettlebell OR dumbbell)” is two requirements, Pull-up bar, and Kettlebell or
+          Dumbbell. The floor is always available.
         </small>
       </div>
       <Show when={action.error()}>
@@ -574,10 +766,58 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       <button type="button" disabled={action.busy()} onClick={save}>
         Save
       </button>
-      <Show when={existing() && !existing()!.archived}>
-        <button type="button" class="ghost" disabled={action.busy()} onClick={archive}>
-          Archive exercise
-        </button>
+      <small>
+        Goal links count every set of this exercise, earlier ones too: a changed link also changes
+        past training counts.
+      </small>
+      <Show when={existing()}>
+        <div class="danger">
+          <Show
+            when={!existing()!.archived}
+            fallback={
+              <button
+                type="button"
+                class="ghost"
+                disabled={action.busy()}
+                onClick={() => archive("exercise.restored")}
+              >
+                Restore exercise
+              </button>
+            }
+          >
+            <Show
+              when={confirmArchive()}
+              fallback={
+                <button
+                  type="button"
+                  class="ghost"
+                  disabled={action.busy()}
+                  onClick={() => setConfirmArchive(true)}
+                >
+                  Archive exercise…
+                </button>
+              }
+            >
+              <p>
+                Archive {existing()!.name}? It leaves the exercise lists and the picker; its sets
+                stay. You can restore it from Archived exercises.
+              </p>
+              <div class="row">
+                <button
+                  type="button"
+                  class="grow"
+                  disabled={action.busy()}
+                  onClick={() => archive("exercise.archived")}
+                >
+                  Archive exercise
+                </button>
+                <button type="button" class="ghost grow" onClick={() => setConfirmArchive(false)}>
+                  Keep
+                </button>
+              </div>
+            </Show>
+          </Show>
+        </div>
       </Show>
     </>
   );
@@ -612,6 +852,14 @@ function TrackForm(props: { trackId: string; onCreated: (trackId: string) => voi
   const [kind, setKind] = createSignal<TrackKind>("reps");
   const [protocol, setProtocol] = createSignal("");
   const [rubric, setRubric] = createSignal([newCriterion()]);
+
+  useSheetChanges(
+    () =>
+      !!name().trim() ||
+      !!protocol().trim() ||
+      kind() !== "reps" ||
+      rubric().some((criterion) => criterion.text.trim()),
+  );
 
   const action = createSaveAction<"create">({
     append: (drafts) => vigla.append(drafts),
@@ -718,9 +966,7 @@ function TrackForm(props: { trackId: string; onCreated: (trackId: string) => voi
           </small>
         </fieldset>
       </Show>
-      <small>
-        The goal is tested after the preset goals, but only once it has an active target.
-      </small>
+      <small>The goal is tested after the preset goals, but only once it has a target.</small>
       <Show when={action.error()}>
         <p role="alert">{action.error()}</p>
       </Show>

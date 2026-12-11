@@ -2,10 +2,13 @@ import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { useParams } from "@solidjs/router";
 import {
   addDays,
-  goalSummary,
+  cellFor,
+  countedTestDays,
   schedule,
   testDayHistory,
+  testDayStanding,
   trackName,
+  trackSummary,
   trainingDistribution,
   weekStart,
   type Goal,
@@ -17,7 +20,8 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { chartGeometry, type ChartSeries } from "./chart.ts";
 import { CorrectSheet, GoalSheet } from "./sheets.tsx";
-import { formatValue, monthDay, monthDayYear, signed, weightLabel } from "./format.ts";
+import { ChangeText } from "./change.tsx";
+import { dateText, formatValue, unitText, valueText, weightLabel } from "./format.ts";
 
 const kindLabel = {
   score: "Rubric score",
@@ -33,8 +37,8 @@ type Row =
       day: TestDay;
       result: Result | null;
       reason: string | null;
-      /** Another test day already counts for this due week. */
-      extra: boolean;
+      /** Counted for its test week, an extra one in a week that counts another, or open. */
+      standing: "counted" | "extra" | "in-progress";
     }
   | { kind: "missed"; week: string };
 
@@ -45,13 +49,13 @@ function trackSeries(
   today: string,
   alt: boolean,
 ): ChartSeries {
-  const entries = testDayHistory(projection).flatMap((day): Entry[] => {
-    const entry = day.entries.get(trackId);
+  // Like the headline, the chart shows completed test days that count for their week.
+  const entries = countedTestDays(projection).flatMap((day): Entry[] => {
+    const cell = cellFor(projection, day, trackId);
 
-    if (entry?.kind === "skipped") return [{ date: day.date, skipped: true }];
-    const result = entry ? projection.results.get(entry.resultId) : undefined;
+    if (cell.kind === "skipped") return [{ date: day.date, skipped: true }];
 
-    return result && !result.voided ? [{ date: day.date, skipped: false, result }] : [];
+    return cell.kind === "result" ? [{ date: day.date, skipped: false, result: cell.result }] : [];
   });
 
   const points = entries.flatMap((entry) =>
@@ -92,6 +96,22 @@ function lastGoal(projection: Projection, trackId: string) {
   );
 }
 
+/** The chart's width in its own units, close to its drawn width so labels stay legible. */
+const chartWidth = () => Math.round(Math.min(340, Math.max(240, window.innerWidth - 64)));
+
+/** Per-criterion scores of a rubric goal on its most recent counted test days. */
+function rubricHistory(projection: Projection, trackId: string, columns = 4) {
+  return countedTestDays(projection)
+    .flatMap((day) => {
+      const cell = cellFor(projection, day, trackId);
+
+      return cell.kind === "result" && cell.result.rubricScores
+        ? [{ day, scores: cell.result.rubricScores, total: cell.result.value }]
+        : [];
+    })
+    .slice(-columns);
+}
+
 export function GoalDetail() {
   const vigla = useContext(ViglaContext);
   const params = useParams<{ trackId: string }>();
@@ -100,6 +120,8 @@ export function GoalDetail() {
   const trackId = () => params.trackId ?? "";
   const track = () => vigla.projection().tracks.get(trackId());
   const name = () => trackName(vigla.projection(), trackId());
+  const unit = () => track()?.unit ?? "";
+  const date = (value: string) => dateText(value, vigla.today());
 
   const goal = createMemo(
     () =>
@@ -108,11 +130,10 @@ export function GoalDetail() {
       ) ?? null,
   );
 
-  const summary = createMemo(() => {
-    const active = goal();
-
-    return active ? goalSummary(vigla.projection(), active) : null;
-  });
+  // A retired goal keeps its headline, baseline and change.
+  const summary = createMemo(() =>
+    trackSummary(vigla.projection(), trackId(), goal() ?? lastGoal(vigla.projection(), trackId())),
+  );
 
   const entries = createMemo(() => {
     const projection = vigla.projection();
@@ -122,13 +143,13 @@ export function GoalDetail() {
       const entry = day.entries.get(trackId());
 
       if (!entry) return [];
-      const extra = day.completed && !counted.has(day.id);
+      const standing = testDayStanding(day, counted);
 
       if (entry.kind === "skipped")
-        return [{ kind: "day", day, result: null, reason: entry.reason, extra }];
+        return [{ kind: "day", day, result: null, reason: entry.reason, standing }];
       const result = projection.results.get(entry.resultId);
 
-      return result && !result.voided ? [{ kind: "day", day, result, reason: null, extra }] : [];
+      return result && !result.voided ? [{ kind: "day", day, result, reason: null, standing }] : [];
     });
 
     const first = days[0]?.kind === "day" ? weekStart(days[0].day.date) : null;
@@ -140,9 +161,9 @@ export function GoalDetail() {
         : [],
     );
 
-    const date = (row: Row) => (row.kind === "day" ? row.day.date : row.week);
+    const sortDate = (row: Row) => (row.kind === "day" ? row.day.date : row.week);
 
-    return [...days, ...missed].sort((a, b) => (date(a) < date(b) ? -1 : 1));
+    return [...days, ...missed].sort((a, b) => (sortDate(a) < sortDate(b) ? -1 : 1));
   });
 
   const family = createMemo(() => {
@@ -161,21 +182,30 @@ export function GoalDetail() {
     if (!current) return null;
     const projection = vigla.projection();
 
-    return chartGeometry({
-      today: vigla.today(),
-      revisions: current.revisions.slice(1).map((revision) => ({
-        date: revision.date,
-        label: `rev ${revision.revision}`,
-      })),
-      series: [
-        ...family()
-          .map((other) =>
-            trackSeries(projection, other.id, lastGoal(projection, other.id), vigla.today(), true),
-          )
-          .filter((series) => series.points.length),
-        trackSeries(projection, current.id, goal(), vigla.today(), false),
-      ],
-    });
+    return chartGeometry(
+      {
+        today: vigla.today(),
+        revisions: current.revisions.slice(1).map((revision) => ({
+          date: revision.date,
+          label: `protocol ${revision.revision}`,
+        })),
+        series: [
+          ...family()
+            .map((other) =>
+              trackSeries(
+                projection,
+                other.id,
+                lastGoal(projection, other.id),
+                vigla.today(),
+                true,
+              ),
+            )
+            .filter((series) => series.points.length),
+          trackSeries(projection, current.id, goal(), vigla.today(), false),
+        ],
+      },
+      chartWidth(),
+    );
   });
 
   const retired = createMemo(() =>
@@ -190,7 +220,7 @@ export function GoalDetail() {
     [...vigla.projection().exercises.values()].flatMap((exercise) => {
       const weight = exercise.contributions.get(trackId());
 
-      return weight && !exercise.archived ? [{ name: exercise.name, weight }] : [];
+      return weight && !exercise.archived ? [{ id: exercise.id, name: exercise.name, weight }] : [];
     }),
   );
 
@@ -199,61 +229,44 @@ export function GoalDetail() {
       (row) => row.trackId === trackId(),
     )?.weighted ?? 0;
 
-  const latestScore = () => {
-    const latest = summary()?.latest;
+  const rubric = createMemo(() =>
+    track()?.kind === "score" && track()?.rubric
+      ? rubricHistory(vigla.projection(), trackId())
+      : [],
+  );
 
-    return latest?.rubricScores && track()?.rubric ? latest : null;
-  };
-
-  const changeText = () => {
-    const change = summary()?.change;
-
-    switch (change?.kind) {
-      case "delta":
-        return {
-          text: `${signed(change.value)} ${track()?.unit}`,
-          sub: `since ${monthDay(change.since)}`,
-        };
-      case "previous-skipped":
-        return {
-          text: `${monthDay(change.date)} skipped`,
-          sub: `${change.reason}${change.sinceBaseline === null ? "" : ` · ${signed(change.sinceBaseline)} ${track()?.unit} since baseline`}`,
-        };
-      case "latest-skipped":
-        return { text: "Skipped", sub: change.reason };
-      case "first":
-        return { text: "First result", sub: "baseline" };
-      case "none":
-      case undefined:
-        return { text: "", sub: "" };
-    }
-  };
+  const revised = () => (track()?.revisions.length ?? 0) > 1;
 
   return (
-    <Screen title={name().name} back="/vigla/">
+    <Screen title={name().name} back="/vigla/" backHistory>
       <Show when={track()} fallback={<p>This goal does not exist on this device.</p>}>
         <section>
           <small>
             {kindLabel[track()!.kind]}
             {track()!.kind === "score" ? ` 0–${(track()!.rubric?.length ?? 0) * 2}` : ""}
             {track()!.variant === "standard" ? "" : ` · variant: ${track()!.variant}`}
+            {track()!.archived ? " · archived" : ""}
           </small>
           <div class="row end-align">
             <div class="big num grow">
               {summary()?.latest ? formatValue(summary()!.latest!.value) : "—"}
-              <span> {track()!.unit}</span>
+              <span> {unitText(unit(), summary()?.latest?.value)}</span>
             </div>
-            <div class="right">
-              <b>{changeText().text}</b>
-              <br />
-              <small>{changeText().sub}</small>
+            <div class="right change">
+              <b>
+                <Show when={summary()?.change}>
+                  {(change) => (
+                    <ChangeText change={change()} today={vigla.today()} unit={unit()} alwaysDate />
+                  )}
+                </Show>
+              </b>
             </div>
           </div>
           <small>
             {summary()?.latest
-              ? `Latest result, ${monthDay(summary()!.latest!.date)}`
+              ? `Latest result, ${date(summary()!.latest!.date)}`
               : "No results yet"}
-            {goal() ? "" : " · no active goal"}
+            {goal() ? "" : " · no target"}
           </small>
         </section>
 
@@ -284,7 +297,7 @@ export function GoalDetail() {
                 </For>
                 <For each={geometry().months}>
                   {(month) => (
-                    <text x={month.x} y={geometry().height - 8} text-anchor="middle">
+                    <text x={month.x} y={geometry().height - 8} text-anchor="start">
                       {month.label}
                     </text>
                   )}
@@ -458,37 +471,31 @@ export function GoalDetail() {
             <dd class="num">
               {summary()?.baseline ? formatValue(summary()!.baseline!.value) : "—"}{" "}
               <small>
-                {track()!.unit}
-                {summary()?.baseline ? ` · ${monthDay(summary()!.baseline!.date)}` : ""}
+                {unitText(unit(), summary()?.baseline?.value)}
+                {summary()?.baseline ? ` · ${date(summary()!.baseline!.date)}` : ""}
               </small>
             </dd>
           </div>
           <div>
             <dt>Previous</dt>
             <dd class="num">
-              {(() => {
-                const previous = summary()?.previous;
-
-                if (!previous) return "—";
-
-                return previous.cell.kind === "result"
-                  ? formatValue(previous.cell.result.value)
-                  : "skipped";
-              })()}{" "}
+              {summary()?.previous ? formatValue(summary()!.previous!.result.value) : "—"}{" "}
               <small>
-                {summary()?.previous ? `· ${monthDay(summary()!.previous!.day.date)}` : ""}
+                {unitText(unit(), summary()?.previous?.result.value)}
+                {summary()?.previous ? ` · ${date(summary()!.previous!.day.date)}` : ""}
               </small>
             </dd>
           </div>
           <div>
             <dt>Target</dt>
             <dd class="num">
-              {goal() ? formatValue(goal()!.target) : "—"} <small>{track()!.unit}</small>
+              {goal() ? formatValue(goal()!.target) : "—"}{" "}
+              <small>{unitText(unit(), goal()?.target)}</small>
             </dd>
           </div>
           <div>
             <dt>Target date</dt>
-            <dd>{goal()?.targetDate ? monthDayYear(goal()!.targetDate!) : "—"}</dd>
+            <dd>{goal()?.targetDate ? date(goal()!.targetDate!) : "—"}</dd>
           </div>
         </dl>
 
@@ -498,16 +505,18 @@ export function GoalDetail() {
             when={entries().length}
             fallback={<p class="note">No test results for this goal yet.</p>}
           >
-            <table>
+            <table class="results">
               <thead>
                 <tr>
                   <th scope="col">Test day</th>
                   <th scope="col" class="r">
-                    {track()!.unit}
+                    {unitText(unit())}
                   </th>
-                  <th scope="col" class="r">
-                    Protocol
-                  </th>
+                  <Show when={revised()}>
+                    <th scope="col" class="r">
+                      Protocol
+                    </th>
+                  </Show>
                   <th scope="col" class="r">
                     <span class="visually-hidden">Actions</span>
                   </th>
@@ -518,16 +527,20 @@ export function GoalDetail() {
                   {(row) =>
                     row.kind === "missed" ? (
                       <tr>
-                        <td>Week of {monthDay(row.week)}</td>
+                        <td>Week of {date(row.week)}</td>
                         <td class="r">
                           <small>missed</small>
                         </td>
-                        <td />
+                        <Show when={revised()}>
+                          <td />
+                        </Show>
                         <td />
                       </tr>
                     ) : (
                       <DayRow
                         entry={row}
+                        today={vigla.today()}
+                        revised={revised()}
                         baseline={summary()?.baseline?.id ?? null}
                         onCorrect={setCorrecting}
                       />
@@ -536,52 +549,72 @@ export function GoalDetail() {
                 </For>
               </tbody>
             </table>
+            <small>Tap a date to see that whole test day.</small>
           </Show>
         </section>
 
-        <Show when={latestScore()}>
-          {(result) => (
-            <section>
-              <h2 class="sec-h">Rubric · {monthDay(result().date)}</h2>
-              <table>
-                <tbody>
-                  <For each={track()!.rubric ?? []}>
-                    {(criterion, index) => (
-                      <tr>
-                        <td>{criterion}</td>
-                        <td class="r num">
-                          <b>{result().rubricScores?.[index()] ?? "–"}</b> / 2
-                        </td>
-                      </tr>
+        <Show when={rubric().length}>
+          <section>
+            <h2 class="sec-h">Criteria per test day</h2>
+            <table class="rubric-history">
+              <thead>
+                <tr>
+                  <th scope="col">Criterion</th>
+                  <For each={rubric()}>
+                    {(entry) => (
+                      <th scope="col" class="r">
+                        {date(entry.day.date)}
+                      </th>
                     )}
                   </For>
-                  <tr>
-                    <td>
-                      <b>Total</b>
-                    </td>
-                    <td class="r">
-                      <b>{formatValue(result().value)}</b> / {(track()!.rubric?.length ?? 0) * 2}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-          )}
+                </tr>
+              </thead>
+              <tbody>
+                <For each={track()!.rubric ?? []}>
+                  {(criterion, index) => (
+                    <tr>
+                      <th scope="row">{criterion}</th>
+                      <For each={rubric()}>
+                        {(entry) => <td class="r num">{entry.scores[index()] ?? "–"}</td>}
+                      </For>
+                    </tr>
+                  )}
+                </For>
+                <tr>
+                  <th scope="row">
+                    Total <small>of {(track()!.rubric?.length ?? 0) * 2}</small>
+                  </th>
+                  <For each={rubric()}>
+                    {(entry) => (
+                      <td class="r num">
+                        <b>{formatValue(entry.total)}</b>
+                      </td>
+                    )}
+                  </For>
+                </tr>
+              </tbody>
+            </table>
+            <small>Each criterion scores 0 (no), 1 (partly) or 2 (yes).</small>
+          </section>
         </Show>
 
         <Show when={retired().length}>
           <section>
-            <h2 class="sec-h">Earlier goals</h2>
+            <h2 class="sec-h">Earlier targets</h2>
             <For each={retired()}>
               {(entry) => (
                 <article class="stack">
                   <b>{trackName(vigla.projection(), entry.trackId).name}</b>
                   <small>
-                    Goal {formatValue(entry.target)}{" "}
+                    Target{" "}
+                    {valueText(
+                      entry.target,
+                      vigla.projection().tracks.get(entry.trackId)?.unit ?? "",
+                    )}
                     {entry.status.kind === "retired"
-                      ? `${entry.status.reason} ${monthDay(entry.status.date)} · retired`
+                      ? `, ${entry.status.reason} ${date(entry.status.date)}`
                       : ""}
-                    {entry.trackId === trackId() ? "" : ". Separate track, not converted."}
+                    {entry.trackId === trackId() ? "" : ". Separate variant, not converted."}
                   </small>
                 </article>
               )}
@@ -592,14 +625,14 @@ export function GoalDetail() {
         <section>
           <h2 class="sec-h">Protocol</h2>
           <details open>
-            <summary>Revision {track()!.revision}</summary>
+            <summary>{revised() ? `Revision ${track()!.revision}` : "How it is tested"}</summary>
             <div>
               <p>{track()!.protocol}</p>
-              <Show when={track()!.revisions.length > 1}>
+              <Show when={revised()}>
                 <p class="note">
                   {track()!
                     .revisions.map(
-                      (revision) => `Revision ${revision.revision} from ${monthDay(revision.date)}`,
+                      (revision) => `Revision ${revision.revision} from ${date(revision.date)}`,
                     )
                     .join(" · ")}
                   . The chart line breaks at each revision.
@@ -613,14 +646,22 @@ export function GoalDetail() {
           <h2 class="sec-h">Linked exercises</h2>
           <Show
             when={exercises().length}
-            fallback={<p class="note">No exercises pay onto this goal yet. Link them in Manage.</p>}
+            fallback={
+              <p class="note">
+                No exercises pay onto this goal yet.{" "}
+                <a href="/vigla/training?view=exercises">Link them in Training › Exercises</a>.
+              </p>
+            }
           >
             <div class="chips">
               <For each={exercises()}>
                 {(exercise) => (
-                  <span class={{ chip: true, sec: exercise.weight === "secondary" }}>
+                  <a
+                    class={{ chip: true, sec: exercise.weight === "secondary" }}
+                    href={`/vigla/training?view=exercises&exercise=${encodeURIComponent(exercise.id)}`}
+                  >
                     {exercise.name} · {weightLabel(exercise.weight)}
-                  </span>
+                  </a>
                 )}
               </For>
             </div>
@@ -629,9 +670,11 @@ export function GoalDetail() {
             {formatValue(weighted())} {weighted() === 1 ? "set" : "sets"} in the last 28 days.
           </p>
         </section>
-        <button type="button" class="ghost" onClick={() => setEditing(trackId())}>
-          {goal() ? "Edit target" : "Set goal"}
-        </button>
+        <Show when={!track()!.archived}>
+          <button type="button" class="ghost" onClick={() => setEditing(trackId())}>
+            {goal() ? "Edit target" : "Set target"}
+          </button>
+        </Show>
       </Show>
       <GoalSheet trackId={editing()} onClose={() => setEditing(null)} />
       <CorrectSheet result={correcting()} onClose={() => setCorrecting(null)} />
@@ -641,20 +684,28 @@ export function GoalDetail() {
 
 function DayRow(props: {
   entry: Extract<Row, { kind: "day" }>;
+  today: string;
+  revised: boolean;
   baseline: string | null;
   onCorrect: (result: Result) => void;
 }) {
+  const day = () => dateText(props.entry.day.date, props.today);
+
   return (
     <tr>
       <td>
-        {monthDay(props.entry.day.date)}
+        <a href={`/vigla/test?day=${encodeURIComponent(props.entry.day.id)}`}>{day()}</a>
         <Show when={props.entry.result && props.baseline === props.entry.result.id}>
           {" "}
           <small>baseline</small>
         </Show>
-        <Show when={props.entry.extra}>
+        <Show when={props.entry.standing === "extra"}>
           <br />
-          <small>extra test day, not counted for the test week</small>
+          <small>extra test day, not counted</small>
+        </Show>
+        <Show when={props.entry.standing === "in-progress"}>
+          <br />
+          <small>test day in progress, not counted yet</small>
         </Show>
       </td>
       <td class="r num">
@@ -668,14 +719,16 @@ function DayRow(props: {
           <small>skipped: {props.entry.reason}</small>
         </Show>
       </td>
-      <td class="r">{props.entry.result ? `rev ${props.entry.result.protocolRevision}` : ""}</td>
-      <td class="r">
+      <Show when={props.revised}>
+        <td class="r">{props.entry.result ? props.entry.result.protocolRevision : ""}</td>
+      </Show>
+      <td class="r act">
         <Show when={props.entry.result}>
           {(result) => (
             <button
               type="button"
               class="plain compact"
-              aria-label={`Correct ${monthDay(props.entry.day.date)} result`}
+              aria-label={`Correct ${day()} result`}
               onClick={() => props.onCorrect(result())}
             >
               Correct

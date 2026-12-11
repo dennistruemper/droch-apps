@@ -32,9 +32,9 @@ import {
   hasInput,
   init,
   minutesText,
-  parseStoredEntry,
+  parseStoredEntries,
   sessionContext,
-  storedEntry,
+  keepEntry,
   update,
   type Command,
   type Message,
@@ -245,7 +245,8 @@ export function LiveSession() {
     const transition = update(current, message);
     current = transition.model;
     setModel(current);
-    drafts.write(storedEntry(current, context()));
+    const kept = keepEntry(drafts.read(parseStoredEntries) ?? [], current, context());
+    drafts.write(kept.length ? kept : null);
 
     for (const command of transition.commands) execute(command);
   }
@@ -289,7 +290,8 @@ export function LiveSession() {
   function setUp() {
     const session = context();
     initialisedFor = session?.id ?? null;
-    current = init(session, drafts.read(parseStoredEntry));
+    const stored = drafts.read(parseStoredEntries) ?? [];
+    current = init(session, stored.find((item) => item.sessionId === session?.id) ?? null);
     setModel(current);
   }
 
@@ -811,7 +813,7 @@ export function PastSession() {
       const isToday = form.date === vigla.today();
 
       return sessionEvents(
-        { date: form.date, minutes: form.minutes, rows: form.rows },
+        { date: form.date, time: form.time, minutes: form.minutes, rows: form.rows },
         {
           sessionId: crypto.randomUUID(),
           setIds: form.rows.map(() => crypto.randomUUID()),
@@ -848,16 +850,29 @@ export function PastSession() {
         <Show when={model()}>
           {(form) => (
             <>
+              <label>
+                Date
+                <input
+                  type="date"
+                  value={form().date}
+                  max={vigla.today()}
+                  onInput={(event) =>
+                    dispatch({
+                      kind: "date",
+                      text: event.currentTarget.value,
+                    })
+                  }
+                />
+              </label>
               <div class="row">
                 <label class="grow">
-                  Date
+                  Start time (optional)
                   <input
-                    type="date"
-                    value={form().date}
-                    max={vigla.today()}
+                    type="time"
+                    value={form().time}
                     onInput={(event) =>
                       dispatch({
-                        kind: "date",
+                        kind: "time",
                         text: event.currentTarget.value,
                       })
                     }

@@ -25,6 +25,10 @@ export type Vigla = {
   today: () => string;
   toast: (message: string) => void;
   update: () => UpdateState;
+  /** Notes a screen location; a change of location counts as one more screen. */
+  visited: (path: string) => void;
+  /** An earlier Vigla screen is in the browser history, so Back can return to it. */
+  canGoBack: () => boolean;
 };
 
 export const ViglaContext = createContext<Vigla>();

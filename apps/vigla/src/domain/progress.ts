@@ -1,5 +1,6 @@
 import { cadenceWeeks } from "./events.ts";
 import { compareHlc } from "./hlc.ts";
+import { presetShortName } from "./presets.ts";
 import type { Goal, Projection, Result, TestDay, Track } from "./projection.ts";
 
 const dayMs = 86400000;
@@ -28,7 +29,7 @@ export function trackName(projection: Projection, trackId: string) {
   const track = projection.tracks.get(trackId);
   const metric = track ? projection.metrics.get(track.metricId) : undefined;
   const base = metric?.name ?? trackId;
-  const short = metric?.shortName ?? base;
+  const short = (metric && presetShortName(metric.id)) ?? metric?.shortName ?? base;
 
   if (!track || track.variant === "standard") return { name: base, short };
 
@@ -47,19 +48,49 @@ export function activeGoals(projection: Projection): { goal: Goal; track: Track 
   });
 }
 
-/** Test days that hold at least one result or skip, oldest first. */
+/** Test days that hold at least one result or skip, oldest first; discarded ones are gone. */
 export function testDayHistory(projection: Projection): TestDay[] {
   return [...projection.testDays.values()]
-    .filter((day) => day.entries.size > 0)
-    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+    .filter((day) => day.entries.size > 0 && !day.discarded)
+    .sort((a, b) => compareHlc(a.startedAt, b.startedAt));
 }
 
 export function openTestDay(projection: Projection): TestDay | null {
   const open = [...projection.testDays.values()]
-    .filter((day) => !day.completed)
-    .sort((a, b) => (a.startedAt < b.startedAt ? -1 : 1));
+    .filter((day) => !day.completed && !day.discarded)
+    .sort((a, b) => compareHlc(a.startedAt, b.startedAt));
 
   return open.at(-1) ?? null;
+}
+
+/** Completed test days that count for a due week, oldest first. */
+export function countedTestDays(projection: Projection): TestDay[] {
+  const completed = [...projection.testDays.values()].filter(
+    (day) => day.completed && !day.discarded,
+  );
+
+  const last = completed
+    .map((day) => day.date)
+    .sort()
+    .at(-1);
+
+  if (!last) return [];
+  // Counting never depends on today: every completed day lies on or before `last`.
+  const { counted } = schedule(projection, last);
+
+  return completed
+    .filter((day) => counted.has(day.id))
+    .sort((a, b) => compareHlc(a.startedAt, b.startedAt));
+}
+
+/** How a test day relates to the week grid, for labels in histories. */
+export function testDayStanding(
+  day: TestDay,
+  counted: ReadonlyMap<string, string>,
+): "counted" | "extra" | "in-progress" {
+  if (!day.completed) return "in-progress";
+
+  return counted.has(day.id) ? "counted" : "extra";
 }
 
 /** A due week up to this week: counted, missed, or still open. */
@@ -167,7 +198,7 @@ function nextDueWeek(segments: readonly Segment[], week: string) {
  */
 export function schedule(projection: Projection, today: string): Schedule {
   const completed = [...projection.testDays.values()]
-    .filter((day) => day.completed)
+    .filter((day) => day.completed && !day.discarded)
     .sort((a, b) => compareHlc(a.startedAt, b.startedAt));
 
   const dates = completed.map((day) => day.date).sort();
@@ -267,27 +298,34 @@ export type Cell =
   | { kind: "skipped"; reason: string }
   | { kind: "none" };
 
+/**
+ * The change of a result since the last recorded result of the same goal on an
+ * earlier counted test day. `adjacent` is false when that result is older than the
+ * immediately previous counted test day (skipped or not planned there), so the UI
+ * names its date. Skips never count as a result.
+ */
 export type Change =
-  | { kind: "delta"; value: number; since: string }
-  | { kind: "previous-skipped"; reason: string; date: string; sinceBaseline: number | null }
+  | { kind: "delta"; value: number; since: string; adjacent: boolean }
   | { kind: "latest-skipped"; reason: string }
   | { kind: "first" }
   | { kind: "none" };
 
 export type GoalSummary = {
-  goal: Goal;
+  /** The active goal, or for a goal page without one the latest retired goal. */
+  goal: Goal | null;
   track: Track;
   name: string;
   short: string;
-  /** Every test day with an entry for this track, oldest first. */
+  /** Every counted test day with an entry for this track, oldest first. */
   entries: { day: TestDay; cell: Cell }[];
   baseline: Result | null;
   latest: Result | null;
-  previous: { day: TestDay; cell: Cell } | null;
+  /** The result `change` compares the latest one with. */
+  previous: { day: TestDay; result: Result } | null;
   change: Change;
 };
 
-function cellFor(projection: Projection, day: TestDay, trackId: string): Cell {
+export function cellFor(projection: Projection, day: TestDay, trackId: string): Cell {
   const entry = day.entries.get(trackId);
 
   if (!entry) return { kind: "none" };
@@ -298,66 +336,122 @@ function cellFor(projection: Projection, day: TestDay, trackId: string): Cell {
   return result && !result.voided ? { kind: "result", result } : { kind: "none" };
 }
 
-export function goalSummary(projection: Projection, goal: Goal): GoalSummary | null {
-  const track = projection.tracks.get(goal.trackId);
+/**
+ * The last recorded result of a track on a counted test day that started before
+ * `day`, and whether that test day is the immediately previous counted one.
+ */
+export function lastResultBefore(
+  projection: Projection,
+  trackId: string,
+  day: Pick<TestDay, "startedAt">,
+  counted: readonly TestDay[] = countedTestDays(projection),
+): { day: TestDay; result: Result; adjacent: boolean } | null {
+  const earlier = counted.filter((entry) => compareHlc(entry.startedAt, day.startedAt) < 0);
+
+  for (let index = earlier.length - 1; index >= 0; index--) {
+    const cell = cellFor(projection, earlier[index]!, trackId);
+
+    if (cell.kind === "result")
+      return { day: earlier[index]!, result: cell.result, adjacent: index === earlier.length - 1 };
+  }
+
+  return null;
+}
+
+/** The one definition of change, used by Today, the test-day summary and goal pages. */
+export function resultChange(
+  projection: Projection,
+  trackId: string,
+  day: Pick<TestDay, "startedAt">,
+  value: number,
+  counted: readonly TestDay[] = countedTestDays(projection),
+): Change {
+  const last = lastResultBefore(projection, trackId, day, counted);
+
+  return last
+    ? {
+        kind: "delta",
+        value: round(value - last.result.value),
+        since: last.day.date,
+        adjacent: last.adjacent,
+      }
+    : { kind: "first" };
+}
+
+/**
+ * Progress of one track from counted test days only: test days in progress and extra
+ * test days in a week that already counts are left out. `goal` decides the baseline.
+ */
+export function trackSummary(
+  projection: Projection,
+  trackId: string,
+  goal: Goal | null,
+  counted: readonly TestDay[] = countedTestDays(projection),
+): GoalSummary | null {
+  const track = projection.tracks.get(trackId);
 
   if (!track) return null;
 
-  const entries = testDayHistory(projection)
+  const entries = counted
     .map((day) => ({ day, cell: cellFor(projection, day, track.id) }))
     .filter((entry) => entry.cell.kind !== "none");
 
-  const resultsSinceGoal = entries.flatMap((entry) =>
-    entry.cell.kind === "result" && entry.day.date >= goal.setOn ? [entry.cell.result] : [],
-  );
-
-  const chosen = goal.baselineResultId ? projection.results.get(goal.baselineResultId) : undefined;
-  const baseline = chosen && !chosen.voided ? chosen : (resultsSinceGoal[0] ?? null);
-  const last = entries.at(-1) ?? null;
-  const previous = entries.at(-2) ?? null;
-
   const results = entries.flatMap((entry) =>
-    entry.cell.kind === "result" ? [entry.cell.result] : [],
+    entry.cell.kind === "result" ? [{ day: entry.day, result: entry.cell.result }] : [],
   );
 
+  const chosen = goal?.baselineResultId ? projection.results.get(goal.baselineResultId) : undefined;
+
+  const baseline =
+    chosen && !chosen.voided
+      ? chosen
+      : goal
+        ? (results.find((entry) => entry.day.date >= goal.setOn)?.result ?? null)
+        : null;
+
+  const last = entries.at(-1) ?? null;
   const latest = results.at(-1) ?? null;
+  const before = latest ? lastResultBefore(projection, track.id, latest.day, counted) : null;
   let change: Change = { kind: "none" };
 
   if (last?.cell.kind === "skipped") change = { kind: "latest-skipped", reason: last.cell.reason };
-  else if (last?.cell.kind === "result" && !previous) change = { kind: "first" };
-  else if (last?.cell.kind === "result" && previous?.cell.kind === "result")
-    change = {
-      kind: "delta",
-      value: round(last.cell.result.value - previous.cell.result.value),
-      since: previous.day.date,
-    };
-  else if (last?.cell.kind === "result" && previous?.cell.kind === "skipped")
-    change = {
-      kind: "previous-skipped",
-      reason: previous.cell.reason,
-      date: previous.day.date,
-      sinceBaseline:
-        baseline && baseline.id !== last.cell.result.id
-          ? round(last.cell.result.value - baseline.value)
-          : null,
-    };
+  else if (latest)
+    change = resultChange(projection, track.id, latest.day, latest.result.value, counted);
 
   const { name, short } = trackName(projection, track.id);
 
-  return { goal, track, name, short, entries, baseline, latest, previous, change };
+  return {
+    goal,
+    track,
+    name,
+    short,
+    entries,
+    baseline,
+    latest: latest?.result ?? null,
+    previous: before && { day: before.day, result: before.result },
+    change,
+  };
 }
 
-/** The home table: active goals in test order with the most recent test days as columns. */
+export function goalSummary(projection: Projection, goal: Goal): GoalSummary | null {
+  return trackSummary(projection, goal.trackId, goal);
+}
+
+/**
+ * The home table: active goals in test order with the most recent counted test days
+ * as columns. A test day in progress gets no column until it is completed.
+ */
 export function goalTable(projection: Projection, columns = 3) {
-  const days = testDayHistory(projection).slice(-columns);
+  const counted = countedTestDays(projection);
+  const days = counted.slice(-columns);
 
   return {
     days,
     rows: activeGoals(projection).flatMap(({ goal, track }) => {
-      const summary = goalSummary(projection, goal);
+      const summary = trackSummary(projection, track.id, goal, counted);
 
       return summary
-        ? [{ ...summary, cells: days.map((day) => cellFor(projection, day, track.id)) }]
+        ? [{ ...summary, goal, cells: days.map((day) => cellFor(projection, day, track.id)) }]
         : [];
     }),
   };
@@ -365,8 +459,14 @@ export function goalTable(projection: Projection, columns = 3) {
 
 export type DistributionRow = {
   trackId: string;
+  /** Full sets count 1, half sets 0.5. */
   weighted: number;
-  exercises: { id: string; name: string; weight: "primary" | "secondary" }[];
+  /** Sets of exercises that pay fully onto this goal. */
+  full: number;
+  /** Sets of exercises that pay half onto this goal. */
+  half: number;
+  /** Exercises trained in the window that pay onto this goal, with their set counts. */
+  exercises: { id: string; name: string; weight: "primary" | "secondary"; sets: number }[];
 };
 
 /**
@@ -375,25 +475,35 @@ export type DistributionRow = {
  */
 export function trainingDistribution(projection: Projection, today: string, days = 28) {
   const from = addDays(today, -(days - 1));
-  const counts = new Map<string, number>();
+  const setsPerExercise = new Map<string, number>();
 
   for (const set of projection.sets.values()) {
     if (set.voided || set.date < from || set.date > today) continue;
-    const exercise = projection.exercises.get(set.exerciseId);
-
-    for (const [trackId, weight] of exercise?.contributions ?? [])
-      counts.set(trackId, (counts.get(trackId) ?? 0) + (weight === "primary" ? 1 : 0.5));
+    setsPerExercise.set(set.exerciseId, (setsPerExercise.get(set.exerciseId) ?? 0) + 1);
   }
 
-  const rows: DistributionRow[] = activeGoals(projection).map(({ track }) => ({
-    trackId: track.id,
-    weighted: counts.get(track.id) ?? 0,
-    exercises: [...projection.exercises.values()].flatMap((exercise) => {
-      const weight = exercise.contributions.get(track.id);
+  const rows: DistributionRow[] = activeGoals(projection).map(({ track }) => {
+    const exercises = [...setsPerExercise].flatMap(([exerciseId, sets]) => {
+      const exercise = projection.exercises.get(exerciseId);
+      const weight = exercise?.contributions.get(track.id);
 
-      return weight && !exercise.archived ? [{ id: exercise.id, name: exercise.name, weight }] : [];
-    }),
-  }));
+      return exercise && weight ? [{ id: exercise.id, name: exercise.name, weight, sets }] : [];
+    });
+
+    const count = (weight: "primary" | "secondary") =>
+      exercises.reduce((sum, entry) => sum + (entry.weight === weight ? entry.sets : 0), 0);
+
+    const full = count("primary");
+    const half = count("secondary");
+
+    return {
+      trackId: track.id,
+      weighted: full + half / 2,
+      full,
+      half,
+      exercises: exercises.sort((a, b) => b.sets - a.sets || a.name.localeCompare(b.name)),
+    };
+  });
 
   return { from, to: today, rows };
 }

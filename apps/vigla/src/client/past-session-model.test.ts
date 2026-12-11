@@ -19,6 +19,7 @@ describe("the past-session form", () => {
     const typed = run(
       init(today),
       { kind: "date", text: "2026-12-08" },
+      { kind: "time", text: "07:15" },
       { kind: "minutes", text: "45" },
       { kind: "row-pick", key: "row-1", exerciseId: "push" },
       { kind: "row-input", key: "row-1", field: "amount", text: "12" },
@@ -31,7 +32,10 @@ describe("the past-session form", () => {
     const stored = parseStoredForm(JSON.parse(JSON.stringify(storedForm(typed, today))));
     const restored = init(today, stored);
 
-    expect(restored).toMatchObject({ date: "2026-12-08", minutes: "45" });
+    expect(restored).toMatchObject({ date: "2026-12-08", time: "07:15", minutes: "45" });
+    // A form stored before the start time existed restores without one.
+    const { time: _time, ...older } = storedForm(typed, today)!;
+    expect(init(today, parseStoredForm(older)).time).toBe("");
     expect(restored.rows).toEqual(typed.rows);
     // New rows after a restore get keys that do not collide.
     expect(update(restored, { kind: "row-add" }).rows.map((row) => row.key)).toEqual([

@@ -195,6 +195,50 @@ describe("projection", () => {
     });
   });
 
+  it("restores an archived exercise by the last of archive and restore in HLC order", () => {
+    const phone = device("phone001", 1_900_000_000_000);
+    const archived = phone([{ type: "exercise.archived", payload: { exerciseId: "e1" } }]);
+    const restored = phone([{ type: "exercise.restored", payload: { exerciseId: "e1" } }]);
+    const again = phone([{ type: "exercise.archived", payload: { exerciseId: "e1" } }]);
+
+    for (const order of [
+      [...archived, ...restored],
+      [...restored, ...archived],
+    ])
+      expect(project([...scenario(), ...order]).exercises.get("e1")?.archived).toBe(false);
+
+    expect(
+      project([...scenario(), ...again, ...restored, ...archived]).exercises.get("e1")?.archived,
+    ).toBe(true);
+  });
+
+  it("discards a test day whichever order its events arrive in", () => {
+    const later = device("laptop01", 1_900_000_000_000);
+    const discard = later([{ type: "test.day-discarded", payload: { testDayId: "d1" } }]);
+
+    for (const events of [
+      [...scenario(), ...discard],
+      [...discard, ...scenario()],
+    ])
+      expect(project(events).testDays.get("d1")?.discarded).toBe(true);
+
+    expect(project(scenario()).testDays.get("d1")?.discarded).toBe(false);
+  });
+
+  it("marks a session logged without a start time", () => {
+    const phone = device("phone001", 1_900_000_000_000);
+
+    const events = phone([
+      { type: "training.session-started", payload: { sessionId: "known" } },
+      { type: "training.session-started", payload: { sessionId: "unknown", timeUnknown: true } },
+    ]);
+
+    const sessions = project(events).sessions;
+
+    expect(sessions.get("known")?.timeKnown).toBe(true);
+    expect(sessions.get("unknown")?.timeKnown).toBe(false);
+  });
+
   it("keeps unreadable events and orphans without throwing", () => {
     const future: Envelope = {
       id: formatHlc(1_950_000_000_000, 0, "newphone"),

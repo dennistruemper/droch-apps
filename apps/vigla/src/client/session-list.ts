@@ -16,3 +16,32 @@ export function sessionPage(sessions: readonly Session[], pages: number) {
 
   return { shown, older: sessions.length - shown.length };
 }
+
+/**
+ * What tells a session apart in its accessible name: its start time when it was
+ * known, and "session 2 of 3" when several sessions share its day.
+ */
+export function sessionDetail(
+  session: Session,
+  sessions: readonly Session[],
+  clock: (occurredAt: string) => string,
+) {
+  const day = session.startedAt.slice(0, 10);
+
+  const sameDay = sessions
+    .filter((other) => other.startedAt.slice(0, 10) === day)
+    .sort((a, b) =>
+      a.startedAt < b.startedAt ? -1 : a.startedAt > b.startedAt ? 1 : a.id < b.id ? -1 : 1,
+    );
+
+  const parts = [
+    ...(session.timeKnown ? [clock(session.startedAt)] : []),
+    ...(sameDay.length > 1
+      ? [
+          `session ${sameDay.findIndex((other) => other.id === session.id) + 1} of ${sameDay.length}`,
+        ]
+      : []),
+  ];
+
+  return parts.join(", ");
+}

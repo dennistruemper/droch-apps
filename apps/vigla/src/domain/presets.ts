@@ -120,7 +120,7 @@ export const presets: readonly Preset[] = [
     metric: {
       metricId: "preset:bodyweight-squat",
       name: "Max bodyweight squats",
-      shortName: "BW squats",
+      shortName: "Squats",
     },
     track: {
       trackId: "preset:bodyweight-squat-standard",
@@ -134,6 +134,14 @@ export const presets: readonly Preset[] = [
     bodyPart: "lower",
   },
 ];
+
+/**
+ * The current short label of a preset metric. Short labels are display text that the
+ * user cannot edit, so the catalogue wins over the one stored when the log was seeded.
+ */
+export function presetShortName(metricId: string) {
+  return presets.find((preset) => preset.metric.metricId === metricId)?.metric.shortName ?? null;
+}
 
 export function presetBodyPart(trackId: string) {
   return presets.find((preset) => preset.track.trackId === trackId)?.bodyPart ?? null;

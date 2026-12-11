@@ -10,7 +10,7 @@ import {
   type EquipmentKind,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
-import { Sheet } from "./chrome.tsx";
+import { Sheet, useSheetChanges } from "./chrome.tsx";
 import { equipmentItemEvents, equipmentPresetEvents, todayEquipmentEvents } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue } from "./format.ts";
@@ -55,6 +55,10 @@ function EquipmentForm(props: { equipmentId: string; onClose: () => void }) {
   const [name, setName] = createSignal(() => savedName());
   const [load, setLoad] = createSignal(() => savedLoad());
   const [confirm, setConfirm] = createSignal(false);
+
+  useSheetChanges(
+    () => kind() !== savedKind() || name().trim() !== savedName() || load().trim() !== savedLoad(),
+  );
 
   const weighted = () => {
     const current = kind();
@@ -198,6 +202,13 @@ function PresetForm(props: { presetId: string; onClose: () => void }) {
   const [confirm, setConfirm] = createSignal(false);
   const items = createMemo(() => [...vigla.projection().equipment.values()]);
 
+  useSheetChanges(
+    () =>
+      name().trim() !== savedName() ||
+      [...selected()].sort().join("\n") !==
+        [...(savedIds() ? savedIds().split("\n") : [])].sort().join("\n"),
+  );
+
   const action = createSaveAction<"save" | "remove">({
     append: (drafts) => vigla.append(drafts),
     toast: vigla.toast,
@@ -302,6 +313,8 @@ export function TodayEquipmentText() {
       : undefined;
 
     if (preset) return preset.name;
+
+    if (selection.floorOnly) return "Floor only";
     const [first] = selection.equipmentIds;
 
     if (first === undefined) return "No equipment set";
@@ -332,11 +345,41 @@ export function TodayEquipment() {
     onDone: () => {},
   });
 
-  function choose(equipmentIds: readonly string[], presetId: string | null) {
+  function choose(equipmentIds: readonly string[], presetId: string | null, floorOnly = false) {
     action.submit("select", () =>
-      todayEquipmentEvents(vigla.projection(), { equipmentIds, presetId }),
+      todayEquipmentEvents(vigla.projection(), { equipmentIds, presetId, floorOnly }),
     );
   }
+
+  /** A toggle like the items: a second tap clears it again. */
+  function toggleFloor() {
+    const current = todayEquipment(vigla.projection(), vigla.today());
+
+    choose([], null, !current.floorOnly);
+  }
+
+  const floorButton = () => (
+    <button
+      type="button"
+      class="toggle"
+      aria-pressed={selection().floorOnly ? "true" : "false"}
+      disabled={action.busy()}
+      onClick={toggleFloor}
+    >
+      Floor only
+    </button>
+  );
+
+  const filterText = () => {
+    const current = filter();
+
+    if (!current.active) return `No filter: all ${current.shown.length} exercises shown`;
+
+    if (current.floorOnly)
+      return `Floor only: ${current.shown.length} shown, ${current.hidden.length} hidden`;
+
+    return `Filtered${presetName() ? ` by ${presetName()}` : ""}: ${current.shown.length} shown, ${current.hidden.length} hidden`;
+  };
 
   function toggle(id: string) {
     // Read the selection at the tap, not a value still waiting for a render.
@@ -357,17 +400,39 @@ export function TodayEquipment() {
       <Show
         when={items().length}
         fallback={
-          <div class="row">
-            <p class="grow note">Add your equipment to show only the exercises you can do today.</p>
-            {/* In place, so a running session stays open behind the sheet. */}
-            <button
-              type="button"
-              class="ghost compact"
-              onClick={() => setAdding(crypto.randomUUID())}
-            >
-              Add equipment
-            </button>
-          </div>
+          <>
+            <div class="chips" role="group" aria-label="Equipment today">
+              {floorButton()}
+            </div>
+            <div class="row">
+              <p class="grow note">
+                Add your equipment to show only the exercises you can do today.
+              </p>
+              {/* In place, so a running session stays open behind the sheet. */}
+              <button
+                type="button"
+                class="ghost compact"
+                onClick={() => setAdding(crypto.randomUUID())}
+              >
+                Add equipment
+              </button>
+            </div>
+            <Show when={filter().active}>
+              <div class="row">
+                <p class="grow filter-status" role="status">
+                  {filterText()}
+                </p>
+                <button
+                  type="button"
+                  class="ghost compact"
+                  disabled={action.busy()}
+                  onClick={() => choose([], null)}
+                >
+                  Clear
+                </button>
+              </div>
+            </Show>
+          </>
         }
       >
         <Show when={presets().length}>
@@ -388,6 +453,7 @@ export function TodayEquipment() {
           </div>
         </Show>
         <div class="chips" role="group" aria-label="Equipment today">
+          {floorButton()}
           <For each={items()}>
             {(item) => (
               <button
@@ -404,9 +470,7 @@ export function TodayEquipment() {
         </div>
         <div class="row">
           <p class="grow filter-status" role="status">
-            {filter().active
-              ? `Filtered${presetName() ? ` by ${presetName()}` : ""}: ${filter().shown.length} shown, ${filter().hidden.length} hidden`
-              : `No filter: all ${filter().shown.length} exercises shown`}
+            {filterText()}
           </p>
           <button
             type="button"

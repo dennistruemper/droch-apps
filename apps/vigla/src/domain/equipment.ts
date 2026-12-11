@@ -40,17 +40,22 @@ export function fitsEquipment(
 export function todayEquipment(
   projection: Projection,
   today: string,
-): { equipmentIds: readonly string[]; presetId: string | null } {
+): { equipmentIds: readonly string[]; presetId: string | null; floorOnly: boolean } {
   const selection = projection.equipmentSelection;
 
+  if (selection?.date === today && selection.floorOnly)
+    return { equipmentIds: [], presetId: null, floorOnly: true };
+
   return selection && selection.date === today && selection.equipmentIds.length
-    ? { equipmentIds: selection.equipmentIds, presetId: selection.presetId }
-    : { equipmentIds: [], presetId: null };
+    ? { equipmentIds: selection.equipmentIds, presetId: selection.presetId, floorOnly: false }
+    : { equipmentIds: [], presetId: null, floorOnly: false };
 }
 
 export type ExerciseFilter = {
   /** False when nothing is selected today: every exercise is shown. */
   active: boolean;
+  /** Only exercises that need nothing but the floor are shown. */
+  floorOnly: boolean;
   shown: Exercise[];
   hidden: Exercise[];
 };
@@ -58,9 +63,10 @@ export type ExerciseFilter = {
 /** Active exercises split by whether today's equipment satisfies them. */
 export function filterExercises(projection: Projection, today: string): ExerciseFilter {
   const exercises = [...projection.exercises.values()].filter((exercise) => !exercise.archived);
-  const { equipmentIds } = todayEquipment(projection, today);
+  const { equipmentIds, floorOnly } = todayEquipment(projection, today);
 
-  if (!equipmentIds.length) return { active: false, shown: exercises, hidden: [] };
+  if (!equipmentIds.length && !floorOnly)
+    return { active: false, floorOnly: false, shown: exercises, hidden: [] };
 
   const available = new Set(
     equipmentIds.flatMap((id) => {
@@ -72,6 +78,7 @@ export function filterExercises(projection: Projection, today: string): Exercise
 
   return {
     active: true,
+    floorOnly,
     shown: exercises.filter((exercise) => fitsEquipment(exercise.equipment, available)),
     hidden: exercises.filter((exercise) => !fitsEquipment(exercise.equipment, available)),
   };

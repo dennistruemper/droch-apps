@@ -1,4 +1,4 @@
-import { createMemo, For, Show, useContext } from "solid-js";
+import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
   activeGoals,
@@ -10,14 +10,16 @@ import {
   trackName,
   trainingDistribution,
   type Cell,
-  type Change,
+  type TestDay,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
 import { SessionCard } from "./session.tsx";
-import { testDayStartEvents } from "./forms.ts";
-import { formatValue, longDay, monthDay, monthShort, weeks } from "./format.ts";
+import { testDayDiscardEvents, testDayStartEvents } from "./forms.ts";
+import { draftStorage } from "./drafts.ts";
+import { ChangeText } from "./change.tsx";
+import { dateText, formatValue, longDay, monthDay, monthShort, unitText, weeks } from "./format.ts";
 
 function CellValue(props: { cell: Cell }) {
   return (
@@ -30,38 +32,73 @@ function CellValue(props: { cell: Cell }) {
   );
 }
 
-function changeText(change: Change) {
-  switch (change.kind) {
-    case "delta":
-      return arrowChange(change.value);
-    case "previous-skipped":
-    case "latest-skipped":
-      return "n/a";
-    case "first":
-    case "none":
-      return "–";
+const testsText = (count: number) => `${count} ${count === 1 ? "test" : "tests"}`;
+
+/**
+ * Discard an unfinished test day after asking: it frees the week, and its results
+ * count for nothing. Shared by Today and the test-day summary.
+ */
+export function DiscardTestDay(props: { day: TestDay; onDone?: () => void }) {
+  const vigla = useContext(ViglaContext);
+  const [asking, setAsking] = createSignal(false);
+
+  // Read now: once stored, the day disappears and this component with it.
+  const onDone = props.onDone;
+
+  function discarded() {
+    // Unsaved attempts belong to the discarded day.
+    draftStorage(vigla.user.id, "test-day").write(null);
+    vigla.toast("Test day discarded");
+    onDone?.();
   }
-}
 
-function arrowChange(value: number) {
-  if (value > 0) return `↑${formatValue(value)}`;
+  const action = createSaveAction<"discard">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: discarded,
+    // The stored discard removes the day's screen before the save completes.
+    onStoredAfterCleanup: discarded,
+  });
 
-  return value < 0 ? `↓${formatValue(Math.abs(value))}` : "→";
-}
-
-function changeLabel(value: number) {
-  if (value > 0) return `up ${formatValue(value)}`;
-
-  return value < 0 ? `down ${formatValue(Math.abs(value))}` : "unchanged";
-}
-
-function ChangeCell(props: { change: Change }) {
-  const delta = () => (props.change.kind === "delta" ? props.change.value : null);
+  const recorded = () =>
+    [...props.day.entries.values()].filter((entry) => entry.kind === "result").length;
 
   return (
-    <Show when={delta() !== null} fallback={<span class="skip">{changeText(props.change)}</span>}>
-      <span aria-hidden="true">{arrowChange(delta() ?? 0)}</span>
-      <span class="visually-hidden">{changeLabel(delta() ?? 0)}</span>
+    <Show
+      when={asking()}
+      fallback={
+        <button type="button" class="ghost" onClick={() => setAsking(true)}>
+          Discard test day…
+        </button>
+      }
+    >
+      <div class="stack confirm">
+        <p>
+          Discard this test day?{" "}
+          {recorded()
+            ? `Its ${recorded()} recorded ${recorded() === 1 ? "result is" : "results are"} dropped and count for nothing. `
+            : ""}
+          The test week is free for a new test day. This cannot be undone.
+        </p>
+        <Show when={action.error()}>
+          <p role="alert">{action.error()}</p>
+        </Show>
+        <div class="row">
+          <button
+            type="button"
+            class="grow"
+            disabled={action.busy()}
+            onClick={() =>
+              action.submit("discard", () => testDayDiscardEvents(vigla.projection(), props.day.id))
+            }
+          >
+            Discard test day
+          </button>
+          <button type="button" class="ghost grow" onClick={() => setAsking(false)}>
+            Keep
+          </button>
+        </div>
+      </div>
     </Show>
   );
 }
@@ -75,6 +112,7 @@ export function Today() {
   const due = createMemo(() => schedule(vigla.projection(), vigla.today()));
   const distribution = createMemo(() => trainingDistribution(vigla.projection(), vigla.today()));
   const maxWeighted = () => Math.max(1, ...distribution().rows.map((row) => row.weighted));
+  const [confirmStart, setConfirmStart] = createSignal(false);
 
   const headers = createMemo(() => {
     const labels = table().days.map((day) => monthShort(day.date));
@@ -125,27 +163,30 @@ export function Today() {
       : "Test week: this week";
   };
 
+  const goalLink = (trackId: string) => `/vigla/goal/${encodeURIComponent(trackId)}`;
+
   return (
     <Screen>
+      {/* An unfinished test day comes first, also when no goal has a target any more. */}
       <Show
-        when={goals().length}
+        when={open()}
         fallback={
-          <article class="due">
-            <span class="kicker">Getting started</span>
-            <h2>Set your goals</h2>
-            <p class="note">
-              Each test day covers every active goal in a fixed order. Set a target for each track
-              you want to follow.
-            </p>
-            <a role="button" href="/vigla/manage">
-              Set goals
-            </a>
-          </article>
-        }
-      >
-        <Show
-          when={open()}
-          fallback={
+          <Show
+            when={goals().length}
+            fallback={
+              <article class="due">
+                <span class="kicker">Getting started</span>
+                <h2>Set your targets</h2>
+                <p class="note">
+                  Each test day covers every goal with a target, in a fixed order. Pick a target for
+                  each goal you want to follow; you can change it after your first test day.
+                </p>
+                <a role="button" href="/vigla/manage">
+                  Set targets
+                </a>
+              </article>
+            }
+          >
             <Show
               when={next()}
               fallback={
@@ -153,17 +194,46 @@ export function Today() {
                   <span class="kicker">{dueLabel()}</span>
                   <h2>{longDay(vigla.today())}</h2>
                   <p class="note">
-                    {goals().length} tests.
+                    {testsText(goals().length)}.
                     {due().lastTestDate
-                      ? ` Last test day ${monthDay(due().lastTestDate!)} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
+                      ? ` Last test day ${dateText(due().lastTestDate!, vigla.today())} (${daysBetween(due().lastTestDate!, vigla.today())} days ago).`
                       : " This first test day is your baseline."}
                   </p>
                   <Show when={starting.error()}>
                     <p role="alert">{starting.error()}</p>
                   </Show>
-                  <button type="button" disabled={starting.busy()} onClick={start}>
-                    Start test day
-                  </button>
+                  <Show
+                    when={confirmStart()}
+                    fallback={
+                      <button type="button" onClick={() => setConfirmStart(true)}>
+                        Start test day…
+                      </button>
+                    }
+                  >
+                    <div class="stack confirm">
+                      <p>
+                        Start the test day now? It runs {testsText(goals().length)} in a fixed
+                        order; start when you can do them all today.
+                      </p>
+                      <div class="row">
+                        <button
+                          type="button"
+                          class="grow"
+                          disabled={starting.busy()}
+                          onClick={start}
+                        >
+                          Start now
+                        </button>
+                        <button
+                          type="button"
+                          class="ghost grow"
+                          onClick={() => setConfirmStart(false)}
+                        >
+                          Not yet
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
                 </article>
               }
             >
@@ -171,7 +241,7 @@ export function Today() {
                 <article class="due done">
                   <span class="kicker">
                     {due().lastTestDate
-                      ? `Test day · last on ${monthDay(due().lastTestDate!)}`
+                      ? `Test day · last on ${dateText(due().lastTestDate!, vigla.today())}`
                       : "Test week"}
                   </span>
                   <h2>
@@ -185,21 +255,22 @@ export function Today() {
                 </article>
               )}
             </Show>
-          }
-        >
-          {(day) => (
-            <article class="due">
-              <span class="kicker">Test day · in progress</span>
-              <h2>{longDay(day().date)}</h2>
-              <p class="note">
-                {day().entries.size} of {day().plannedTrackIds.length} tests recorded or skipped.
-              </p>
-              <a role="button" href="/vigla/test">
-                Continue test day
-              </a>
-            </article>
-          )}
-        </Show>
+          </Show>
+        }
+      >
+        {(day) => (
+          <article class="due">
+            <span class="kicker">Test day · in progress</span>
+            <h2>{longDay(day().date)}</h2>
+            <p class="note">
+              {day().entries.size} of {testsText(day().plannedTrackIds.length)} recorded or skipped.
+            </p>
+            <a role="button" href="/vigla/test">
+              Continue test day
+            </a>
+            <DiscardTestDay day={day()} />
+          </article>
+        )}
       </Show>
 
       {/* One card that stays mounted, so a start completes and opens the session. */}
@@ -230,7 +301,7 @@ export function Today() {
                     )}
                   </For>
                   <th scope="col" class="r">
-                    <abbr title="Change since the previous test day">Chg</abbr>
+                    <abbr title="Change since the last result">Chg</abbr>
                   </th>
                   <th scope="col" class="r">
                     <abbr title="Target">Tgt</abbr>
@@ -240,12 +311,14 @@ export function Today() {
               <tbody>
                 <For each={table().rows}>
                   {(row) => (
-                    <tr onClick={() => navigate(`/vigla/goal/${encodeURIComponent(row.track.id)}`)}>
+                    <tr onClick={() => navigate(goalLink(row.track.id))}>
                       <td class="nm">
-                        <a href={`/vigla/goal/${encodeURIComponent(row.track.id)}`}>{row.short}</a>
+                        <a href={goalLink(row.track.id)}>{row.short}</a>
                         <small>
-                          {row.track.unit}
-                          {row.goal.targetDate ? ` · ${monthDay(row.goal.targetDate)}` : ""}
+                          {unitText(row.track.unit)}
+                          {row.goal?.targetDate
+                            ? ` · ${dateText(row.goal.targetDate, vigla.today())}`
+                            : ""}
                         </small>
                       </td>
                       <For each={row.cells}>
@@ -256,9 +329,9 @@ export function Today() {
                         )}
                       </For>
                       <td class="r">
-                        <ChangeCell change={row.change} />
+                        <ChangeText change={row.change} today={vigla.today()} />
                       </td>
-                      <td class="r">{formatValue(row.goal.target)}</td>
+                      <td class="r">{row.goal ? formatValue(row.goal.target) : "–"}</td>
                     </tr>
                   )}
                 </For>
@@ -266,8 +339,8 @@ export function Today() {
             </table>
           </article>
           <p class="note">
-            Chg: change since the previous test day (↑ up, ↓ down, → unchanged).{" "}
-            {skipNotes().join(" ")}
+            Completed test days only. Chg: change since the last result (↑ up, ↓ down, → unchanged),
+            dated when that result is older than the previous test day. {skipNotes().join(" ")}
           </p>
         </section>
       </Show>
@@ -284,7 +357,9 @@ export function Today() {
             <For each={distribution().rows}>
               {(row) => (
                 <div class="mini">
-                  <span>{trackName(vigla.projection(), row.trackId).short}</span>
+                  <a href={goalLink(row.trackId)}>
+                    {trackName(vigla.projection(), row.trackId).short}
+                  </a>
                   <div class="tr" aria-hidden="true">
                     <i style={{ width: `${(row.weighted / maxWeighted()) * 100}%` }} />
                   </div>
@@ -292,6 +367,7 @@ export function Today() {
                 </div>
               )}
             </For>
+            <small>Sets per goal: a set that pays half onto a goal counts 0.5.</small>
           </article>
         </section>
       </Show>

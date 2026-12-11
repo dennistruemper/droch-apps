@@ -1,27 +1,14 @@
 import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { AppSettings } from "@repo/shared/settings";
-import {
-  cadenceWeeks,
-  equipmentLabels,
-  requirementText,
-  schedule,
-  trackName,
-} from "../domain/index.ts";
+import { cadenceWeeks, equipmentLabels, schedule, trackName } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
-import { ExerciseSheet, GoalSheet, TrackSheet } from "./sheets.tsx";
+import { GoalSheet, TrackSheet } from "./sheets.tsx";
 import { EquipmentPresetSheet, EquipmentSheet, itemText } from "./equipment.tsx";
 import { cadenceEvents } from "./forms.ts";
 import { createSaveAction } from "./save-action.ts";
-import {
-  changes,
-  formatValue,
-  monthDay,
-  monthDayYear,
-  relativeTime,
-  weeks,
-  weightLabel,
-} from "./format.ts";
+import { syncSummary } from "./sync-status.ts";
+import { dateText, monthDayYear, relativeTime, valueText, weeks } from "./format.ts";
 
 const cadenceChoices = Array.from(
   { length: cadenceWeeks.max - cadenceWeeks.min + 1 },
@@ -31,7 +18,6 @@ const cadenceChoices = Array.from(
 export function Manage() {
   const vigla = useContext(ViglaContext);
   const [goalTrack, setGoalTrack] = createSignal<string | null>(null);
-  const [exercise, setExercise] = createSignal<string | null>(null);
   const [newTrack, setNewTrack] = createSignal<string | null>(null);
   const [item, setItem] = createSignal<string | null>(null);
   const [preset, setPreset] = createSignal<string | null>(null);
@@ -53,19 +39,32 @@ export function Manage() {
     }),
   );
 
+  // Retired targets and archived goals keep their goal pages.
   const retired = createMemo(() =>
-    [...vigla.projection().goals.values()].flatMap((goal) =>
-      goal.status.kind === "retired" && goal.status.reason !== "replaced"
-        ? [
-            `${trackName(vigla.projection(), goal.trackId).name} (goal ${formatValue(goal.target)}, ${goal.status.reason} ${monthDay(goal.status.date)})`,
-          ]
+    [...vigla.projection().goals.values()].flatMap((goal) => {
+      if (goal.status.kind !== "retired" || goal.status.reason === "replaced") return [];
+      const track = vigla.projection().tracks.get(goal.trackId);
+
+      return [
+        {
+          id: goal.id,
+          trackId: goal.trackId,
+          name: trackName(vigla.projection(), goal.trackId).name,
+          text: `target ${valueText(goal.target, track?.unit ?? "")}, ${goal.status.reason} ${dateText(goal.status.date, vigla.today())}${track?.archived ? " · goal archived" : ""}`,
+        },
+      ];
+    }),
+  );
+
+  const archived = createMemo(() =>
+    [...vigla.projection().tracks.values()].flatMap((track) =>
+      track.archived && !retired().some((entry) => entry.trackId === track.id)
+        ? [{ trackId: track.id, name: trackName(vigla.projection(), track.id).name }]
         : [],
     ),
   );
 
-  const exercises = createMemo(() =>
-    [...vigla.projection().exercises.values()].filter((entry) => !entry.archived),
-  );
+  const goalLink = (trackId: string) => `/vigla/goal/${encodeURIComponent(trackId)}`;
 
   const cadence = createMemo(() => schedule(vigla.projection(), vigla.today()));
   const savedWeeks = createMemo(() => String(cadence().everyWeeks));
@@ -86,21 +85,30 @@ export function Manage() {
       <section>
         <h2 class="sec-h">Goals</h2>
         <article class="list">
-          <For each={tracks()} fallback={<p class="pad">Preparing the preset tracks…</p>}>
+          <For each={tracks()} fallback={<p class="pad">Preparing the preset goals…</p>}>
             {(entry, index) => (
-              <button type="button" class="goal-row" onClick={() => setGoalTrack(entry.track.id)}>
+              <div class="goal-row">
                 <span class="n">{index() + 1}</span>
                 <span>
-                  <span class="nm">{entry.name}</span>
+                  <a class="nm" href={goalLink(entry.track.id)}>
+                    {entry.name}
+                  </a>
                   <br />
                   <span class="meta">
                     {entry.goal
-                      ? `target ${formatValue(entry.goal.target)} ${entry.track.unit}${entry.goal.targetDate ? ` by ${monthDayYear(entry.goal.targetDate)}` : ""}`
-                      : "no active goal"}
+                      ? `target ${valueText(entry.goal.target, entry.track.unit)}${entry.goal.targetDate ? ` by ${monthDayYear(entry.goal.targetDate)}` : ""}`
+                      : "no target, not tested"}
                   </span>
                 </span>
-                <span class="val">{entry.goal ? "Edit ›" : "Set ›"}</span>
-              </button>
+                <button
+                  type="button"
+                  class="ghost compact"
+                  aria-label={`${entry.goal ? "Edit" : "Set"} target: ${entry.name}`}
+                  onClick={() => setGoalTrack(entry.track.id)}
+                >
+                  {entry.goal ? "Edit ›" : "Set ›"}
+                </button>
+              </div>
             )}
           </For>
         </article>
@@ -108,37 +116,28 @@ export function Manage() {
           + Add goal
         </button>
         <small>
-          One active goal per track, tested in this order. Goals without a target are not tested.
-          {retired().length ? ` Retired: ${retired().join("; ")}.` : ""}
+          Test days cover every goal with a target, in this order. Exercises and their goal links
+          are in Training › Exercises.
         </small>
-      </section>
-
-      <section>
-        <h2 class="sec-h">Exercises</h2>
-        <Show when={exercises().length}>
-          <article class="list">
-            <For each={exercises()}>
+        <Show when={retired().length || archived().length}>
+          <h3 class="sec-h">Retired targets and archived goals</h3>
+          <ul class="plain-list">
+            <For each={retired()}>
               {(entry) => (
-                <button type="button" class="ex-row" onClick={() => setExercise(entry.id)}>
-                  <b>{entry.name}</b>
-                  <span class="meta">Needs: {requirementText(entry.equipment)}</span>
-                  <span class="chips">
-                    <For each={[...entry.contributions]}>
-                      {([trackId, weight]) => (
-                        <span class={{ chip: true, sec: weight === "secondary" }}>
-                          {trackName(vigla.projection(), trackId).short} · {weightLabel(weight)}
-                        </span>
-                      )}
-                    </For>
-                  </span>
-                </button>
+                <li>
+                  <a href={goalLink(entry.trackId)}>{entry.name}</a> <small>{entry.text}</small>
+                </li>
               )}
             </For>
-          </article>
+            <For each={archived()}>
+              {(entry) => (
+                <li>
+                  <a href={goalLink(entry.trackId)}>{entry.name}</a> <small>goal archived</small>
+                </li>
+              )}
+            </For>
+          </ul>
         </Show>
-        <button type="button" class="ghost" onClick={() => setExercise(crypto.randomUUID())}>
-          + Add exercise
-        </button>
       </section>
 
       <section>
@@ -235,12 +234,17 @@ export function Manage() {
         <article class="stack">
           <div class="sync-line">
             <span>
-              {vigla.pending()
-                ? `${changes(vigla.pending())} saved on this device, not yet synced`
-                : "All changes synced"}
+              {syncSummary(
+                vigla.pending(),
+                vigla.unseenRefused(),
+                vigla.sync().status.kind === "backoff",
+              )}
             </span>
           </div>
-          <small>Last synced {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}</small>
+          <small>
+            Last successful sync {relativeTime(vigla.sync().lastSyncedAt, vigla.now())}
+            {vigla.sync().status.kind === "backoff" ? "; retrying automatically." : ""}
+          </small>
           <button type="button" class="ghost" onClick={() => setSyncOpen(true)}>
             Open sync details
           </button>
@@ -278,7 +282,6 @@ export function Manage() {
         </a>
       </section>
       <GoalSheet trackId={goalTrack()} onClose={() => setGoalTrack(null)} />
-      <ExerciseSheet exerciseId={exercise()} onClose={() => setExercise(null)} />
       <TrackSheet
         trackId={newTrack()}
         onClose={() => setNewTrack(null)}
