@@ -1,5 +1,5 @@
 import { createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
-import { useNavigate } from "@solidjs/router";
+import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
   openTestDay,
   presetBodyPart,
@@ -13,6 +13,7 @@ import { appendErrorText } from "./save-model.ts";
 import { Screen, Sheet } from "./chrome.tsx";
 import { formatValue, longDay, monthDay, signed } from "./format.ts";
 import { draftStorage } from "./drafts.ts";
+import { clockText } from "./stopwatch.ts";
 import {
   init,
   parseStoredDrafts,
@@ -62,17 +63,24 @@ function previousResult(projection: Projection, day: TestDay, trackId: string) {
   return null;
 }
 
+/**
+ * The test day in progress, or with `?day=…&test=…` a given test of any test day,
+ * completed ones included, to enter a result again that the server refused.
+ */
 export function TestDayScreen() {
   const vigla = useContext(ViglaContext);
+  const [search] = useSearchParams<{ day?: string; test?: string }>();
   let pinned: string | null = null;
 
   // Keep the day this screen opened by ID: every append re-projects new objects, and
   // completing the day must not unmount the flow before it saves and navigates.
   const dayId = createMemo(() => {
     const projection = vigla.projection();
+    const wanted = search.day;
 
     if (pinned === null || !projection.testDays.has(pinned))
-      pinned = openTestDay(projection)?.id ?? null;
+      pinned =
+        wanted && projection.testDays.has(wanted) ? wanted : (openTestDay(projection)?.id ?? null);
 
     return pinned;
   });
@@ -88,12 +96,14 @@ export function TestDayScreen() {
         </Screen>
       }
     >
-      {(id) => <TestFlow dayId={id} />}
+      {(id) => (
+        <TestFlow dayId={id} openTrackId={search.day === id ? (search.test ?? null) : null} />
+      )}
     </Show>
   );
 }
 
-function TestFlow(props: { dayId: string }) {
+function TestFlow(props: { dayId: string; openTrackId: string | null }) {
   const vigla = useContext(ViglaContext);
   const navigate = useNavigate();
   const day = createMemo(() => vigla.projection().testDays.get(props.dayId) ?? null);
@@ -153,7 +163,7 @@ function TestFlow(props: { dayId: string }) {
   }
 
   onSettled(() => {
-    current = init(props.dayId, contexts(), drafts.read(parseStoredDrafts));
+    current = init(props.dayId, contexts(), drafts.read(parseStoredDrafts), props.openTrackId);
     setModel(current);
     const timer = setInterval(() => setNow(Date.now()), 100);
 
@@ -209,12 +219,7 @@ function TestFlow(props: { dayId: string }) {
     return value ? stopwatchMs(value.stopwatch, now()) : 0;
   };
 
-  const clock = () => {
-    const ms = elapsed();
-    const seconds = Math.floor(ms / 1000);
-
-    return `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}.${Math.floor((ms % 1000) / 100)}`;
-  };
+  const clock = () => clockText(elapsed());
 
   const target = () => {
     const context = step();
@@ -504,19 +509,53 @@ function TestFlow(props: { dayId: string }) {
             <Show when={value().error}>
               <p role="alert">{value().error}</p>
             </Show>
-            <div class="foot">
-              <button
-                type="button"
-                class="ghost"
-                disabled={!!value().pending}
-                onClick={() => dispatch({ kind: "skip-open" })}
-              >
-                Skip…
-              </button>
-              <button type="button" disabled={!!value().pending} onClick={save}>
-                {isLast() ? "Finish" : "Save & next"}
-              </button>
-            </div>
+            <Show
+              when={value().returnTo === "summary"}
+              fallback={
+                <div class="foot">
+                  <button
+                    type="button"
+                    class="ghost"
+                    disabled={!!value().pending}
+                    onClick={() => dispatch({ kind: "skip-open" })}
+                  >
+                    Skip…
+                  </button>
+                  <button type="button" disabled={!!value().pending} onClick={save}>
+                    {isLast() ? "Finish" : "Save & next"}
+                  </button>
+                </div>
+              }
+            >
+              {/* Opened from the summary: back there, saved or not. */}
+              <Show when={!step()?.entry}>
+                <button
+                  type="button"
+                  class="ghost"
+                  disabled={!!value().pending}
+                  onClick={() => dispatch({ kind: "skip-open" })}
+                >
+                  Skip…
+                </button>
+              </Show>
+              <div class="foot">
+                <button
+                  type="button"
+                  class="ghost"
+                  disabled={!!value().pending}
+                  onClick={() => {
+                    const context = step();
+
+                    if (context) dispatch({ kind: "back-to-summary", context });
+                  }}
+                >
+                  Cancel
+                </button>
+                <button type="button" disabled={!!value().pending} onClick={save}>
+                  Save & back to summary
+                </button>
+              </div>
+            </Show>
             <Sheet
               open={value().phase.kind === "skip"}
               title={`Skip ${step() ? trackName(vigla.projection(), step()!.trackId).name : "test"}`}
@@ -605,6 +644,7 @@ function Summary(props: {
     });
   });
 
+  const navigate = useNavigate();
   const day = () => vigla.projection().testDays.get(props.dayId);
   const open = () => rows().filter((row) => row.value === null && row.skipped === null).length;
 
@@ -615,9 +655,11 @@ function Summary(props: {
           Test day, {day() ? monthDay(day()!.date) : ""}
         </h1>
         <small>
-          {open()
-            ? `${open()} of ${rows().length} tests are still open. Record or skip them before completing.`
-            : `All ${rows().length} tests recorded or skipped.`}{" "}
+          {day()?.completed
+            ? `Completed. ${open() ? `${open()} of ${rows().length} tests have no result.` : ""}`
+            : open()
+              ? `${open()} of ${rows().length} tests are still open. Record or skip them before completing.`
+              : `All ${rows().length} tests recorded or skipped.`}{" "}
           Tap a test to change it.
         </small>
       </section>
@@ -675,13 +717,26 @@ function Summary(props: {
         <button type="button" class="ghost" onClick={() => props.dispatch({ kind: "review" })}>
           Review
         </button>
-        <button
-          type="button"
-          disabled={open() > 0 || !!props.model.pending}
-          onClick={() => props.dispatch({ kind: "complete" })}
+        <Show
+          when={!day()?.completed}
+          fallback={
+            <button
+              type="button"
+              disabled={!!props.model.pending}
+              onClick={() => navigate("/vigla/")}
+            >
+              Done
+            </button>
+          }
         >
-          Complete test day
-        </button>
+          <button
+            type="button"
+            disabled={open() > 0 || !!props.model.pending}
+            onClick={() => props.dispatch({ kind: "complete" })}
+          >
+            Complete test day
+          </button>
+        </Show>
       </div>
     </>
   );

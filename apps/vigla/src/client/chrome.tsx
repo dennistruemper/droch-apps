@@ -164,6 +164,18 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
                     </Show>
                   </span>
                   <small>{rejectionText(entry.reason)}</small>
+                  <Show when={entry.details.reenter}>
+                    {(href) => (
+                      <a
+                        role="button"
+                        class="ghost compact"
+                        href={href()}
+                        onClick={() => props.onClose()}
+                      >
+                        Enter again
+                      </a>
+                    )}
+                  </Show>
                 </li>
               )}
             </For>

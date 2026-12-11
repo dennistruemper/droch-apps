@@ -61,6 +61,7 @@ describe("refused changes in the sync status", () => {
       title: "Training: set logged",
       date: "Dec 10, 18:12",
       details: "Dead hang · 30 s · −10 kg · RPE 7 · “slow”",
+      reenter: null,
     });
     expect(
       refusedDetails(
@@ -68,6 +69,52 @@ describe("refused changes in the sync status", () => {
         projection,
       ).details,
     ).toBe("Max hang · 42 s");
+  });
+
+  it("shows each rubric score and leads back to the test, also on a completed day", () => {
+    const withDay = project(
+      stampEvents(
+        {
+          state: { wall: 0, counter: 0 },
+          deviceId: "phone001",
+          now: 1_800_000_000_000,
+          occurredAt: "2026-12-10T18:04:00+01:00",
+        },
+        actorId,
+        [
+          ...presetEvents(),
+          {
+            type: "test.day-started",
+            payload: { testDayId: "day", plannedTrackIds: ["preset:deep-squat-form"] },
+          },
+          { type: "test.day-completed", payload: { testDayId: "day" } },
+        ],
+      ).events,
+    );
+
+    const details = refusedDetails(
+      refused("test.result-recorded", {
+        resultId: "r",
+        testDayId: "day",
+        trackId: "preset:deep-squat-form",
+        value: 7,
+        protocolRevision: 1,
+        rubricScores: [2, 1, 2, 0, 2],
+      }),
+      withDay,
+    );
+
+    expect(details.details).toBe(
+      "Deep squat form · 7 pts · Heels stay down 2, Hip below knee 1, Neutral spine 2, Knees track over toes 0, Relaxed for 10 s 2",
+    );
+    expect(details.reenter).toBe("/vigla/test?day=day&test=preset%3Adeep-squat-form");
+    // A test day that is not on this device offers nothing to open.
+    expect(
+      refusedDetails(
+        refused("test.result-recorded", { testDayId: "gone", trackId: "preset:max-hang" }),
+        withDay,
+      ).reenter,
+    ).toBeNull();
   });
 
   it("reads a payload that does not match its schema without failing", () => {

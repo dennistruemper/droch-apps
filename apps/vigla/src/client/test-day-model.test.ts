@@ -72,10 +72,13 @@ describe("test day flow", () => {
     );
 
     expect(saved.appended).toMatchObject([{ payload: { value: 20 } }]);
-    expect(saved.model.drafts.get("hang")!.stopwatch).toEqual({
-      running: false,
-      since: 0,
-      accumulatedMs: 20_000,
+    // Once stored, it reads as a typed 20 s, as after a reload: reopening it shows no
+    // stopwatch to resume onto the old time.
+    expect(saved.model.drafts.get("hang")).toMatchObject({
+      source: "manual",
+      valueText: "20",
+      valueTyped: false,
+      stopwatch: { running: false, since: 0, accumulatedMs: 0 },
     });
 
     // Never stopped: Save records the running time instead of asking for a result.
@@ -346,6 +349,155 @@ describe("test day flow", () => {
     expect(parseStoredDrafts({ testDayId: "day", index: 0, drafts: { x: { repsText: 1 } } })).toBe(
       null,
     );
+  });
+
+  it("offers the current stopwatch reading each time Enter time is chosen, until a time is typed", () => {
+    const hang = run(init("day", steps), { kind: "go-to", index: 1 }).model;
+
+    const again = run(
+      hang,
+      { kind: "stopwatch-toggle", now: 0 },
+      { kind: "source", source: "manual", now: 1_400 },
+      { kind: "source", source: "stopwatch", now: 1_500 },
+      { kind: "stopwatch-toggle", now: 2_000 },
+      { kind: "source", source: "manual", now: 3_700 },
+    ).model;
+
+    expect(again.drafts.get("hang")).toMatchObject({ valueText: "3.1" });
+
+    const typed = run(
+      again,
+      { kind: "value-input", text: "2.5" },
+      { kind: "source", source: "stopwatch", now: 4_000 },
+      { kind: "stopwatch-toggle", now: 4_000 },
+      { kind: "source", source: "manual", now: 9_000 },
+    ).model;
+
+    expect(typed.drafts.get("hang")).toMatchObject({ valueText: "2.5", valueTyped: true });
+  });
+
+  it("returns to the summary after saving or cancelling a test opened there", () => {
+    const done = steps.map((step, index) =>
+      context(step.trackId, step.kind, {
+        entry: { kind: "result", resultId: `r${index}` },
+        result: result(step.kind === "score" ? 4 : 30, {
+          id: `r${index}`,
+          trackId: step.trackId,
+          ...(step.kind === "score" ? { rubricScores: [2, 2, 0] } : {}),
+        }),
+      }),
+    );
+
+    const summary = init("day", done);
+    expect(summary.phase).toEqual({ kind: "summary" });
+
+    // Correcting the first test goes back to the summary, not on to the second test.
+    const opened = run(summary, { kind: "go-to", index: 0 }).model;
+    expect(opened.returnTo).toBe("summary");
+
+    const corrected = run(
+      opened,
+      { kind: "rubric", criterion: 2, score: 1 },
+      { kind: "save", context: done[0]!, resultId: "x", now: 0 },
+    );
+
+    expect(corrected.appended).toMatchObject([
+      { type: "test.result-corrected", payload: { resultId: "r0", rubricScores: [2, 2, 1] } },
+    ]);
+    expect(corrected.model).toMatchObject({ phase: { kind: "summary" }, returnTo: null });
+
+    // Cancel drops the change and saves nothing.
+    const cancelled = run(
+      opened,
+      { kind: "rubric", criterion: 1, score: 0 },
+      { kind: "back-to-summary", context: done[0]! },
+    );
+
+    expect(cancelled.appended).toEqual([]);
+    expect(cancelled.model.phase).toEqual({ kind: "summary" });
+    expect(cancelled.model.drafts.get("form")!.rubric).toEqual([2, 2, 0]);
+
+    // Review from the summary still walks through every test.
+    const reviewing = run(
+      summary,
+      { kind: "review" },
+      { kind: "save", context: done[0]!, resultId: "x", now: 0 },
+    );
+
+    expect(reviewing.model).toMatchObject({ index: 1, phase: { kind: "step" } });
+  });
+
+  it("keeps an edit of a recorded test across a reload while its result is unchanged", () => {
+    const recorded = context("form", "score", {
+      entry: { kind: "result", resultId: "r1" },
+      result: result(4, { id: "r1", trackId: "form", rubricScores: [2, 2, 0] }),
+    });
+
+    const done = [
+      recorded,
+      ...steps
+        .slice(1)
+        .map((step) => ({ ...step, entry: { kind: "skipped" as const, reason: "ill" } })),
+    ];
+
+    const editing = run(
+      init("day", done),
+      { kind: "go-to", index: 0 },
+      { kind: "rubric", criterion: 1, score: 0 },
+    ).model;
+
+    const stored = parseStoredDrafts(JSON.parse(JSON.stringify(storedDrafts(editing, done))));
+    const restored = init("day", done, stored);
+
+    // The test opened from the summary comes back with the edit, still returning there.
+    expect(restored).toMatchObject({ index: 0, phase: { kind: "step" }, returnTo: "summary" });
+    expect(restored.drafts.get("form")!.rubric).toEqual([2, 0, 0]);
+
+    // A result corrected since (another device, a sync) wins over the stored edit.
+    const changed = [
+      {
+        ...recorded,
+        result: result(5, {
+          id: "r1",
+          trackId: "form",
+          rubricScores: [2, 2, 1],
+          at: formatHlc(9, 0, "tablet01"),
+        }),
+      },
+      ...done.slice(1),
+    ];
+
+    expect(init("day", changed, stored).drafts.get("form")!.rubric).toEqual([2, 2, 1]);
+  });
+
+  it("opens a given test of a completed day to enter a refused result again", () => {
+    const completed = [
+      context("form", "score", { entry: { kind: "skipped", reason: "ill" } }),
+      // Its result was refused by the server, so the day has no entry for it.
+      context("hang", "duration"),
+      context("push", "reps", {
+        entry: { kind: "result", resultId: "r-push" },
+        result: result(30),
+      }),
+    ];
+
+    const model = init("day", completed, null, "hang");
+    expect(model).toMatchObject({ index: 1, phase: { kind: "step" }, returnTo: "summary" });
+
+    const entered = run(
+      model,
+      { kind: "source", source: "manual", now: 0 },
+      { kind: "value-input", text: "41.5" },
+      { kind: "save", context: completed[1]!, resultId: "again", now: 0 },
+    );
+
+    expect(entered.appended).toMatchObject([
+      {
+        type: "test.result-recorded",
+        payload: { resultId: "again", trackId: "hang", value: 41.5 },
+      },
+    ]);
+    expect(entered.model.phase).toEqual({ kind: "summary" });
   });
 
   it("completes the test day from the summary", () => {

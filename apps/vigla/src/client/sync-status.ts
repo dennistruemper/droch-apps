@@ -49,8 +49,9 @@ const text = (fields: Fields, key: string) =>
   typeof fields[key] === "string" && fields[key] ? fields[key] : null;
 
 /**
- * What a refused change said, readable enough to enter it again. The payload is read
- * leniently: a refused event may not match its schema.
+ * What a refused change said, readable enough to enter it again, and for a test result
+ * where to enter it again (`reenter`, that test of its test day, also a completed one).
+ * The payload is read leniently: a refused event may not match its schema.
  */
 export function refusedDetails(event: Envelope, projection: Projection) {
   const fields: Fields = isFields(event.payload) ? event.payload : {};
@@ -60,6 +61,7 @@ export function refusedDetails(event: Envelope, projection: Projection) {
     : "";
 
   const parts: string[] = [];
+  let reenter: string | null = null;
 
   switch (event.type) {
     case "training.set-logged":
@@ -109,10 +111,33 @@ export function refusedDetails(event: Envelope, projection: Projection) {
 
       if (value !== null) parts.push(`${formatValue(value)} ${unit}`.trim());
 
+      // Each criterion's score, so a rubric can be scored again as it was.
+      const scores = Array.isArray(fields.rubricScores) ? fields.rubricScores : [];
+      const rubric = trackId ? (projection.tracks.get(trackId)?.rubric ?? []) : [];
+
+      if (scores.length)
+        parts.push(
+          scores
+            .map((score, index) => `${rubric[index] ?? `Criterion ${index + 1}`} ${String(score)}`)
+            .join(", "),
+        );
+
       if (target !== null) parts.push(`target ${formatValue(target)} ${unit}`.trim());
+
+      const testDayId =
+        text(fields, "testDayId") ??
+        (resultId ? projection.results.get(resultId)?.testDayId : null);
+
+      if (
+        event.type.startsWith("test.") &&
+        trackId &&
+        testDayId &&
+        projection.testDays.get(testDayId)?.plannedTrackIds.includes(trackId)
+      )
+        reenter = `/vigla/test?day=${encodeURIComponent(testDayId)}&test=${encodeURIComponent(trackId)}`;
       break;
     }
   }
 
-  return { title: eventLabel(event.type), date, details: parts.join(" · ") };
+  return { title: eventLabel(event.type), date, details: parts.join(" · "), reenter };
 }

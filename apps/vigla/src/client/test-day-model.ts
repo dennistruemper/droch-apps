@@ -1,5 +1,13 @@
 import { z } from "zod";
 import {
+  idleStopwatch,
+  secondsOf,
+  stopStopwatch,
+  stopwatchSchema,
+  toggleStopwatch,
+  type Stopwatch,
+} from "./stopwatch.ts";
+import {
   limits,
   type EventDraft,
   type Result,
@@ -19,7 +27,7 @@ export type StepContext = {
   result: Result | null;
 };
 
-export type Stopwatch = { running: boolean; since: number; accumulatedMs: number };
+export { stopwatchMs, type Stopwatch } from "./stopwatch.ts";
 
 /** Where a duration result comes from; a typed time never gives way to the stopwatch. */
 export type Source = "stopwatch" | "manual";
@@ -32,6 +40,11 @@ export type Draft = {
   source: Source;
   /** The typed time in seconds, used when `source` is "manual". */
   valueText: string;
+  /**
+   * The time was typed. Until then, switching to Enter time offers the stopwatch's
+   * current reading again.
+   */
+  valueTyped: boolean;
   /** A skipped test is being recorded after all. */
   recording: boolean;
 };
@@ -46,10 +59,20 @@ export type Model = {
   testDayId: string;
   trackIds: string[];
   index: number;
+  /**
+   * A test opened from the summary (or from a refused change) returns there after
+   * Save or Cancel instead of moving on to the next test.
+   */
+  returnTo: "summary" | null;
   drafts: ReadonlyMap<string, Draft>;
   phase: Phase;
   /** One append at a time; its completion moves the flow on. */
-  pending: { requestId: number; afterwards: "next" | "completed" } | null;
+  pending: {
+    requestId: number;
+    afterwards: "next" | "completed";
+    /** The step's draft once its result is stored: the recorded value as typed input. */
+    saved: { trackId: string; draft: Draft } | null;
+  } | null;
   nextRequestId: number;
   error: string;
 };
@@ -73,6 +96,8 @@ export type Message =
   /** `now` stops a running stopwatch and records the time it shows. */
   | { kind: "save"; context: StepContext; resultId: string; now: number }
   | { kind: "review" }
+  /** Back to the summary from a test opened there, without saving. */
+  | { kind: "back-to-summary"; context: StepContext }
   | { kind: "complete" }
   | { kind: "appended"; requestId: number }
   | { kind: "append-failed"; requestId: number; error: string };
@@ -81,46 +106,56 @@ export type Command = { kind: "append"; requestId: number; drafts: EventDraft[] 
 
 export type Transition = { model: Model; commands: Command[] };
 
-export function stopwatchMs(stopwatch: Stopwatch, now: number) {
-  return stopwatch.accumulatedMs + (stopwatch.running ? Math.max(0, now - stopwatch.since) : 0);
-}
-
 /** Stop the stopwatch, keeping the time it shows. */
 function stopped(draft: Draft, now: number): Draft {
-  return {
-    ...draft,
-    stopwatch: { running: false, since: 0, accumulatedMs: stopwatchMs(draft.stopwatch, now) },
-  };
+  return { ...draft, stopwatch: stopStopwatch(draft.stopwatch, now) };
 }
 
-/** Seconds with one decimal, as recorded. */
-const secondsOf = (ms: number) => Math.round(ms / 100) / 10;
+/** The recorded result of a step, if any. */
+const recordedResult = (context: StepContext) =>
+  context.entry?.kind === "result" ? context.result : null;
 
-/** A fresh draft, or one showing the result already recorded for review. */
-function draftFor(context: StepContext): Draft {
-  const result = context.entry?.kind === "result" ? context.result : null;
-  const scores = result?.rubricScores;
-  const recorded = context.kind === "duration" && result;
+/**
+ * A draft showing a recorded value: a duration reopens as a typed time, so it reads
+ * the same before and after a reload and the stopwatch never adds to the old time.
+ */
+function recordedDraft(
+  kind: TrackKind,
+  rubricSize: number,
+  recorded: { value: number; rubricScores?: readonly number[] | null } | null,
+): Draft {
+  const scores = recorded?.rubricScores;
+  const duration = kind === "duration" && recorded;
 
   return {
-    repsText: context.kind === "reps" && result ? String(result.value) : "",
-    rubric: Array.from({ length: context.rubricSize }, (_, index): Score | null => {
+    repsText: kind === "reps" && recorded ? String(recorded.value) : "",
+    rubric: Array.from({ length: rubricSize }, (_, index): Score | null => {
       const score = scores?.[index];
 
       return score === 0 || score === 1 || score === 2 ? score : null;
     }),
-    stopwatch: { running: false, since: 0, accumulatedMs: 0 },
-    source: recorded ? "manual" : "stopwatch",
-    valueText: recorded ? String(result.value) : "",
+    stopwatch: idleStopwatch,
+    source: duration ? "manual" : "stopwatch",
+    valueText: duration ? String(recorded.value) : "",
+    valueTyped: false,
     recording: false,
   };
 }
 
-/** Unsaved attempts kept on the device, so a reload or app switch does not lose them. */
+/** A fresh draft, or one showing the result already recorded for review. */
+const draftFor = (context: StepContext): Draft =>
+  recordedDraft(context.kind, context.rubricSize, recordedResult(context));
+
+/**
+ * Unsaved attempts kept on the device, so a reload or app switch does not lose them.
+ * A draft for a recorded result names the result version it changes (`basedOn`); it
+ * is restored only while that version is still the latest.
+ */
 export type StoredDrafts = {
   testDayId: string;
   index: number;
-  drafts: Record<string, Draft>;
+  returnTo: "summary" | null;
+  drafts: Record<string, Draft & { basedOn: string | null }>;
 };
 
 const scoreSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
@@ -133,75 +168,112 @@ const storedDraftsSchema = z.object({
     z.object({
       repsText: z.string().max(40),
       rubric: z.array(scoreSchema.nullable()).max(limits.rubricCriteria),
-      stopwatch: z.object({
-        running: z.boolean(),
-        since: z.number().finite(),
-        accumulatedMs: z.number().finite().min(0),
-      }),
+      stopwatch: stopwatchSchema,
       source: z.enum(["stopwatch", "manual"]),
       valueText: z.string().max(40),
+      // Drafts stored before the field existed: a time there was typed.
+      valueTyped: z.boolean().optional(),
       recording: z.boolean(),
+      basedOn: z.string().max(200).nullable().default(null),
     }),
   ),
+  returnTo: z.literal("summary").nullable().default(null),
 });
 
 /** Validate what the device stored; anything else is ignored. */
 export function parseStoredDrafts(value: unknown): StoredDrafts | null {
   const parsed = storedDraftsSchema.safeParse(value);
 
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+
+  return {
+    ...parsed.data,
+    drafts: Object.fromEntries(
+      Object.entries(parsed.data.drafts).map(([trackId, draft]) => [
+        trackId,
+        { ...draft, valueTyped: draft.valueTyped ?? !!draft.valueText.trim() },
+      ]),
+    ),
+  };
 }
 
 /**
- * What to keep on the device: the current test and every draft for a test without a
- * recorded result that differs from a fresh one. Recorded results come from the log.
+ * What to keep on the device: the current test, whether it returns to the summary, and
+ * every draft that differs from a fresh one or from its recorded result.
  */
 export function storedDrafts(model: Model, contexts: readonly StepContext[]): StoredDrafts {
-  const drafts: Record<string, Draft> = {};
+  const drafts: StoredDrafts["drafts"] = {};
 
   for (const context of contexts) {
     const draft = model.drafts.get(context.trackId);
 
-    if (
-      draft &&
-      context.entry?.kind !== "result" &&
-      JSON.stringify(draft) !== JSON.stringify(draftFor(context))
-    )
-      drafts[context.trackId] = draft;
+    if (draft && JSON.stringify(draft) !== JSON.stringify(draftFor(context)))
+      drafts[context.trackId] = { ...draft, basedOn: recordedResult(context)?.at ?? null };
   }
 
-  return { testDayId: model.testDayId, index: model.index, drafts };
+  return {
+    testDayId: model.testDayId,
+    index: model.index,
+    returnTo: model.phase.kind === "step" ? model.returnTo : null,
+    drafts,
+  };
 }
 
+/**
+ * The flow for a test day. `openTrackId` opens that test, returning to the summary
+ * afterwards (re-entering a refused result, also on a completed day); otherwise the
+ * stored test, the first open one, or the summary when every test is done.
+ */
 export function init(
   testDayId: string,
   contexts: readonly StepContext[],
   stored: StoredDrafts | null = null,
+  openTrackId: string | null = null,
 ): Model {
   const open = contexts.findIndex((context) => !context.entry);
   const restore = stored?.testDayId === testDayId ? stored : null;
 
-  const restored = (context: StepContext) => {
-    const draft = restore?.drafts[context.trackId];
+  const target = openTrackId
+    ? contexts.findIndex((context) => context.trackId === openTrackId)
+    : -1;
 
-    return draft && context.entry?.kind !== "result" && draft.rubric.length === context.rubricSize
-      ? draft
-      : null;
+  const restored = (context: StepContext): Draft | null => {
+    const stored = restore?.drafts[context.trackId];
+
+    // A draft for a result that changed since (synced, or saved elsewhere) is dropped.
+    if (
+      !stored ||
+      stored.rubric.length !== context.rubricSize ||
+      stored.basedOn !== (recordedResult(context)?.at ?? null)
+    )
+      return null;
+    const { basedOn: _basedOn, ...draft } = stored;
+
+    return draft;
   };
+
+  const restoredIndex = restore && restore.index < contexts.length ? restore.index : null;
+
+  const place: Pick<Model, "index" | "phase" | "returnTo"> =
+    target !== -1
+      ? { index: target, phase: { kind: "step" }, returnTo: "summary" }
+      : restoredIndex !== null && restore?.returnTo === "summary"
+        ? { index: restoredIndex, phase: { kind: "step" }, returnTo: "summary" }
+        : open === -1
+          ? {
+              index: Math.max(0, contexts.length - 1),
+              phase: contexts.length ? { kind: "summary" } : { kind: "step" },
+              returnTo: null,
+            }
+          : { index: restoredIndex ?? open, phase: { kind: "step" }, returnTo: null };
 
   return {
     testDayId,
     trackIds: contexts.map((context) => context.trackId),
-    index:
-      open !== -1 && restore && restore.index < contexts.length
-        ? restore.index
-        : open === -1
-          ? Math.max(0, contexts.length - 1)
-          : open,
+    ...place,
     drafts: new Map(
       contexts.map((context) => [context.trackId, restored(context) ?? draftFor(context)]),
     ),
-    phase: open === -1 && contexts.length ? { kind: "summary" } : { kind: "step" },
     pending: null,
     nextRequestId: 1,
     error: "",
@@ -274,10 +346,18 @@ export function resultEvents(
   context: StepContext,
   draft: Draft,
   resultId: string,
-): { ok: true; drafts: EventDraft[] } | { ok: false; error: string } {
+):
+  | {
+      ok: true;
+      drafts: EventDraft[];
+      /** The value the step records, also when it is unchanged. */
+      recorded: { value: number; rubricScores: Score[] | null };
+    }
+  | { ok: false; error: string } {
   const checked = draftValue(context.kind, draft);
 
   if (!checked.ok) return checked;
+  const recorded = { value: checked.value, rubricScores: checked.rubricScores ?? null };
   const existing = context.entry?.kind === "result" ? context.result : null;
 
   if (existing && !existing.voided) {
@@ -285,10 +365,11 @@ export function resultEvents(
       JSON.stringify(existing.rubricScores ?? null) ===
       JSON.stringify(checked.rubricScores ?? null);
 
-    if (existing.value === checked.value && sameScores) return { ok: true, drafts: [] };
+    if (existing.value === checked.value && sameScores) return { ok: true, drafts: [], recorded };
 
     return {
       ok: true,
+      recorded,
       drafts: [
         {
           type: "test.result-corrected",
@@ -304,6 +385,7 @@ export function resultEvents(
 
   return {
     ok: true,
+    recorded,
     drafts: [
       {
         type: "test.result-recorded",
@@ -338,15 +420,16 @@ export function update(model: Model, message: Message): Transition {
     then: "next" | "completed",
     phase = model.phase,
     drafts = model.drafts,
+    saved: { trackId: string; draft: Draft } | null = null,
   ) => {
-    if (!events.length) return advance({ ...model, phase, drafts }, then);
+    if (!events.length) return advance({ ...model, phase, drafts: withSaved(drafts, saved) }, then);
 
     return {
       model: {
         ...model,
         phase,
         drafts,
-        pending: { requestId: model.nextRequestId, afterwards: then },
+        pending: { requestId: model.nextRequestId, afterwards: then, saved },
         nextRequestId: model.nextRequestId + 1,
         error: "",
       },
@@ -356,10 +439,17 @@ export function update(model: Model, message: Message): Transition {
 
   switch (message.kind) {
     case "go-to":
+      // A test opened from the summary returns there.
       return model.pending || message.index < 0 || message.index >= model.trackIds.length
         ? unchanged
         : {
-            model: { ...model, index: message.index, phase: { kind: "step" }, error: "" },
+            model: {
+              ...model,
+              index: message.index,
+              phase: { kind: "step" },
+              returnTo: model.phase.kind === "summary" ? "summary" : model.returnTo,
+              error: "",
+            },
             commands: [],
           };
     case "rep":
@@ -381,33 +471,34 @@ export function update(model: Model, message: Message): Transition {
         ),
       }));
     case "stopwatch-toggle":
-      return edit((current) =>
-        current.stopwatch.running
-          ? stopped(current, message.now)
-          : { ...current, stopwatch: { ...current.stopwatch, running: true, since: message.now } },
-      );
-    case "stopwatch-reset":
       return edit((current) => ({
         ...current,
-        stopwatch: { running: false, since: 0, accumulatedMs: 0 },
+        stopwatch: toggleStopwatch(current.stopwatch, message.now),
       }));
+    case "stopwatch-reset":
+      return edit((current) => ({ ...current, stopwatch: idleStopwatch }));
     case "source":
       return edit((current) => {
         if (current.source === message.source) return current;
 
         if (message.source === "stopwatch") return { ...current, source: "stopwatch" };
-        // A typed time starts from the stopwatch's reading, which stops.
+        // A typed time starts from the stopwatch's current reading, which stops,
+        // until the user types a time of their own.
         const stop = stopped(current, message.now);
         const ms = stop.stopwatch.accumulatedMs;
 
         return {
           ...stop,
           source: "manual",
-          valueText: current.valueText.trim() || !ms ? current.valueText : String(secondsOf(ms)),
+          valueText: current.valueTyped || !ms ? current.valueText : String(secondsOf(ms)),
         };
       });
     case "value-input":
-      return edit((current) => ({ ...current, valueText: message.text }));
+      return edit((current) => ({
+        ...current,
+        valueText: message.text,
+        valueTyped: !!message.text.trim(),
+      }));
     case "record-instead":
       return edit((current) => ({ ...current, recording: true }));
     case "skip-open":
@@ -469,12 +560,34 @@ export function update(model: Model, message: Message): Transition {
 
       if (!events.ok) return { model: { ...model, drafts, error: events.error }, commands: [] };
 
-      return append(events.drafts, "next", model.phase, drafts);
+      // Once stored, the step shows the recorded value as typed input.
+      return append(events.drafts, "next", model.phase, drafts, {
+        trackId,
+        draft: recordedDraft(message.context.kind, message.context.rubricSize, events.recorded),
+      });
+    }
+
+    case "back-to-summary": {
+      if (
+        model.phase.kind !== "step" ||
+        model.returnTo !== "summary" ||
+        model.pending ||
+        message.context.trackId !== trackId
+      )
+        return unchanged;
+      // Cancel: what was changed on this test is dropped.
+      const drafts = new Map(model.drafts);
+      drafts.set(trackId, draftFor(message.context));
+
+      return {
+        model: { ...model, drafts, phase: { kind: "summary" }, returnTo: null, error: "" },
+        commands: [],
+      };
     }
 
     case "review":
       return model.phase.kind === "summary" && !model.pending
-        ? { model: { ...model, index: 0, phase: { kind: "step" } }, commands: [] }
+        ? { model: { ...model, index: 0, phase: { kind: "step" }, returnTo: null }, commands: [] }
         : unchanged;
     case "complete":
       return model.phase.kind === "summary" && !model.pending
@@ -485,7 +598,10 @@ export function update(model: Model, message: Message): Transition {
         : unchanged;
     case "appended":
       return model.pending?.requestId === message.requestId
-        ? advance({ ...model, pending: null }, model.pending.afterwards)
+        ? advance(
+            { ...model, pending: null, drafts: withSaved(model.drafts, model.pending.saved) },
+            model.pending.afterwards,
+          )
         : unchanged;
     case "append-failed":
       return model.pending?.requestId === message.requestId
@@ -494,15 +610,20 @@ export function update(model: Model, message: Message): Transition {
   }
 }
 
+const withSaved = (
+  drafts: ReadonlyMap<string, Draft>,
+  saved: { trackId: string; draft: Draft } | null,
+) => (saved ? new Map(drafts).set(saved.trackId, saved.draft) : drafts);
+
 function advance(model: Model, then: "next" | "completed"): Transition {
   if (then === "completed")
     return { model: { ...model, phase: { kind: "completed" } }, commands: [] };
 
   return {
     model:
-      model.index + 1 < model.trackIds.length
+      model.returnTo !== "summary" && model.index + 1 < model.trackIds.length
         ? { ...model, index: model.index + 1, phase: { kind: "step" } }
-        : { ...model, phase: { kind: "summary" } },
+        : { ...model, phase: { kind: "summary" }, returnTo: null },
     commands: [],
   };
 }
