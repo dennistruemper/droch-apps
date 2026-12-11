@@ -16,12 +16,15 @@ export type AccountControls = {
 export type AccountTexts = {
   heading: string;
   intro: string;
+  /** Heading of the last step, after the code, when a new account picks its name. */
+  nameHeading: string;
   nameNote: string;
 };
 
 const defaultTexts: AccountTexts = {
   heading: "Sign in",
   intro: "Sign in with a code. No passwords.",
+  nameHeading: "Choose a display name",
   nameNote: "Used across apps.",
 };
 
@@ -128,8 +131,10 @@ export function Account(props: {
         keyed
         fallback={
           <section aria-label="Sign in">
-            <h2>{text("heading")}</h2>
-            <p>{text("intro")}</p>
+            <h2>{naming() ? text("nameHeading") : text("heading")}</h2>
+            <Show when={!naming()}>
+              <p>{text("intro")}</p>
+            </Show>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
@@ -197,6 +202,7 @@ export function Account(props: {
                   <Show when={!naming()}>
                     <button
                       type="button"
+                      class="secondary"
                       disabled={busy()}
                       onClick={() => void dispatch({ kind: "resend" })}
                     >
@@ -205,6 +211,7 @@ export function Account(props: {
                   </Show>
                   <button
                     type="button"
+                    class="secondary"
                     disabled={busy()}
                     onClick={() => void dispatch({ kind: "change-email" })}
                   >
