@@ -625,7 +625,9 @@ export function GoalDetail() {
               </For>
             </div>
           </Show>
-          <p class="note">{formatValue(weighted())} weighted sets in the last 28 days.</p>
+          <p class="note">
+            {formatValue(weighted())} {weighted() === 1 ? "set" : "sets"} in the last 28 days.
+          </p>
         </section>
         <button type="button" class="ghost" onClick={() => setEditing(trackId())}>
           {goal() ? "Edit target" : "Set goal"}
