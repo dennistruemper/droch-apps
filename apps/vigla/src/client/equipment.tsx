@@ -299,6 +299,7 @@ export function TodayEquipment() {
   const filter = createMemo(() => filterExercises(vigla.projection(), vigla.today()));
   const items = createMemo(() => [...vigla.projection().equipment.values()]);
   const presets = createMemo(() => [...vigla.projection().equipmentPresets.values()]);
+  const [adding, setAdding] = createSignal<string | null>(null);
 
   const action = createSaveAction<"select">({
     append: (drafts) => vigla.append(drafts),
@@ -331,10 +332,17 @@ export function TodayEquipment() {
       <Show
         when={items().length}
         fallback={
-          <p class="note">
-            <a href="/vigla/manage">Add your equipment in Manage</a> to show only the exercises you
-            can do today.
-          </p>
+          <div class="row">
+            <p class="grow note">Add your equipment to show only the exercises you can do today.</p>
+            {/* In place, so a running session stays open behind the sheet. */}
+            <button
+              type="button"
+              class="ghost compact"
+              onClick={() => setAdding(crypto.randomUUID())}
+            >
+              Add equipment
+            </button>
+          </div>
         }
       >
         <Show when={presets().length}>
@@ -385,6 +393,7 @@ export function TodayEquipment() {
           </button>
         </div>
       </Show>
+      <EquipmentSheet equipmentId={adding()} onClose={() => setAdding(null)} />
     </section>
   );
 }

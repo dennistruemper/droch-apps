@@ -114,6 +114,7 @@
 }
 
 .vigla [role="button"] {
+  text-align: center;
   text-decoration: none;
 }
 
@@ -1057,14 +1058,16 @@
 }
 
 /* --- Training --- */
+/* Seven days fill the row: 2 px gaps leave the widest possible days at 320 px. */
 .vigla .week,
 .vigla .week[role="group"] {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 2px;
 }
 
 .vigla .week button {
+  min-width: 0;
   flex-direction: column;
   gap: 2px;
   min-height: 58px;
@@ -1113,6 +1116,9 @@
 
 /* The date links to the session; the whole card is its hit area. */
 .vigla .sess h3 a {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
   color: inherit;
 }
 
@@ -1204,6 +1210,36 @@
   margin-top: var(--space-md);
   padding-top: var(--space-md);
   border-top: var(--border-width) solid var(--line);
+}
+
+/* Every disclosure keeps a 44 px hit area. */
+.vigla details:not(.fold) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+}
+
+/* An inline question, such as discarding a typed set, before anything is lost. */
+.vigla .confirm {
+  padding: var(--space-sm) var(--space-md) var(--space-md);
+  border: var(--border-width) solid var(--color-fg);
+  border-radius: var(--radius-sm);
+}
+
+.vigla .confirm p {
+  margin: 0;
+}
+
+/* The optional stopwatch of a timed set. */
+.vigla .set-watch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.vigla .set-watch b {
+  font-size: var(--font-size-lg);
 }
 
 .vigla details.fold {
