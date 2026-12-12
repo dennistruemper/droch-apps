@@ -3,6 +3,26 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Vigla's shared changes — 2026-12-13
+
+Vigla, an offline-first PWA, needed three changes outside its package; its own
+decisions are in [Vigla's decisions](../apps/vigla/docs/decisions.md).
+
+- **Service-worker build step.** An optional `serviceWorker` field on the app
+  definition makes `tooling/build.ts` bundle the worker with esbuild after the Vite
+  build and inject the precache list and build ID. Workbox and `vite-plugin-pwa`
+  were rejected as more machinery than one small worker needs.
+- **Shared account module.** The email-code sign-in flow moved from Vortoj into the
+  browser-safe `@repo/shared/account`, covered by the boundary rules. A successful
+  sign-out in any app is recorded in `localStorage` (`droch:auth:signed-out`), so an
+  app that opens offline with a cached user drops it after a sign-out elsewhere on
+  the origin.
+- **Sliding sessions.** The shared auth service can renew a session once less than
+  half of its 30-day lifetime remains. Only Vigla's sync uses it, but the cookie is
+  shared, so a session kept alive by Vigla stays valid in every app; someone who never
+  uses Vigla still signs in every 30 days. Per-app cookies were rejected because each
+  app would need its own sign-in. Fixed sessions remain the fallback.
+
 ## Remove redundant CI setup — 2026-11-23
 
 The owner observed that PR #35 took roughly a minute longer than neighboring
@@ -150,6 +170,7 @@ Read only the app documentation relevant to the task:
 - [Schlezaz](../apps/schlezaz/AGENTS.md)
 - [Enigmo](../apps/enigmo/AGENTS.md)
 - [Kunludo](../apps/kunludo/AGENTS.md)
+- [Vigla](../apps/vigla/AGENTS.md)
 
 ## Tradeoffs accepted
 

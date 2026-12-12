@@ -162,6 +162,7 @@ apps/
 server/                  # backend entry point, app registration, composition
 shared/
   src/auth/              # server-only account API and schema
+  src/account/           # browser-safe sign-in flow and sign-out notice
   src/mail/              # Mailtrap and no-op test implementations
   src/contracts/auth/    # browser-safe account contracts
   src/database/
@@ -217,6 +218,13 @@ return errors rather than unrelated HTML.
 
 Adding an app changes repository code and registration only, followed by deployment.
 No extra DNS, domains, Coolify resources, or per-app ingress rules.
+
+An app definition may name a `serviceWorker` entry (Vigla does). After that app's Vite
+build, `tooling/build.ts` bundles it with esbuild through `tooling/service-worker.ts`
+into `dist/client/<app>/sw.js`, with the build ID and the list of built files to
+precache. The worker's scope is the app's prefix; it never intercepts `/api/*` or
+sibling apps. Workers register only in production builds, so offline behaviour is
+tested against `pnpm test:stack`.
 
 ## Live state and persistence
 
@@ -280,6 +288,18 @@ HTTP responses. Cleanup failures do not change delivery status or expose provide
 - Public production mode sends random six-digit codes and requires Mailtrap credentials.
 - Missing tokens on localhost select test mode without sending. Sandbox delivery is optional
   using a numeric inbox ID. `NODE_ENV` controls runtime/cookie behavior, not auth mode.
+
+Sessions are fixed at 30 days unless an app opts in to sliding renewal: the auth
+module's `renew` extends a session with less than half its lifetime left and the
+route sets the cookie again. Only Vigla's sync calls it; other lookups never renew.
+Because all apps share one cookie, a session kept alive by Vigla stays valid in
+every app.
+
+The browser-safe `@repo/shared/account` module holds the email-code sign-in flow
+(model, commands and view) that Vortoj and Vigla use; Kunludo keeps its own copy.
+A successful sign-out writes its time to `localStorage` under `droch:auth:signed-out`,
+also from Kunludo. Apps that cache a user for offline start (Vigla) ignore a user
+remembered before that time and expire open tabs through the `storage` event.
 
 Account creation happens on first verification. New accounts provide a display name;
 a valid first code can request that name without consuming the code. Existing accounts

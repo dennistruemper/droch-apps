@@ -24,6 +24,8 @@ Product rules, app architecture and implementation status live with each app:
 - [Enigmo](apps/enigmo/AGENTS.md): code-based anagram puzzles; see its [authoring guide](apps/enigmo/README.md).
 
 - [Kunludo](apps/kunludo/AGENTS.md): team schedules and player availability across clubs.
+- [Vigla](apps/vigla/AGENTS.md): offline-first movement and strength goals with test
+  days, installable as a PWA.
 
 ## Local development
 
@@ -49,14 +51,14 @@ names; host ports are allocated at startup. Container dependency volumes are
 separate from host dependencies and from other checkouts. `pnpm dev:stop` stops only
 the current checkout and preserves its database files. `pnpm dev:logs` follows its logs.
 
-| Command            | Purpose                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------- |
-| `pnpm check`       | Type check, lint including import boundaries, format check, unit/integration tests |
-| `pnpm format`      | Format repository sources and docs                                                 |
-| `pnpm build`       | Build both frontends and bundle the backend and migration runner                   |
-| `pnpm test:e2e`    | Browser checks, including two-player poker and Vortoj, against the current URL     |
-| `pnpm db:generate` | Generate SQL migrations for all databases; optionally pass an app ID               |
-| `pnpm db:migrate`  | Apply each database’s migrations under `DATA_DIRECTORY`                            |
+| Command            | Purpose                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------- |
+| `pnpm check`       | Type check, lint including import boundaries, format check, unit/integration tests  |
+| `pnpm format`      | Format repository sources and docs                                                  |
+| `pnpm build`       | Build every frontend (and Vigla's service worker), the backend and migration runner |
+| `pnpm test:e2e`    | Browser checks, including two-player poker and Vortoj, against the current URL      |
+| `pnpm db:generate` | Generate SQL migrations for all databases; optionally pass an app ID                |
+| `pnpm db:migrate`  | Apply each database’s migrations under `DATA_DIRECTORY`                             |
 
 For browser tests, first run `pnpm exec playwright install chromium`, or use
 `PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` with installed Chrome. Set `TEST_BASE_URL`
@@ -331,8 +333,11 @@ keep `AUTH_MODE=production` for the real application. `NODE_ENV` stays `producti
 both deployment stages and does not select the code behavior.
 
 First verification creates an account. Display names are visible in rooms; email addresses
-stay private. Sessions last 30 days and can be revoked by signing out. Account deletion,
-email changes, and account recovery beyond requesting another code are not implemented.
+stay private. Sessions last 30 days and can be revoked by signing out. Vigla's sync renews
+the shared session once less than half of it remains, so regular Vigla use keeps you
+signed in in every app. Signing out in any app also tells the other apps' open tabs on
+the same origin. Account deletion, email changes, and account recovery beyond requesting
+another code are not implemented.
 
 ## Preview deployments
 
