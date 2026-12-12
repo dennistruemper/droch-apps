@@ -19,7 +19,8 @@ import {
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { chartGeometry, type ChartSeries } from "./chart.ts";
-import { CorrectSheet, GoalSheet } from "./sheets.tsx";
+import { CorrectSheet } from "./correct-sheet.tsx";
+import { GoalSheet } from "./goal-sheet.tsx";
 import { ChangeText } from "./change.tsx";
 import { dateText, formatValue, unitText, valueText, weightLabel } from "./format.ts";
 
