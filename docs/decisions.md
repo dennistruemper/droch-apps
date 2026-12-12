@@ -215,8 +215,10 @@ editor exposes background and foreground colors to match Drochsign's two-color d
 The first Custom selection copies the active preset's colors and font family. Edits preview immediately
 and persist per app in browser storage; switching presets keeps the customization saved.
 A Use app default button restores each app's default theme. Stored colors must be six-digit
-hex values; malformed preferences fall back to white/near-black. Native controls follow
-the background's light/dark scheme.
+hex values. A Custom choice without a valid stored palette falls back to System (the
+app's light or dark default), so a broken palette never shows light colours in dark mode
+(changed with Vigla's pre-paint theme script, which must apply the same result). Native
+controls follow the background's light/dark scheme.
 
 The user requested font customization on 2026-10-04. Custom themes offer system
 sans-serif, serif, and monospace using local font stacks, with no font downloads.

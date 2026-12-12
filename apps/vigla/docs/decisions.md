@@ -711,11 +711,19 @@ it or its sets; sessions of the same day are told apart as "session 1 of 2".
 
 ### Theme before first paint
 
-`index.html` applies the saved theme (a known theme name or a validated custom
-palette, else the system default) in a small inline script before the first paint,
-and colour transitions stay off until the app has rendered. The app still applies the
-theme itself. The script repeats the default light and dark themes (paper, ink) of
-the app definition; change both together.
+`index.html` applies the saved theme in a small handwritten inline script before the
+first paint, and colour transitions stay off until the app has rendered. The app
+still applies the theme itself through the shared settings. The script duplicates
+the shared settings module (`@repo/shared/settings`): the theme list, the
+`droch:vigla:` storage keys, the custom palette's shape with its font stacks and
+colour-scheme threshold, and the app's default light and dark themes. A custom theme
+without a valid palette falls back to the default theme for the system's colour
+scheme, here and in the shared settings. `apps/vigla/test/theme-script.test.ts` runs
+the script against the shared module for every stored theme, several palettes and
+both colour schemes, so a change on either side fails the test until both agree.
+
+**Why:** a bundled module cannot run before the first paint, and a test catches
+drift more reliably than a comment.
 
 ## Proposed
 

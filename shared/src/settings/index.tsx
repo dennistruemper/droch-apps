@@ -10,7 +10,8 @@ import {
 import type { JSX } from "@solidjs/web";
 import { createAppStorage } from "../storage/index.ts";
 
-const fonts = [
+/** Fonts of the custom theme. */
+export const fonts = [
   {
     value: "sans",
     label: "System sans-serif",
@@ -30,7 +31,7 @@ const fonts = [
 
 type Font = (typeof fonts)[number]["value"];
 
-type CustomTheme = { background: string; foreground: string; font: Font };
+export type CustomTheme = { background: string; foreground: string; font: Font };
 
 const defaultCustomTheme: CustomTheme = {
   background: "#ffffff",
@@ -41,7 +42,8 @@ const defaultCustomTheme: CustomTheme = {
 const validColor = (value: unknown): value is string =>
   typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
 
-function readCustomTheme(value: string | null): CustomTheme | null {
+/** The stored custom palette, or null when it is missing or malformed. */
+export function readCustomTheme(value: string | null): CustomTheme | null {
   try {
     const data: unknown = JSON.parse(value ?? "null");
 
@@ -77,7 +79,8 @@ function nativeScheme(background: string) {
   return luminance < 0.179 ? "dark" : "light";
 }
 
-const themes = [
+/** Theme choices; "system" follows the app defaults. */
+export const themes = [
   { value: "system", label: "System" },
   { value: "paper", label: "Paper" },
   { value: "antique-paper", label: "Antique paper" },
@@ -88,6 +91,57 @@ const themes = [
 ] as const;
 
 export type ThemeDefaults = { light: string; dark: string };
+
+/** The stored preference keys, read through `createAppStorage(appId, localStorage)`. */
+export const appearanceKeys = { theme: "theme", customTheme: "custom-theme" } as const;
+
+/**
+ * The preference a stored theme selects: a known theme or one of the app's defaults,
+ * otherwise "system". "custom" without a valid stored palette is "system" too, so a
+ * broken palette never shows a light default in dark mode.
+ */
+export function storedPreference(
+  saved: string | null,
+  palette: CustomTheme | null,
+  defaults: ThemeDefaults,
+) {
+  if (saved === "custom") return palette ? saved : "system";
+
+  return themes.some((choice) => choice.value === saved) ||
+    saved === defaults.light ||
+    saved === defaults.dark
+    ? saved!
+    : "system";
+}
+
+/** What a preference sets on the document element. */
+export type Appearance = {
+  theme: string;
+  /** Inline custom properties, only for the custom theme. */
+  properties: { "--color-bg": string; "--color-fg": string; "--font-body": string } | null;
+  colorScheme: "light" | "dark" | null;
+};
+
+export function resolveAppearance(
+  preference: string,
+  palette: CustomTheme,
+  defaults: ThemeDefaults,
+  dark: boolean,
+): Appearance {
+  const theme = preference === "system" ? defaults[dark ? "dark" : "light"] : preference;
+
+  if (theme !== "custom") return { theme, properties: null, colorScheme: null };
+
+  return {
+    theme,
+    properties: {
+      "--color-bg": palette.background,
+      "--color-fg": palette.foreground,
+      "--font-body": fonts.find((choice) => choice.value === palette.font)!.stack,
+    },
+    colorScheme: nativeScheme(palette.background),
+  };
+}
 
 const AppearanceContext = createContext<{
   theme: () => string;
@@ -117,35 +171,28 @@ export function AppAppearance(props: {
     }
   }
 
-  const saved = readPreference("theme");
-  let savedCustomTheme = readCustomTheme(readPreference("custom-theme"));
+  let savedCustomTheme = readCustomTheme(readPreference(appearanceKeys.customTheme));
   const [customTheme, setCustomTheme] = createSignal(savedCustomTheme ?? defaultCustomTheme);
   const media = window.matchMedia("(prefers-color-scheme: dark)");
 
-  let selected =
-    themes.some((choice) => choice.value === saved) ||
-    saved === props.defaults.light ||
-    saved === props.defaults.dark
-      ? saved!
-      : "system";
+  let selected = storedPreference(
+    readPreference(appearanceKeys.theme),
+    savedCustomTheme,
+    props.defaults,
+  );
 
   const [theme, setTheme] = createSignal(selected);
   const root = document.documentElement;
 
   function applyTheme(preference: string, palette = savedCustomTheme ?? defaultCustomTheme) {
-    const next =
-      preference === "system" ? props.defaults[media.matches ? "dark" : "light"] : preference;
+    const next = resolveAppearance(preference, palette, props.defaults, media.matches);
 
-    root.dataset.theme = next;
+    root.dataset.theme = next.theme;
 
-    if (next === "custom") {
-      root.style.setProperty("--color-bg", palette.background);
-      root.style.setProperty("--color-fg", palette.foreground);
-      root.style.setProperty(
-        "--font-body",
-        fonts.find((choice) => choice.value === palette.font)!.stack,
-      );
-      root.style.colorScheme = nativeScheme(palette.background);
+    if (next.properties) {
+      for (const [property, value] of Object.entries(next.properties))
+        root.style.setProperty(property, value);
+      root.style.colorScheme = next.colorScheme ?? "";
     } else {
       root.style.removeProperty("--color-bg");
       root.style.removeProperty("--color-fg");
@@ -157,7 +204,7 @@ export function AppAppearance(props: {
   function saveCustomTheme(next: CustomTheme) {
     savedCustomTheme = next;
     setCustomTheme(next);
-    writePreference("custom-theme", JSON.stringify(next));
+    writePreference(appearanceKeys.customTheme, JSON.stringify(next));
     applyTheme("custom", next);
   }
 
@@ -191,7 +238,7 @@ export function AppAppearance(props: {
 
     selected = next;
     setTheme(next);
-    writePreference("theme", next);
+    writePreference(appearanceKeys.theme, next);
     applyTheme(next);
   }
 
