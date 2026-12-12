@@ -168,6 +168,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   function execute(command: Command) {
     switch (command.kind) {
       case "sync": {
+        // The model starts syncing only after `store-opened`, so the store is set.
         const active = store;
 
         if (!active) return;
@@ -309,7 +310,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         setDeviceId(await opened.deviceId());
         await reload();
         setPhase({ kind: "ready" });
-        dispatch({ kind: "trigger", reason: "start" });
+        dispatch({ kind: "store-opened" });
       })
       .catch(() =>
         setPhase({

@@ -1,4 +1,4 @@
-import { createMemo, createSignal, For, onSettled, Show, useContext } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show, untrack, useContext } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
   lastResultBefore,
@@ -114,8 +114,10 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
   let heading: HTMLElement | undefined;
   let current: Model | null = null;
   let disposed = false;
-  // Read the props during setup: a prop getter creates a memo, which onSettled forbids.
-  const opening = { dayId: props.dayId, openTrackId: props.openTrackId };
+  // The flow opens once per day ID (the parent `Show` is keyed by it), so these props
+  // are read once, during setup: a prop getter read inside onSettled would create a
+  // memo there, which Solid forbids. A later `?test=` change does not reopen the flow.
+  const opening = untrack(() => ({ dayId: props.dayId, openTrackId: props.openTrackId }));
 
   function dispatch(message: Message) {
     if (!current || disposed) return;

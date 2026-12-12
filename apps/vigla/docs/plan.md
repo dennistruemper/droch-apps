@@ -205,7 +205,7 @@ type SyncResponse = {
 - **When:** on start, 1.5 s after an append, on `online`, when the page becomes
   visible and every 60 s while visible. One tab syncs at a time through
   `navigator.locks`; a `BroadcastChannel` tells other tabs to re-read.
-- **Sync model** (`client/sync-model.ts`, Model/Message/update): `idle`,
+- **Sync model** (`client/sync-model.ts`, Model/Message/update): `opening`, `idle`,
   `syncing{requestId}`, `backoff{attempt, retryAt}`, `offline`, `signed-out`,
   `outdated-client`. A 401 keeps the pending events and asks to sign in. Late
   responses for an old request ID are ignored, and requests are aborted on

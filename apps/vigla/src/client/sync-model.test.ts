@@ -11,8 +11,11 @@ const synced = (extra: Partial<Extract<SyncOutcome, { kind: "synced" }>> = {}): 
   ...extra,
 });
 
-function syncing(model = init()) {
-  return update(model, { kind: "trigger", reason: "start" });
+/** The first sync once the device log opened, or a later one from `model`. */
+function syncing(model?: Model) {
+  return model
+    ? update(model, { kind: "trigger", reason: "start" })
+    : update(init(), { kind: "store-opened" });
 }
 
 describe("sync model", () => {
@@ -98,7 +101,7 @@ describe("sync model", () => {
   });
 
   it("backs off with growing, capped delays and retries at once on real signals", () => {
-    let model: Model = init();
+    let model: Model = { ...init(), status: { kind: "idle" } };
     const delays: number[] = [];
 
     for (let attempt = 0; attempt < 9; attempt++) {
@@ -177,5 +180,23 @@ describe("sync model", () => {
     expect(limited.model.status).toEqual({ kind: "backoff", attempt: 1, retryAt: 30_100 });
     expect(limited.commands).toEqual([{ kind: "schedule-retry", at: 30_100 }]);
     expect(limited.model.error).toBe("The server asked Vigla to sync less often.");
+  });
+
+  it("waits for the device log before syncing, even when online fires first", () => {
+    const opening = init();
+
+    // `online` and a visible page can fire while IndexedDB is still opening.
+    for (const message of [
+      { kind: "trigger", reason: "online" },
+      { kind: "trigger", reason: "visible" },
+      { kind: "went-offline" },
+      { kind: "finished", requestId: 1, outcome: synced(), now: 1 },
+    ] as const)
+      expect(update(opening, message)).toEqual({ model: opening, commands: [] });
+
+    const opened = update(opening, { kind: "store-opened" });
+    expect(opened.model.status).toEqual({ kind: "syncing", requestId: 1 });
+    expect(opened.commands).toEqual([{ kind: "sync", requestId: 1 }]);
+    expect(update(opened.model, { kind: "store-opened" }).commands).toEqual([]);
   });
 });

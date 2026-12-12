@@ -141,8 +141,10 @@ builds. Selecting pending uploads still scans the event store.
 
 ### Sync
 
-`sync-model.ts` is a pure Model/Message/update machine with the statuses `idle`,
-`syncing`, `backoff`, `offline`, `signed-out` and `outdated-client`. It
+`sync-model.ts` is a pure Model/Message/update machine with the statuses `opening`,
+`idle`, `syncing`, `backoff`, `offline`, `signed-out` and `outdated-client`. While
+the device log opens, triggers such as `online` or a visible page are ignored; the
+adapter sends `store-opened` once IndexedDB is open, which starts the first sync. It
 deduplicates triggers while a request runs, ignores stale completions by request
 ID and backs off from 1 s up to 60 s. `sync-commands.ts` runs the push/pull loop
 under `navigator.locks` (`vigla-sync-<userId>`) and validates every response.
@@ -317,7 +319,7 @@ connection.
   from an older copy of the same file with a previously synced device, events more
   than a day ahead, the per-user event cap and request limit, guards,
   session renewal cookie, the update trigger and erasure.
-- Client: live session transitions (start with focus, double taps, saving sets in the
+- Client: sync triggers that fire before the device log opens, live session transitions (start with focus, double taps, saving sets in the
   exercise's unit, the next set opened at once with the same exercise and load and
   focused in the same tap, clearing everything typed when the exercise changes,
   failed and stale completions, Cancel asking only after real input, the set

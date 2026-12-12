@@ -8,6 +8,8 @@ import type { FinalRejection } from "../contracts/index.ts";
 export type WaitReason = "unknown-type" | "clock-ahead" | "quota";
 
 export type SyncStatus =
+  /** The device log is still opening; triggers wait for `store-opened`. */
+  | { kind: "opening" }
   | { kind: "idle" }
   | { kind: "syncing"; requestId: number }
   | { kind: "backoff"; attempt: number; retryAt: number }
@@ -54,6 +56,8 @@ export type Model = {
 export type Trigger = "start" | "append" | "online" | "visible" | "interval" | "manual" | "retry";
 
 export type Message =
+  /** The device log is open; the first sync starts. */
+  | { kind: "store-opened" }
   | { kind: "trigger"; reason: Trigger }
   | { kind: "went-offline" }
   | { kind: "finished"; requestId: number; outcome: SyncOutcome; now: number };
@@ -76,7 +80,7 @@ export function backoffDelay(attempt: number) {
 
 export function init(): Model {
   return {
-    status: { kind: "idle" },
+    status: { kind: "opening" },
     nextRequestId: 1,
     again: false,
     failures: 0,
@@ -102,8 +106,13 @@ export function update(model: Model, message: Message): Transition {
   });
 
   switch (message.kind) {
+    case "store-opened":
+      return model.status.kind === "opening" ? start() : unchanged;
     case "trigger":
       switch (model.status.kind) {
+        // `online` or a visible page before the log is open: the opening sync covers it.
+        case "opening":
+          return unchanged;
         case "idle":
         case "offline":
           return start();
