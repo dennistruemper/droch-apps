@@ -14,3 +14,5 @@ export {
 } from "./model.ts";
 
 export { execute, AccountRequestError } from "./commands.ts";
+
+export { announceSignOut, lastSignOut, onSignOutElsewhere, signOutKey } from "./sign-out.ts";

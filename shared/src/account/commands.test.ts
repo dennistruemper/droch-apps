@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { execute as account } from "./commands.ts";
 import type { Command as AccountCommand } from "./model.ts";
+import { lastSignOut } from "./sign-out.ts";
 
 const signal = () => new AbortController().signal;
 
@@ -26,14 +27,32 @@ describe("account response validation", () => {
     ).rejects.toThrow("Could not sign you in");
   });
 
-  it("does not report sign-out success when the server rejects it", async () => {
+  it("announces a sign-out to the other apps only when the server confirms it", async () => {
+    const entries = new Map<string, string>();
+
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => entries.get(key) ?? null,
+      setItem: (key: string, value: string) => void entries.set(key, value),
+    });
+
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(Response.json({ error: "Unavailable" }, { status: 503 })),
     );
+
     await expect(account({ kind: "sign-out", id: 8 }, signal())).rejects.toMatchObject({
       status: 503,
     });
+
+    expect(lastSignOut(localStorage)).toBeNull();
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ ok: true })));
+    await expect(account({ kind: "sign-out", id: 9 }, signal())).resolves.toEqual({
+      kind: "signed-out",
+      id: 9,
+    });
+
+    expect(lastSignOut(localStorage)).toBeGreaterThan(0);
   });
 });
 

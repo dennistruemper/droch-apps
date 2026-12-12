@@ -17,8 +17,8 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 | `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                 |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
-cached user and a `rememberUser` callback that stores the last user through
-`createAppStorage("vigla", localStorage)`.
+cached user and a `rememberUser` callback; `last-user.ts` stores the last user with
+the time it was remembered through `createAppStorage("vigla", localStorage)`.
 
 ## Domain
 
@@ -278,6 +278,17 @@ The shared account model takes the cached user. When the session check cannot
 reach the server, Vigla opens signed in and offline. A reachable server that
 answers "no session" clears the cache and shows sign-in. The first launch needs a
 connection.
+
+A sign-out in any app on the origin writes `droch:auth:signed-out` (shared
+`announceSignOut`). An Account given a cached user listens for it as a `storage`
+event and expires the session in open tabs; `readLastUser` ignores and removes a
+user remembered before the last sign-out. Manage's **Sign out and remove this
+device's data** runs `remove-data-model.ts`: it refuses while `pending` is above
+zero or the session is not confirmed online, signs out through the account
+controls (`signOut` resolves whether it succeeded), and only then
+`removeDeviceData` deletes `droch-vigla-<userId>` and the user's draft and
+refused-seen keys. Open connections close on `versionchange`, so other tabs do not
+block the deletion.
 
 ## PWA
 

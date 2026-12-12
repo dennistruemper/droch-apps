@@ -246,8 +246,8 @@ shared-origin trade-off.
   `pnpm test:stack`. Each worktree runs on its own port, so workers and IndexedDB
   stay isolated per worktree.
 - **Auth:** the session cookie has path `/api` and reaches `/api/vigla/sync`.
-  Offline, the app opens with the last known user. The first launch needs to be
-  online. Vigla's sync route renews the shared session when less than half of its
+  Offline, the app opens with the last known user, unless any app on the origin
+  signed out since it was remembered. The first launch needs to be online. Vigla's sync route renews the shared session when less than half of its
   30-day lifetime remains (see decisions); the other apps keep fixed sessions.
 
 ## 6. Repository integration
@@ -395,6 +395,10 @@ read. `AUTOINCREMENT` keeps sequence numbers from being reused after erasure.
   sign-in; the theme applied before the first paint.
 - **Additional:** local auth mode (`AUTH_MODE=local`, no mail) skips the sign-in
   code throttles so browser tests can create many accounts.
+- **Device data:** Sign out keeps the device's log; **Sign out and remove this
+  device's data** in Manage removes it after a confirmed sign-out and refuses while
+  changes are unsynced. A sign-out in any app on the origin drops the cached
+  offline user.
 
 ### Remaining
 

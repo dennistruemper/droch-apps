@@ -1,5 +1,6 @@
 import { sessionSchema, codeInstructionsSchema } from "../contracts/auth/index.ts";
 import type { Command, Message } from "./model.ts";
+import { announceSignOut } from "./sign-out.ts";
 
 export class AccountRequestError extends Error {
   constructor(
@@ -95,6 +96,7 @@ export async function execute(command: Command, signal: AbortSignal): Promise<Me
 
     case "sign-out":
       await request("/api/auth/logout", signal, {});
+      announceSignOut();
 
       return { kind: "signed-out", id };
   }

@@ -1094,3 +1094,60 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     await context.close();
   }
 });
+
+test("Vigla drops its offline user after a sign-out elsewhere and removes device data on request", async ({
+  browser,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.setTimeout(90_000);
+
+  const context = await browser.newContext();
+
+  const viglaDatabases = (page: Page) =>
+    page.evaluate(async () =>
+      (await indexedDB.databases()).filter((database) => database.name?.startsWith("droch-vigla-")),
+    );
+
+  try {
+    const page = await context.newPage();
+    const email = `vigla-${randomUUID()}@example.test`;
+    await signIn(page, email, "Una");
+    await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
+
+    // Signing out in another app on this origin reaches the open Vigla tab.
+    const other = await context.newPage();
+    await other.goto("/vortoj/");
+    await other.getByRole("button", { name: "Sign out", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("You signed out in another app");
+    await other.close();
+
+    // A plain sign-in keeps the log; removing refuses while a change is unsynced.
+    await signIn(page, email);
+    await page.getByRole("link", { name: "Manage" }).click();
+    await context.setOffline(true);
+    await page.getByRole("button", { name: "Set target: Max pull-ups" }).click();
+    await page.getByLabel(/^Target(:| \()/).fill("12");
+    await page.getByRole("dialog").getByRole("button", { name: "Set target", exact: true }).click();
+    await page.getByRole("button", { name: "Sign out and remove this device's data…" }).click();
+    await page.getByRole("button", { name: "Remove and sign out" }).click();
+    await expect(page.getByRole("alert")).toContainText("1 change has not reached the server");
+    expect(await viglaDatabases(page)).toHaveLength(1);
+
+    await context.setOffline(false);
+    await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
+    await page.getByRole("button", { name: "Sign out and remove this device's data…" }).click();
+    await page.getByRole("button", { name: "Remove and sign out" }).click();
+    await expect(page.getByLabel("Email address")).toBeVisible();
+    await expect.poll(() => viglaDatabases(page)).toEqual([]);
+
+    // The synced target comes back from the server with the next sign-in.
+    await signIn(page, email);
+    await page.getByRole("link", { name: "Manage" }).click();
+    await expect(page.getByRole("button", { name: "Edit target: Max pull-ups" })).toBeVisible({
+      timeout: 10_000,
+    });
+  } finally {
+    await context.close();
+  }
+});

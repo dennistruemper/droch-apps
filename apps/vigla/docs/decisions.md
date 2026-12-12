@@ -291,7 +291,33 @@ sign-in for each app. If renewal turns out risky during implementation, fixed
 ### Shared account UI
 
 The email-code sign-in flow moves from Vortoj's client into a browser-safe shared
-module used by Vortoj and Vigla, with matching boundary rules and tests.
+module used by Vortoj and Vigla, with matching boundary rules and tests. It also
+announces a successful sign-out to the other apps on the origin (see Device data
+after sign-out).
+
+### Device data after sign-out
+
+Sign out keeps this device's log, drafts and device ID. They belong to the user ID,
+so they come back with the next sign-in to the same account, and unsynced changes
+are never lost by signing out. **Sign out and remove this device's data** (Manage)
+is the explicit way to clear a shared browser: it first asks, then signs out, and
+only once the server confirmed the sign-out removes the IndexedDB log (with the
+conflict archive and device ID), the drafts and the dismissed refusals. Theme
+settings stay. It refuses while changes have not reached the server or the session
+is not confirmed online, and warns that changes the server refused for good exist
+only on this device.
+
+All apps share one session cookie. The last known user that lets Vigla open offline
+is dropped when any app on this origin signs out: the shared account module records
+a successful sign-out in `localStorage` (`droch:auth:signed-out`, a time). An open
+Vigla tab hears it as a `storage` event and shows sign-in; a Vigla opened later
+ignores a cached user remembered before that time. When online, a session check
+that finds no session also clears it. Kunludo's own account flow announces its
+sign-out the same way.
+
+**Why:** a shared or lent device must not keep opening someone's log offline after
+they signed out elsewhere, and removing data has to be a choice that cannot drop
+unsynced work by accident.
 
 ### No export for now
 

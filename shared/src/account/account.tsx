@@ -3,9 +3,11 @@ import type { JSX } from "@solidjs/web";
 import type { User } from "../contracts/auth/index.ts";
 import { init, update, type Message, type Model, type Transition } from "./model.ts";
 import { execute } from "./commands.ts";
+import { onSignOutElsewhere } from "./sign-out.ts";
 
 export type AccountControls = {
-  signOut: () => Promise<void>;
+  /** Resolves true once signed out; false when the server could not sign out. */
+  signOut: () => Promise<boolean>;
   /** Report a rejected session (HTTP 401) without another request, optionally explaining why. */
   expire: (message?: string) => void;
   /** Re-check an offline session when the connection returns. */
@@ -27,6 +29,9 @@ const defaultTexts: AccountTexts = {
   nameHeading: "Choose a display name",
   nameNote: "Used across apps.",
 };
+
+const signedOutElsewhere =
+  "You signed out in another app. Sign in again; changes saved on this device are kept.";
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "Could not complete this request";
@@ -102,7 +107,12 @@ export function Account(props: {
   const text = (key: keyof AccountTexts) => props.texts?.[key] ?? defaultTexts[key];
   const busy = () => model().pending !== null;
   const error = () => model().error;
-  const signOut = () => dispatch({ kind: "sign-out" });
+
+  const signOut = async () => {
+    await dispatch({ kind: "sign-out" });
+
+    return current.screen.kind !== "signed-in";
+  };
 
   const controls: AccountControls = {
     signOut,
@@ -119,9 +129,18 @@ export function Account(props: {
   };
 
   onSettled(() => {
-    void apply(init(props.cachedUser?.() ?? null));
+    const cachedUser = props.cachedUser;
+    void apply(init(cachedUser?.() ?? null));
 
-    return () => controller.abort();
+    // An app that keeps a user offline drops it when another app on this origin signs out.
+    const stopListening = cachedUser
+      ? onSignOutElsewhere(window, () => controls.expire(signedOutElsewhere))
+      : () => {};
+
+    return () => {
+      controller.abort();
+      stopListening();
+    };
   });
 
   const content = (
@@ -238,5 +257,10 @@ export function Account(props: {
     </Show>
   );
 
-  return props.layout(user, signOut, content);
+  // The layout's sign-out button has no use for the result.
+  const signOutFromLayout = async () => {
+    await signOut();
+  };
+
+  return props.layout(user, signOutFromLayout, content);
 }

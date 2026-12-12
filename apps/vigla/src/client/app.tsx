@@ -27,6 +27,7 @@ import {
 import { runSync, withSyncLock } from "./sync-commands.ts";
 import { appendErrorText } from "./save-model.ts";
 import { registerServiceWorker } from "./register-sw.ts";
+import { refusedSeenKey } from "./device-data.ts";
 import { localToday } from "./format.ts";
 import { ViglaContext, type UpdateState, type Vigla } from "./context.ts";
 import { Today } from "./today.tsx";
@@ -46,7 +47,7 @@ const intervalMs = 60_000;
 
 /** Refused events the user dismissed, so the sync pill stops warning about them. */
 function seenRefusals(userId: string) {
-  const key = `refused-seen:${userId}`;
+  const key = refusedSeenKey(userId);
 
   const storage = () => {
     try {

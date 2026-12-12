@@ -10,6 +10,13 @@ import { cadenceEvents } from "./test-day-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { syncSummary } from "./sync-status.ts";
 import { dateText, monthDayYear, relativeTime, valueText, weeks } from "./format.ts";
+import { isFinallyRejected } from "./event-store.ts";
+import { removeDeviceData } from "./device-data.ts";
+import {
+  init as removalInit,
+  update as removalUpdate,
+  type Message as RemovalMessage,
+} from "./remove-data-model.ts";
 
 const cadenceChoices = Array.from(
   { length: cadenceWeeks.max - cadenceWeeks.min + 1 },
@@ -278,6 +285,7 @@ export function Manage() {
             Sign out
           </button>
         </article>
+        <RemoveDeviceData />
         <a class="plain-link" href="/">
           ← All apps
         </a>
@@ -295,5 +303,107 @@ export function Manage() {
       <EquipmentPresetSheet presetId={preset()} onClose={() => setPreset(null)} />
       <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
     </Screen>
+  );
+}
+
+const localStorageOrNull = () => {
+  try {
+    return localStorage;
+  } catch {
+    return null;
+  }
+};
+
+/** Sign out, then remove this user's log and drafts from the browser. */
+function RemoveDeviceData() {
+  const vigla = useContext(ViglaContext);
+  let current = removalInit();
+  const [removal, setRemoval] = createSignal(current);
+  const refused = createMemo(() => vigla.records().filter(isFinallyRejected).length);
+
+  function dispatch(message: RemovalMessage) {
+    // Transition ordering stays synchronous; Solid renders the signal later.
+    const transition = removalUpdate(current, message);
+    current = transition.model;
+    setRemoval(current);
+
+    for (const command of transition.commands)
+      if (command.kind === "sign-out-and-remove") void signOutAndRemove();
+  }
+
+  async function signOutAndRemove() {
+    const userId = vigla.user.id;
+
+    if (!(await vigla.account.signOut())) {
+      dispatch({ kind: "sign-out-failed" });
+
+      return;
+    }
+
+    // Signed out: this screen is gone and the log closes as Vigla unmounts.
+    await removeDeviceData(userId, { indexedDB, storage: localStorageOrNull() }).catch(
+      (error: unknown) => console.error("Vigla could not remove this device's data", error),
+    );
+  }
+
+  const error = () => {
+    const value = removal();
+
+    return value.kind === "failed" ? value.error : "";
+  };
+
+  return (
+    <div class="danger">
+      <Show
+        when={removal().kind === "confirming" || removal().kind === "removing"}
+        fallback={
+          <button type="button" class="ghost" onClick={() => dispatch({ kind: "ask" })}>
+            Sign out and remove this device's data…
+          </button>
+        }
+      >
+        <p>
+          Sign out, then remove Vigla's log, unsaved drafts and device ID from this browser. Synced
+          data stays on the server and returns when you sign in again.
+        </p>
+        <Show when={refused()}>
+          <p>
+            {refused() === 1
+              ? "1 change the server refused is"
+              : `${refused()} changes the server refused are`}{" "}
+            only on this device and will be lost.
+          </p>
+        </Show>
+        <div class="row">
+          <button
+            type="button"
+            class="grow"
+            disabled={removal().kind === "removing"}
+            onClick={() =>
+              dispatch({
+                kind: "confirm",
+                facts: {
+                  pending: vigla.pending(),
+                  connected: vigla.online() && !vigla.account.offline(),
+                },
+              })
+            }
+          >
+            {removal().kind === "removing" ? "Signing out…" : "Remove and sign out"}
+          </button>
+          <button
+            type="button"
+            class="ghost grow"
+            disabled={removal().kind === "removing"}
+            onClick={() => dispatch({ kind: "cancel" })}
+          >
+            Cancel
+          </button>
+        </div>
+      </Show>
+      <Show when={error()}>
+        <p role="alert">{error()}</p>
+      </Show>
+    </div>
   );
 }

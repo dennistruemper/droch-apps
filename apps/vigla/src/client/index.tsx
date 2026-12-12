@@ -2,37 +2,32 @@ import { Dynamic, render } from "@solidjs/web";
 import { Show } from "solid-js";
 import { AppAppearance } from "@repo/shared/settings";
 import { Account } from "@repo/shared/account";
-import { createAppStorage } from "@repo/shared/storage";
-import { userSchema, type User } from "@repo/shared/contracts/auth";
+import type { User } from "@repo/shared/contracts/auth";
 import { appDefinition } from "../contracts/index.ts";
 import { ViglaApp } from "./app.tsx";
+import { readLastUser, writeLastUser } from "./last-user.ts";
 import "@repo/shared/styles";
 import "./vigla.css";
 
-const lastUserKey = "last-user";
-
-/** The last signed-in user lets an installed app open offline. */
-function cachedUser(): User | null {
+const storage = () => {
   try {
-    const stored = createAppStorage(appDefinition.id, localStorage).get(lastUserKey);
-    const parsed = userSchema.safeParse(stored ? JSON.parse(stored) : null);
-
-    return parsed.success ? parsed.data : null;
+    return localStorage;
   } catch {
     return null;
   }
-}
+};
 
-function rememberUser(user: User | null) {
-  try {
-    const storage = createAppStorage(appDefinition.id, localStorage);
+const cachedUser = () => {
+  const local = storage();
 
-    if (user) storage.set(lastUserKey, JSON.stringify(user));
-    else storage.remove(lastUserKey);
-  } catch {
-    // Without storage the app still works online.
-  }
-}
+  return local ? readLastUser(local) : null;
+};
+
+const rememberUser = (user: User | null) => {
+  const local = storage();
+
+  if (local) writeLastUser(local, user, Date.now());
+};
 
 function Vigla() {
   return (
