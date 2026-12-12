@@ -34,7 +34,7 @@ import {
 } from "./format.ts";
 import { TodayEquipment } from "./equipment.tsx";
 import { effortText } from "./effort.ts";
-import { SessionCard } from "./session.tsx";
+import { SessionCard } from "./session-card.tsx";
 import { ExerciseSheet } from "./exercise-sheet.tsx";
 import { createSaveAction } from "./save-action.ts";
 import { exerciseArchiveEvents } from "./forms.ts";
