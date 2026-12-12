@@ -43,9 +43,38 @@ type Envelope<Type extends string = string, Payload = unknown> = {
   device.
 - **`occurredAt`** is a domain fact, for example logging yesterday's workout. It
   never decides order.
-- **No `causationId`** for now. Adding an optional field later is backward
-  compatible; it becomes useful when the server writes reactive events.
+- **No `causationId`** for now. It becomes useful when the server writes reactive
+  events. Adding it is not automatically compatible: `envelopeSchema` is a strict
+  object, so every reader that predates the field would refuse an envelope that
+  carries it (see [event format compatibility](#event-format-compatibility)).
 - **No envelope version.** The envelope is treated as frozen.
+
+### Event format compatibility
+
+The server serves the client, so a server older than its client exists only after a
+rollback. A client older than the server is a cached installed app; when it cannot
+read a sync response it stops syncing and shows "Update needed" while keeping its
+events. The rule that matters is: **stored and queued events of every format that
+was ever written stay readable.** Devices keep their log forever, and an offline
+device can push events written by an old build long after a new one shipped.
+
+- **Golden examples instead of a schema lock file.** `src/domain/fixtures/` holds
+  example payloads for every `(type, version)` ever written, plus envelope variants:
+  without optional fields, with all of them, every enum value, and the largest
+  lengths, values and lists. Tests run each through the real read path: `readPayload`
+  with upcasting to the latest version, `project()` without unknown events, and the
+  server store accepting it as a push from an old offline queue. The examples are
+  append-only. Every new type, version or enum value needs examples; the tests fail
+  without them.
+- **No hidden upcasting.** The projection reads only latest-version payloads. A
+  missing field is filled by a versioned upcaster in `events.ts`, never by lookups in
+  the projection, so an old event means the same thing in every build.
+- **Server safety net.** A stored row that no longer parses is skipped (and logged)
+  when the server builds a pull page, instead of failing every sync of its user.
+
+**Why:** a lock file of schema shapes only says that a schema changed, not whether
+the old events still read correctly; running real old events through the real code
+does.
 
 ### HLC order instead of server order
 
@@ -498,9 +527,10 @@ matches the filters hide says "N matches outside your filters" with Show.
 editor, and `exercise.unit-set {exerciseId, unit}` changes it, last edit by HLC
 wins. Holds, hangs, stretches, planks, the wall sit and carries are timed; every
 other preset, including mobility drills such as 90/90 switches and ankle rocks,
-counts reps. Definitions written before the field existed (v1 changed in place
-before the first release) take the preset's unit for a preset ID and reps
-otherwise. `training.set-logged` still stores reps or seconds, so a unit change
+counts reps. Version 2 of `exercise.defined` requires the unit. Version 1 had it
+optional; its upcaster gives a definition without a unit `seconds` for the preset
+IDs that were timed then (a frozen list in `events.ts`, independent of later preset
+changes) and `reps` otherwise. `training.set-logged` still stores reps or seconds, so a unit change
 never alters logged sets; a correction keeps the set's own unit.
 
 ### Unsaved input stays on the device

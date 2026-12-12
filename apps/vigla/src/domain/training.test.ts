@@ -133,17 +133,34 @@ describe("exercise units", () => {
       expect([name, units.get(name)]).toEqual([name, "reps"]);
   });
 
-  it("derives a missing unit from the preset, else reps, and follows unit changes", () => {
+  it("reads version 1 definitions without a unit through the upcaster, and follows unit changes", () => {
     const phone = device("phone001", 1_800_000_000_000);
 
-    const projection = project(
-      phone([
-        // Definitions written before exercises had a unit.
-        {
-          type: "exercise.defined",
-          payload: { exerciseId: "preset:exercise-plank", name: "Plank", equipment: [] },
+    // Definitions written as version 1, before exercises had a unit.
+    const withoutUnit = phone([
+      {
+        type: "exercise.defined",
+        payload: {
+          exerciseId: "preset:exercise-plank",
+          name: "Plank",
+          equipment: [],
+          unit: "reps",
         },
-        { type: "exercise.defined", payload: { exerciseId: "own", name: "Crawl", equipment: [] } },
+      },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "own", name: "Crawl", equipment: [], unit: "reps" },
+      },
+    ]).map((event) => {
+      if (event.type !== "exercise.defined") throw new Error("Expected a definition");
+      const { unit: _unit, ...payload } = event.payload;
+
+      return { ...event, version: 1, payload };
+    });
+
+    const projection = project([
+      ...withoutUnit,
+      ...phone([
         {
           type: "exercise.defined",
           payload: { exerciseId: "hold", name: "Hollow hold", equipment: [], unit: "seconds" },
@@ -152,8 +169,9 @@ describe("exercise units", () => {
         { type: "exercise.unit-set", payload: { exerciseId: "own", unit: "reps" } },
         { type: "exercise.unit-set", payload: { exerciseId: "missing", unit: "reps" } },
       ]),
-    );
+    ]);
 
+    expect(projection.unknown).toEqual([]);
     expect(projection.exercises.get("preset:exercise-plank")?.unit).toBe("seconds");
     expect(projection.exercises.get("own")?.unit).toBe("reps");
     expect(projection.exercises.get("hold")?.unit).toBe("seconds");
@@ -366,7 +384,10 @@ describe("exercise picker", () => {
     const projection = project([
       ...base,
       ...phone([
-        { type: "exercise.defined", payload: { exerciseId: "own", name: "Crawl", equipment: [] } },
+        {
+          type: "exercise.defined",
+          payload: { exerciseId: "own", name: "Crawl", equipment: [], unit: "reps" },
+        },
         { type: "exercise.archived", payload: { exerciseId: pushUps } },
       ]),
     ]);

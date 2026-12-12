@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -7,10 +7,11 @@ import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createAuthService, sessionLifetime } from "@repo/shared/auth";
 import { createTestMailSender } from "@repo/shared/mail";
 import { formatHlc, stampEvents, type EventDraft } from "../domain/index.ts";
-import { syncResponseSchema } from "../contracts/index.ts";
+import { syncLimits, syncResponseSchema } from "../contracts/index.ts";
+import { goldenEnvelopes, goldenPayloads } from "../domain/fixtures/index.ts";
 import { createRoutes } from "./index.ts";
 import { createEventStore } from "./store.ts";
-import { serverLog } from "./schema.ts";
+import { events, serverLog } from "./schema.ts";
 
 const origin = "http://localhost:4000";
 const cleanup: (() => void)[] = [];
@@ -207,6 +208,74 @@ describe("Vigla sync endpoint", () => {
       { id: large.id, reason: "too-large" },
       { id: "nonsense", reason: "invalid" },
     ]);
+  });
+
+  it("accepts every golden stored event as a push from an old offline queue", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+
+    const golden = goldenPayloads.map((example, index) => ({
+      id: formatHlc(1_800_000_000_000 + index, 0, "golden01"),
+      type: example.type,
+      version: example.version,
+      actorId: alice.user.id,
+      occurredAt: "2027-01-15T09:00:00+01:00",
+      payload: example.payload,
+    }));
+
+    const envelopes = goldenEnvelopes.map(({ envelope }) => ({
+      ...envelope,
+      actorId: alice.user.id,
+    }));
+
+    const pushed = [...golden, ...envelopes];
+    let cursor = 0;
+
+    for (let start = 0; start < pushed.length; start += syncLimits.pushEvents) {
+      const result = await f.syncOk(
+        alice,
+        cursor,
+        pushed.slice(start, start + syncLimits.pushEvents),
+      );
+
+      expect(result.rejected).toEqual([]);
+      cursor = result.cursor;
+    }
+
+    const pulled = await f.syncOk(alice, 0, []);
+    expect(pulled.events.map((stored) => stored.event)).toEqual(pushed);
+  });
+
+  it("skips and logs a stored row that no longer parses instead of failing the sync", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const [before, after] = f.events(alice.user.id, [goal("before"), goal("after")]);
+    await f.syncOk(alice, 0, [before]);
+
+    f.vigla.db
+      .insert(events)
+      .values({
+        id: "1800000000000:0000:brokenrow",
+        actorId: alice.user.id,
+        type: "goal.voided",
+        version: 1,
+        occurredAt: "not a time",
+        payload: "{",
+        digest: "x",
+        receivedAt: 0,
+      })
+      .run();
+    await f.syncOk(alice, 2, [after]);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const pulled = await f.syncOk(alice, 0, []);
+    expect(pulled.events.map((stored) => stored.event)).toEqual([before, after]);
+    expect(pulled.cursor).toBe(3);
+    expect(warn).toHaveBeenCalledWith(
+      "Vigla skipped a stored event that no longer parses",
+      expect.objectContaining({ serverSeq: 2 }),
+    );
+    warn.mockRestore();
   });
 
   it("pages pulls by server sequence and isolates users", async () => {

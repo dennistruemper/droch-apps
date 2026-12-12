@@ -140,14 +140,13 @@ export const payloadSchemas = {
   }),
   "goal.retired": z.strictObject({ goalId: idSchema, reason: z.enum(["reached", "abandoned"]) }),
   "goal.voided": z.strictObject({ goalId: idSchema }),
+  /** Version 2; version 1 had an optional unit, see `exerciseDefinedV1`. */
   "exercise.defined": z.strictObject({
     exerciseId: idSchema,
     name,
     notes: note.optional(),
-    // Added before the first release; definitions without it need only the floor.
-    equipment: equipmentRequirement.default([]),
-    // Added before the first release; the projection derives a missing unit.
-    unit: z.enum(exerciseUnits).optional(),
+    equipment: equipmentRequirement,
+    unit: z.enum(exerciseUnits),
   }),
   "exercise.unit-set": z.strictObject({ exerciseId: idSchema, unit: z.enum(exerciseUnits) }),
   "exercise.equipment-set": z.strictObject({
@@ -294,8 +293,63 @@ export type Catalogue = {
   history: Record<string, VersionHistory>;
 };
 
-/** No type has an older version yet; add entries here when a payload's meaning changes. */
-export const catalogue: Catalogue = { latest: payloadSchemas, history: {} };
+/**
+ * `exercise.defined` version 1. Equipment and unit were added before the first
+ * release: a definition without equipment needs only the floor, one without a unit
+ * is lifted to version 2 by `exerciseDefinedV1ToV2`.
+ */
+const exerciseDefinedV1 = z.strictObject({
+  exerciseId: idSchema,
+  name,
+  notes: note.optional(),
+  equipment: equipmentRequirement.default([]),
+  unit: z.enum(exerciseUnits).optional(),
+});
+
+/**
+ * Preset exercises that were timed when version 1 was current. Frozen here, so a
+ * later change to the presets never changes what an old event means.
+ */
+const timedPresetsAtV1: ReadonlySet<string> = new Set([
+  "preset:exercise-deep-squat-hold",
+  "preset:exercise-assisted-deep-squat-hold",
+  "preset:exercise-elevated-calf-stretch",
+  "preset:exercise-frog-stretch",
+  "preset:exercise-dead-hang",
+  "preset:exercise-one-arm-assisted-hang",
+  "preset:exercise-towel-hang",
+  "preset:exercise-flexed-arm-hang",
+  "preset:exercise-farmers-carry",
+  "preset:exercise-push-up-plank-hold",
+  "preset:exercise-plank",
+  "preset:exercise-wall-sit",
+  "preset:exercise-horse-stance-hold",
+  "preset:exercise-isometric-split-squat-hold",
+]);
+
+/** A version 1 definition without a unit: timed presets count seconds, everything else reps. */
+export function exerciseDefinedV1ToV2(payload: z.infer<typeof exerciseDefinedV1>) {
+  return {
+    ...payload,
+    unit: payload.unit ?? (timedPresetsAtV1.has(payload.exerciseId) ? "seconds" : "reps"),
+  } satisfies PayloadOf<"exercise.defined">;
+}
+
+/**
+ * Older payload versions per type. Stored events keep their version; `readPayload`
+ * lifts them to the latest. Every version listed here has golden examples in
+ * `fixtures/stored-events.ts`.
+ */
+export const catalogue: Catalogue = {
+  latest: payloadSchemas,
+  history: {
+    "exercise.defined": {
+      latest: 2,
+      schemas: { 1: exerciseDefinedV1 },
+      upcasters: { 1: (payload) => exerciseDefinedV1ToV2(exerciseDefinedV1.parse(payload)) },
+    },
+  },
+};
 
 export type PayloadCheck =
   | { ok: true; version: number; payload: unknown }

@@ -260,14 +260,6 @@ export const exercisePresets: readonly ExercisePreset[] = [
   exercise("Isometric split squat hold", { horseStance: full }, [], "seconds"),
 ];
 
-/**
- * The unit of a preset exercise, for definitions written before exercises had a
- * unit. Null for the user's own exercises.
- */
-export function presetExerciseUnit(exerciseId: string): ExerciseUnit | null {
-  return exercisePresets.find((preset) => preset.id === exerciseId)?.unit ?? null;
-}
-
 /** Event drafts that seed an empty log; the caller stamps them with HLCs. */
 export function presetEvents(): EventDraft[] {
   return missingPresetEvents(null);

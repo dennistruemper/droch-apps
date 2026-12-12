@@ -21,7 +21,10 @@ and the shared account module in `shared/src/account/`.
 - Events are the only domain data on the wire (`POST /api/vigla/sync`). Do not add
   server read models or other domain endpoints.
 - Never rename or remove an event type. Change a payload by adding a version with
-  an upcaster in `src/domain/events.ts`.
+  an upcaster in `src/domain/events.ts`. The projection reads only latest payloads;
+  never fill missing fields there.
+- Add golden examples to `src/domain/fixtures/` for every new type, version or enum
+  value. The examples are append-only: never edit or remove one.
 - Events are immutable. Correct or void entities with new events. The server
   trigger aborts every `UPDATE`. On the client, only `serverSeq` and the derived
   `rejected` flag change on a stored record. If two envelopes have the same ID,

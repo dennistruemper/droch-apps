@@ -32,7 +32,11 @@ cached user and a `rememberUser` callback that stores the last user through
   reported as `unknown` in the projection. The schemas take their bounds from the
   exported `limits` and `cadenceWeeks`, which the client forms use too.
   `stampEvents` throws `InvalidEventError` for a draft or envelope its schema
-  rejects, so an invalid event cannot be created.
+  rejects, so an invalid event cannot be created. `exercise.defined` is at version 2;
+  its version 1 upcaster fills a missing unit from a frozen list of timed presets.
+- **Golden examples.** `fixtures/` holds append-only example payloads for every
+  `(type, version)` ever written and envelope variants (see
+  [event format compatibility](decisions.md#event-format-compatibility)).
 - **Projection.** `project(events)` sorts by HLC and folds. It never throws.
   Definitions use last edit wins by HLC; only the first `track.defined`,
   `metric.defined` or `exercise.defined` for an ID counts, later ones change nothing. A void always wins. A later `goal.set`
@@ -53,8 +57,8 @@ cached user and a `rememberUser` callback that stores the last user through
   from presets and the selection at the end of the fold. `equipment.ts` has the
   labels, `requirementText`, `fitsEquipment`, `todayEquipment` (only a selection
   made today applies) and `filterExercises` (no selection shows everything).
-- **Training.** Exercises carry a unit (`reps` or `seconds`); a definition without
-  one takes its preset's unit, else reps, and `exercise.unit-set` changes it. Sessions
+- **Training.** Exercises carry a unit (`reps` or `seconds`), which
+  `exercise.unit-set` changes. Sessions
   keep their focus goals (`focusTrackIds`, changed by `training.session-focus-set`)
   and each set its domain time. A session discard removes the session and all its
   sets from the projection after folding, regardless of when they arrived.
@@ -96,7 +100,8 @@ cached user and a `rememberUser` callback that stores the last user through
   Push and pull run in one transaction per request. Each pushed event is
   classified as acknowledged (new or identical retry) or rejected (`invalid`,
   `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8 KiB of
-  UTF-8). Pull returns up to 500 of the user's events after the cursor. Clients can
+  UTF-8). Pull returns up to 500 of the user's events after the cursor; a stored
+  row that no longer parses is skipped and logged rather than failing the response. Clients can
   request accepted copies for ID conflicts. These copies belong to the same user
   and travel outside the pull page, without advancing the cursor. Every response
   carries the `logId` and is validated before sending.
@@ -278,6 +283,10 @@ connection.
 
 ## Tests
 
+- Golden stored events: every `(type, version)` has examples, every enum value
+  appears, each example reads and upcasts to the latest version, projects without
+  unknown events, fits the size limit and is accepted by the server as a push; a
+  corrupt stored row is skipped on pull.
 - Domain: HLC, catalogue and upcasting, refusing invalid drafts, projection
   invariants (order permutations, last edit wins, void wins, concurrent goals,
   orphans, unknown events, protocol revisions, repeated definitions), the
@@ -289,7 +298,7 @@ connection.
   filter (all of, one of, floor, clear, a selection from another day), removed
   items leaving presets and the selection, the last selection by HLC, exercise
   presets (unique, valid, every test movement linked fully, seeding only what an
-  existing log lacks, a unit for each), units derived for definitions without one,
+  existing log lacks, a unit for each), version 1 definitions without a unit,
   the running session (any arrival order, stale after 12 hours, an older unfinished
   one after the latest is finished), session focus, and the exercise picker's
   filtering, grouping and order, search matches hidden by the filters and ignoring

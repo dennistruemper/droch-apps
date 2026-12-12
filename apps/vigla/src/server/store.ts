@@ -8,7 +8,12 @@ import {
   readPayload,
   type Envelope,
 } from "../domain/index.ts";
-import { syncLimits, type RejectionReason, type StoredEvent } from "../contracts/index.ts";
+import {
+  storedEventSchema,
+  syncLimits,
+  type RejectionReason,
+  type StoredEvent,
+} from "../contracts/index.ts";
 import { events, serverLog } from "./schema.ts";
 
 type Database = ReturnType<typeof connectDatabase>["db"];
@@ -17,18 +22,41 @@ function eventDigest(event: Envelope) {
   return createHash("sha256").update(canonicalJson(event)).digest("hex");
 }
 
-function storedEvent(row: typeof events.$inferSelect): StoredEvent {
-  return {
+/**
+ * A stored row as it goes out in a sync response, or null when it no longer parses
+ * (for example after a schema bound tightened). Such a row is skipped and logged, so
+ * one unreadable event cannot fail every sync of its user.
+ */
+function storedEvent(row: typeof events.$inferSelect): StoredEvent | null {
+  let payload: unknown;
+
+  try {
+    payload = JSON.parse(row.payload);
+  } catch {
+    payload = undefined;
+  }
+
+  const parsed = storedEventSchema.safeParse({
     event: {
-      id: envelopeSchema.shape.id.parse(row.id),
+      id: row.id,
       type: row.type,
       version: row.version,
       actorId: row.actorId,
       occurredAt: row.occurredAt,
-      payload: JSON.parse(row.payload),
+      payload,
     },
     serverSeq: row.serverSeq,
-  };
+  });
+
+  if (parsed.success && payload !== undefined) return parsed.data;
+
+  console.warn("Vigla skipped a stored event that no longer parses", {
+    serverSeq: row.serverSeq,
+    type: row.type,
+    version: row.version,
+  });
+
+  return null;
 }
 
 export type PushOutcome = {
@@ -102,8 +130,10 @@ export function createEventStore(
             else {
               outcome.rejected.push({ id: event.id, reason: "id-conflict" });
 
-              if (recoverConflicts && existing.actorId === userId)
-                outcome.conflicts.push(storedEvent(existing));
+              const accepted =
+                recoverConflicts && existing.actorId === userId && storedEvent(existing);
+
+              if (accepted) outcome.conflicts.push(accepted);
             }
 
             continue;
@@ -148,7 +178,7 @@ export function createEventStore(
       const page = rows.slice(0, limit);
 
       return {
-        events: page.map(storedEvent),
+        events: page.flatMap((row) => storedEvent(row) ?? []),
         cursor: page.at(-1)?.serverSeq ?? cursor,
         hasMore: rows.length > limit,
       };

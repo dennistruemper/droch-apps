@@ -50,7 +50,7 @@ function scenario() {
       { type: "goal.set", payload: { goalId: "g-hang", trackId: hang, target: 60 } },
       {
         type: "exercise.defined",
-        payload: { exerciseId: "e1", name: "Incline push-ups", equipment: [] },
+        payload: { exerciseId: "e1", name: "Incline push-ups", equipment: [], unit: "reps" },
       },
       {
         type: "exercise.contribution-set",
@@ -339,7 +339,7 @@ describe("projection", () => {
       ...presetEvents(),
       {
         type: "exercise.defined",
-        payload: { exerciseId: "e1", name: "Rows", notes: "rings", equipment: [] },
+        payload: { exerciseId: "e1", name: "Rows", notes: "rings", equipment: [], unit: "reps" },
       },
       {
         type: "exercise.contribution-set",
@@ -351,7 +351,7 @@ describe("projection", () => {
     const repeated = laptop([
       {
         type: "exercise.defined",
-        payload: { exerciseId: "e1", name: "Inverted rows", equipment: [] },
+        payload: { exerciseId: "e1", name: "Inverted rows", equipment: [], unit: "reps" },
       },
     ]);
 

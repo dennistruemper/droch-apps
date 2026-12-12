@@ -228,7 +228,10 @@ describe("exercise presets", () => {
 
     const older = phone([
       ...goalsOnly,
-      { type: "exercise.defined", payload: { exerciseId: "own", name: "lunges", equipment: [] } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "own", name: "lunges", equipment: [], unit: "reps" },
+      },
     ]);
 
     const missing = missingPresetEvents(project(older));

@@ -7,7 +7,7 @@ import {
   type ExerciseUnit,
   type PayloadOf,
 } from "./events.ts";
-import { presetExerciseUnit, presetTrackOrder } from "./presets.ts";
+import { presetTrackOrder } from "./presets.ts";
 
 export type TrackKind = PayloadOf<"track.defined">["kind"];
 
@@ -371,8 +371,7 @@ export function project(events: readonly Envelope[]): Projection {
             archived: false,
             contributions: new Map(),
             equipment: event.payload.equipment,
-            // Definitions written before units existed: presets keep their unit, others count reps.
-            unit: event.payload.unit ?? presetExerciseUnit(event.payload.exerciseId) ?? "reps",
+            unit: event.payload.unit,
           });
         break;
 

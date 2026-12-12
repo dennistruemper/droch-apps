@@ -52,10 +52,11 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `track.archived`
 - `goal.set {goalId, trackId, target, targetDate?, baselineResultId?}`,
   `goal.target-changed`, `goal.retired {goalId, reason}`, `goal.voided {goalId}`
-- `exercise.defined {exerciseId, name, notes?, equipment, unit?}`, `exercise.renamed`,
-  `exercise.archived`, `exercise.restored`, `exercise.equipment-set {exerciseId, equipment}`,
-  `exercise.unit-set {exerciseId, unit}` (`reps` or `seconds`; a missing unit is the
-  preset's, else reps)
+- `exercise.defined {exerciseId, name, notes?, equipment, unit}` (version 2; version 1
+  had an optional unit, upcast to the timed presets of that time, else reps),
+  `exercise.renamed`, `exercise.archived`, `exercise.restored`,
+  `exercise.equipment-set {exerciseId, equipment}`, `exercise.unit-set {exerciseId, unit}`
+  (`reps` or `seconds`)
 - `equipment.added {equipmentId, kind, name, loadKg?}`, `equipment.changed {equipmentId, name, loadKg?}`,
   `equipment.removed`, `equipment.preset-defined {presetId, name, equipmentIds}`,
   `equipment.preset-changed`, `equipment.preset-removed`,

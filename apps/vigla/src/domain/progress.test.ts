@@ -516,7 +516,7 @@ describe("training distribution", () => {
     write("2026-11-01", [
       {
         type: "exercise.defined",
-        payload: { exerciseId: "dead-hang", name: "Dead hangs", equipment: [] },
+        payload: { exerciseId: "dead-hang", name: "Dead hangs", equipment: [], unit: "reps" },
       },
       {
         type: "exercise.contribution-set",

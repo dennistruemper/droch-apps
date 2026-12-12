@@ -64,7 +64,13 @@ describe("projection lifecycles", () => {
           },
           {
             type: "exercise.defined",
-            payload: { exerciseId: "e1", name: "Rows", notes: "rings", equipment: [] },
+            payload: {
+              exerciseId: "e1",
+              name: "Rows",
+              notes: "rings",
+              equipment: [],
+              unit: "reps",
+            },
           },
           {
             type: "exercise.contribution-set",
@@ -82,7 +88,7 @@ describe("projection lifecycles", () => {
           { type: "exercise.archived", payload: { exerciseId: "e1" } },
           {
             type: "exercise.defined",
-            payload: { exerciseId: "e1", name: "Inverted rows", equipment: [] },
+            payload: { exerciseId: "e1", name: "Inverted rows", equipment: [], unit: "reps" },
           },
           // A repeated metric definition changes nothing; renames are explicit events.
           { type: "metric.defined", payload: { metricId: "preset:push-up", name: "Push-up" } },
@@ -175,8 +181,14 @@ describe("projection lifecycles", () => {
       log(
         presetEvents(),
         [
-          { type: "exercise.defined", payload: { exerciseId: "e1", name: "Rows", equipment: [] } },
-          { type: "exercise.defined", payload: { exerciseId: "e2", name: "Hangs", equipment: [] } },
+          {
+            type: "exercise.defined",
+            payload: { exerciseId: "e1", name: "Rows", equipment: [], unit: "reps" },
+          },
+          {
+            type: "exercise.defined",
+            payload: { exerciseId: "e2", name: "Hangs", equipment: [], unit: "reps" },
+          },
           { type: "training.session-started", payload: { sessionId: "s1" } },
           {
             type: "training.set-logged",

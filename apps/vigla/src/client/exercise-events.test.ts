@@ -6,7 +6,10 @@ import { presetProjection, pushUps } from "./form-test-fixtures.ts";
 describe("exercise editor", () => {
   it("defines, renames and changes contributions as separate last-edit-wins facts", () => {
     const seed: EventDraft[] = [
-      { type: "exercise.defined", payload: { exerciseId: "e", name: "Dead hangs", equipment: [] } },
+      {
+        type: "exercise.defined",
+        payload: { exerciseId: "e", name: "Dead hangs", equipment: [], unit: "reps" },
+      },
       {
         type: "exercise.contribution-set",
         payload: { exerciseId: "e", trackId: "hang", weight: "primary" },
