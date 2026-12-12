@@ -1,4 +1,13 @@
-import { createMemo, createSignal, For, onSettled, Show, untrack, useContext } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onSettled,
+  Show,
+  untrack,
+  useContext,
+} from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 import {
   lastResultBefore,
@@ -17,6 +26,7 @@ import { DurationInput, RepsInput, RubricInput } from "./test-day-inputs.tsx";
 import { Summary } from "./test-day-summary.tsx";
 import {
   init,
+  isStale,
   parseStoredDrafts,
   stopwatchMs,
   storedDrafts,
@@ -180,6 +190,12 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
     };
   });
 
+  // A sync or another tab changed the log: untouched drafts follow it, edited ones
+  // ask for Keep mine or Take theirs (see `isStale`).
+  createEffect(contexts, (list) => dispatch({ kind: "refresh", contexts: list }), {
+    defer: true,
+  });
+
   const step = createMemo(() => {
     const value = model();
 
@@ -234,6 +250,14 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
     );
 
     return goal?.target ?? null;
+  };
+
+  /** The result this step's edited draft would overwrite, changed since it was opened. */
+  const changedElsewhere = () => {
+    const context = step();
+    const value = draft();
+
+    return context?.result && value && isStale(value, context) ? context.result : null;
   };
 
   const save = () => {
@@ -355,6 +379,41 @@ function TestFlow(props: { dayId: string; openTrackId: string | null }) {
                   <RepsInput draft={draft()} previous={previous()} dispatch={dispatch} />
                 </Show>
               </Show>
+            </Show>
+            <Show when={changedElsewhere()}>
+              {(theirs) => (
+                <div class="stack confirm" role="alert">
+                  <p>
+                    This result changed on another device since you opened it; it is now{" "}
+                    {valueText(theirs().value, track()?.unit ?? "")}. Keep your entry or take theirs
+                    before saving.
+                  </p>
+                  <div class="row">
+                    <button
+                      type="button"
+                      class="grow"
+                      onClick={() => {
+                        const context = step();
+
+                        if (context) dispatch({ kind: "keep-mine", context });
+                      }}
+                    >
+                      Keep mine
+                    </button>
+                    <button
+                      type="button"
+                      class="ghost grow"
+                      onClick={() => {
+                        const context = step();
+
+                        if (context) dispatch({ kind: "take-theirs", context });
+                      }}
+                    >
+                      Take theirs
+                    </button>
+                  </div>
+                </div>
+              )}
             </Show>
             <Show when={value().error}>
               <p role="alert">{value().error}</p>

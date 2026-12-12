@@ -574,10 +574,13 @@ from the slot (never saved twice); one that is not comes back into the next entr
 when nothing was typed there yet. When the next set was already typed (also when
 the append fails), the unsaved set waits above the entry with **Save it again**
 (same set ID) and **Discard set N**; the next set and Finish wait until it is
-resolved. A test-day edit of a recorded result
-names the result version it started from and is restored only while that version is
-still the latest, so a correction synced meanwhile wins; all test-day drafts are
-removed when the day is completed. A stopwatch stores its start time, so it runs on.
+resolved. Every test-day draft names the
+result version it was opened from, captured when it is created. An untouched draft
+follows the log: when a sync or another tab changes that result, the form shows the
+new value, and saving it never writes the old one back. An edited draft keeps its
+input and, before it can be saved, asks **Keep mine** (the edit corrects the new
+result) or **Take theirs** (the edit is dropped), also when it is restored after a
+reload (see Proposed). All test-day drafts are removed when the day is completed. A stopwatch stores its start time, so it runs on.
 
 **Why:** a phone switches apps or reloads mid-workout; typed values must not vanish,
 while only finished input becomes an event.
@@ -672,3 +675,13 @@ palette, else the system default) in a small inline script before the first pain
 and colour transitions stay off until the app has rendered. The app still applies the
 theme itself. The script repeats the default light and dark themes (paper, ink) of
 the app definition; change both together.
+
+## Proposed
+
+### Stale test-day edits after a reload ask too
+
+Implemented with review finding A14, awaiting the owner's confirmation. Before, an
+edit of a recorded test restored after a reload was dropped silently when its result
+had changed since; now it is restored and asks Keep mine or Take theirs, as it does
+while the screen is open. Reverting means dropping stale edited drafts in
+`test-day-model.ts` `init` again.

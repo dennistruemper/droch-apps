@@ -47,6 +47,13 @@ export type Draft = {
   valueTyped: boolean;
   /** A skipped test is being recorded after all. */
   recording: boolean;
+  /**
+   * The version of the recorded result this draft started from (its event ID), null
+   * for a test without a result. Captured when the draft is created, never later.
+   */
+  basedOn: string | null;
+  /** Something was entered; an untouched draft follows the log's latest result. */
+  edited: boolean;
 };
 
 export type Phase =
@@ -99,6 +106,15 @@ export type Message =
   /** Back to the summary from a test opened there, without saving. */
   | { kind: "back-to-summary"; context: StepContext }
   | { kind: "complete" }
+  /**
+   * The projection changed. Untouched drafts follow a result changed elsewhere; an
+   * edited one keeps its input and waits for Keep mine or Take theirs.
+   */
+  | { kind: "refresh"; contexts: readonly StepContext[] }
+  /** Keep the edited input over a result changed elsewhere (then Save as usual). */
+  | { kind: "keep-mine"; context: StepContext }
+  /** Drop the edited input for the result changed elsewhere. */
+  | { kind: "take-theirs"; context: StepContext }
   | { kind: "appended"; requestId: number }
   | { kind: "append-failed"; requestId: number; error: string };
 
@@ -115,6 +131,17 @@ function stopped(draft: Draft, now: number): Draft {
 const recordedResult = (context: StepContext) =>
   context.entry?.kind === "result" ? context.result : null;
 
+/** The result version a new draft of this step starts from. */
+const baseOf = (context: StepContext) => recordedResult(context)?.at ?? null;
+
+/**
+ * The draft started from a result version the log has replaced since (a correction
+ * synced from another device) and holds input of its own: saving it would undo that
+ * correction without the user knowing, so it needs Keep mine or Take theirs first.
+ */
+export const isStale = (draft: Draft, context: StepContext) =>
+  draft.edited && draft.basedOn !== baseOf(context);
+
 /**
  * A draft showing a recorded value: a duration reopens as a typed time, so it reads
  * the same before and after a reload and the stopwatch never adds to the old time.
@@ -123,6 +150,7 @@ function recordedDraft(
   kind: TrackKind,
   rubricSize: number,
   recorded: { value: number; rubricScores?: readonly number[] | null } | null,
+  basedOn: string | null,
 ): Draft {
   const scores = recorded?.rubricScores;
   const duration = kind === "duration" && recorded;
@@ -139,23 +167,25 @@ function recordedDraft(
     valueText: duration ? String(recorded.value) : "",
     valueTyped: false,
     recording: false,
+    basedOn,
+    edited: false,
   };
 }
 
 /** A fresh draft, or one showing the result already recorded for review. */
 const draftFor = (context: StepContext): Draft =>
-  recordedDraft(context.kind, context.rubricSize, recordedResult(context));
+  recordedDraft(context.kind, context.rubricSize, recordedResult(context), baseOf(context));
 
 /**
  * Unsaved attempts kept on the device, so a reload or app switch does not lose them.
- * A draft for a recorded result names the result version it changes (`basedOn`); it
- * is restored only while that version is still the latest.
+ * Each names the result version it started from (`basedOn`); when that is no longer
+ * the latest, the restored draft asks for Keep mine or Take theirs before saving.
  */
 export type StoredDrafts = {
   testDayId: string;
   index: number;
   returnTo: "summary" | null;
-  drafts: Record<string, Draft & { basedOn: string | null }>;
+  drafts: Record<string, Draft>;
 };
 
 const scoreSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
@@ -175,6 +205,8 @@ const storedDraftsSchema = z.object({
       valueTyped: z.boolean().optional(),
       recording: z.boolean(),
       basedOn: z.string().max(200).nullable().default(null),
+      // Drafts stored before the field existed were stored because they were edited.
+      edited: z.boolean().default(true),
     }),
   ),
   returnTo: z.literal("summary").nullable().default(null),
@@ -199,7 +231,7 @@ export function parseStoredDrafts(value: unknown): StoredDrafts | null {
 
 /**
  * What to keep on the device: the current test, whether it returns to the summary, and
- * every draft that differs from a fresh one or from its recorded result.
+ * every edited draft with the result version it started from.
  */
 export function storedDrafts(model: Model, contexts: readonly StepContext[]): StoredDrafts {
   const drafts: StoredDrafts["drafts"] = {};
@@ -207,8 +239,7 @@ export function storedDrafts(model: Model, contexts: readonly StepContext[]): St
   for (const context of contexts) {
     const draft = model.drafts.get(context.trackId);
 
-    if (draft && JSON.stringify(draft) !== JSON.stringify(draftFor(context)))
-      drafts[context.trackId] = { ...draft, basedOn: recordedResult(context)?.at ?? null };
+    if (draft?.edited) drafts[context.trackId] = draft;
   }
 
   return {
@@ -237,19 +268,11 @@ export function init(
     ? contexts.findIndex((context) => context.trackId === openTrackId)
     : -1;
 
+  // A draft for a result that changed since keeps its version, so Save asks first.
   const restored = (context: StepContext): Draft | null => {
     const stored = restore?.drafts[context.trackId];
 
-    // A draft for a result that changed since (synced, or saved elsewhere) is dropped.
-    if (
-      !stored ||
-      stored.rubric.length !== context.rubricSize ||
-      stored.basedOn !== (recordedResult(context)?.at ?? null)
-    )
-      return null;
-    const { basedOn: _basedOn, ...draft } = stored;
-
-    return draft;
+    return stored?.edited && stored.rubric.length === context.rubricSize ? stored : null;
   };
 
   const restoredIndex = restore && restore.index < contexts.length ? restore.index : null;
@@ -410,7 +433,7 @@ export function update(model: Model, message: Message): Transition {
   const edit = (change: (current: Draft) => Draft): Transition => {
     if (!trackId || !draft || model.pending) return unchanged;
     const drafts = new Map(model.drafts);
-    drafts.set(trackId, change(draft));
+    drafts.set(trackId, { ...change(draft), edited: true });
 
     return { model: { ...model, drafts, error: "" }, commands: [] };
   };
@@ -552,19 +575,69 @@ export function update(model: Model, message: Message): Transition {
       if (message.context.entry?.kind === "skipped" && !draft.recording)
         return advance(model, "next");
 
+      if (isStale(draft, message.context))
+        return {
+          model: {
+            ...model,
+            error: "This result changed on another device. Keep yours or take theirs first.",
+          },
+          commands: [],
+        };
+
+      // An untouched draft whose result changed elsewhere shows that result, not the
+      // value it opened with, so saving it never undoes the change.
+      const current = draft.basedOn === baseOf(message.context) ? draft : draftFor(message.context);
+
       // Saving while the stopwatch runs stops it; it is recorded only as the source.
-      const saved = draft.stopwatch.running ? stopped(draft, message.now) : draft;
+      const saved = current.stopwatch.running ? stopped(current, message.now) : current;
       const drafts = new Map(model.drafts);
       drafts.set(trackId, saved);
       const events = resultEvents(model.testDayId, message.context, saved, message.resultId);
 
       if (!events.ok) return { model: { ...model, drafts, error: events.error }, commands: [] };
 
-      // Once stored, the step shows the recorded value as typed input.
+      // Once stored, the step shows the recorded value as typed input. It keeps the
+      // version it saved over; the next refresh brings the new result's version.
       return append(events.drafts, "next", model.phase, drafts, {
         trackId,
-        draft: recordedDraft(message.context.kind, message.context.rubricSize, events.recorded),
+        draft: recordedDraft(
+          message.context.kind,
+          message.context.rubricSize,
+          events.recorded,
+          saved.basedOn,
+        ),
       });
+    }
+
+    case "refresh": {
+      if (model.pending) return unchanged;
+      let drafts: Map<string, Draft> | null = null;
+
+      for (const context of message.contexts) {
+        const current = model.drafts.get(context.trackId);
+
+        if (!current || current.edited || current.basedOn === baseOf(context)) continue;
+        drafts ??= new Map(model.drafts);
+        drafts.set(context.trackId, draftFor(context));
+      }
+
+      return drafts ? { model: { ...model, drafts }, commands: [] } : unchanged;
+    }
+
+    case "keep-mine":
+    case "take-theirs": {
+      const context = message.context;
+      const current = model.drafts.get(context.trackId);
+
+      if (model.pending || !current || !isStale(current, context)) return unchanged;
+      const drafts = new Map(model.drafts);
+
+      drafts.set(
+        context.trackId,
+        message.kind === "keep-mine" ? { ...current, basedOn: baseOf(context) } : draftFor(context),
+      );
+
+      return { model: { ...model, drafts, error: "" }, commands: [] };
     }
 
     case "back-to-summary": {

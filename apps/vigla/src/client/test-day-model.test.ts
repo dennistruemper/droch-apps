@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { formatHlc, type Result } from "../domain/index.ts";
 import {
   init,
+  isStale,
   parseStoredDrafts,
   storedDrafts,
   update,
@@ -345,7 +346,10 @@ describe("test day flow", () => {
       ...steps.slice(1),
     ];
 
-    expect(init("day", recorded, stored).drafts.get("form")!.rubric).toEqual([2, 2, 1]);
+    // A result recorded since keeps the edit, which then asks before it is saved.
+    const asking = init("day", recorded, stored).drafts.get("form")!;
+    expect(asking.rubric).toEqual([2, null, null]);
+    expect(isStale(asking, recorded[0]!)).toBe(true);
     expect(parseStoredDrafts({ testDayId: "day", index: 0, drafts: { x: { repsText: 1 } } })).toBe(
       null,
     );
@@ -453,7 +457,8 @@ describe("test day flow", () => {
     expect(restored).toMatchObject({ index: 0, phase: { kind: "step" }, returnTo: "summary" });
     expect(restored.drafts.get("form")!.rubric).toEqual([2, 0, 0]);
 
-    // A result corrected since (another device, a sync) wins over the stored edit.
+    // A result corrected since (another device, a sync) keeps the edit, which then
+    // needs Keep mine or Take theirs before Save.
     const changed = [
       {
         ...recorded,
@@ -467,7 +472,91 @@ describe("test day flow", () => {
       ...done.slice(1),
     ];
 
-    expect(init("day", changed, stored).drafts.get("form")!.rubric).toEqual([2, 2, 1]);
+    const reloaded = init("day", changed, stored);
+    expect(reloaded.drafts.get("form")!.rubric).toEqual([2, 0, 0]);
+    expect(isStale(reloaded.drafts.get("form")!, changed[0]!)).toBe(true);
+    expect(
+      update(reloaded, { kind: "take-theirs", context: changed[0]! }).model.drafts.get("form")!
+        .rubric,
+    ).toEqual([2, 2, 1]);
+  });
+
+  it("never lets an untouched review undo a correction synced meanwhile", () => {
+    const recorded = context("push", "reps", {
+      entry: { kind: "result", resultId: "r-push" },
+      result: result(30),
+    });
+
+    const reviewing = init("day", [steps[0]!, steps[1]!, recorded], null, "push");
+    expect(reviewing.drafts.get("push")!.repsText).toBe("30");
+
+    // Another device corrected the result to 35 before Save.
+    const corrected = { ...recorded, result: result(35, { at: formatHlc(9, 0, "tablet01") }) };
+
+    const saved = run(reviewing, {
+      kind: "save",
+      context: corrected,
+      resultId: "unused",
+      now: 0,
+    });
+
+    expect(saved.appended).toEqual([]);
+
+    // A refresh shows the corrected value in the untouched form.
+    const refreshed = update(reviewing, {
+      kind: "refresh",
+      contexts: [steps[0]!, steps[1]!, corrected],
+    }).model;
+
+    expect(refreshed.drafts.get("push")).toMatchObject({ repsText: "35", edited: false });
+  });
+
+  it("asks for Keep mine or Take theirs before saving an edit over a changed result", () => {
+    const recorded = context("push", "reps", {
+      entry: { kind: "result", resultId: "r-push" },
+      result: result(30),
+    });
+
+    const editing = update(init("day", [steps[0]!, steps[1]!, recorded], null, "push"), {
+      kind: "reps-input",
+      text: "31",
+    }).model;
+
+    const corrected = { ...recorded, result: result(35, { at: formatHlc(9, 0, "tablet01") }) };
+    const contexts = [steps[0]!, steps[1]!, corrected];
+
+    // The refresh keeps the typed value and its original version.
+    const refreshed = update(editing, { kind: "refresh", contexts }).model;
+    expect(refreshed.drafts.get("push")).toMatchObject({ repsText: "31", edited: true });
+
+    // A stored copy keeps the version the edit started from, not the new one.
+    expect(storedDrafts(refreshed, contexts).drafts.push?.basedOn).toBe(
+      formatHlc(1, 0, "phone001"),
+    );
+
+    const blocked = update(refreshed, { kind: "save", context: corrected, resultId: "x", now: 0 });
+    expect(blocked.commands).toEqual([]);
+    expect(blocked.model.error).toMatch(/changed on another device/);
+
+    // Keep mine: the edit now corrects the new version.
+    const kept = run(
+      blocked.model,
+      { kind: "keep-mine", context: corrected },
+      { kind: "save", context: corrected, resultId: "x", now: 0 },
+    );
+
+    expect(kept.appended).toEqual([
+      { type: "test.result-corrected", payload: { resultId: "r-push", value: 31 } },
+    ]);
+
+    // Take theirs: the form shows their value and saving changes nothing.
+    const taken = run(
+      blocked.model,
+      { kind: "take-theirs", context: corrected },
+      { kind: "save", context: corrected, resultId: "x", now: 0 },
+    );
+
+    expect(taken.appended).toEqual([]);
   });
 
   it("opens a given test of a completed day to enter a refused result again", () => {

@@ -198,7 +198,9 @@ exercise clears the entry (`withExercise` in `set-events.ts`, also used by past-
 rows). A stale session's screen can save the typed set and finish at the last set.
 `stopwatch.ts` holds the stopwatch shared with the test day. The past-session form
 (`past-session-model.ts`) and the test-day drafts are kept like the set entry; a
-test-day edit of a recorded result names the result version it changed. `drafts.ts` keeps the set being entered and the test-day
+test-day draft names the result version it was opened from; a `refresh` on every
+projection change makes untouched drafts follow the log, and an edited draft over a
+changed result (`isStale`) blocks Save until Keep mine or Take theirs. `drafts.ts` keeps the set being entered and the test-day
 drafts in `localStorage` per user (one slot each, naming the session or test day;
 the set slot holds a list of entries per session, `keepEntry`/`parseStoredEntries`);
 the models turn their state into a stored value and validate it with zod when it is
@@ -346,7 +348,8 @@ connection.
   Enter-time prefill following the stopwatch until a time is typed, typed reps that
   must be entered, a skip that moves on, a test opened from the summary returning
   there, a refused test opened on a completed day, stored drafts with a running
-  stopwatch and stored edits of recorded results dropped once the result changed, the save model (double taps, stale completions),
+  stopwatch, an untouched review that cannot undo a synced correction, and an edit over a
+  changed result asking Keep mine or Take theirs (also after a reload), the save model (double taps, stale completions),
   form event builders at the schema bounds, the effort mapping to and from RPE for
   every stored value, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
