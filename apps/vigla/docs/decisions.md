@@ -270,6 +270,19 @@ explanation and map onto the same 1–10 scale, so existing events stay valid.
 Targets, target dates and starting values are entered in the app's goal editor.
 The first test day serves as the baseline.
 
+### Baselines are counted results
+
+Only a counted result can be a goal's baseline: recorded (not skipped or replaced on
+its day), not voided, on a completed test day that counts for a due week. The goal
+editor offers only those. When a chosen baseline stops qualifying (it is voided, its
+day is discarded, or it was replaced), the goal falls back to the first counted
+result on or after the day the goal was set, or to none, and the goal page says in
+a short note that the baseline changed and why. Saving the goal again records the
+automatic baseline.
+
+**Why:** a result that counts for nothing elsewhere must not anchor a goal's
+progress, and a silent change of the baseline would be confusing.
+
 ### English UI
 
 The interface is in English.

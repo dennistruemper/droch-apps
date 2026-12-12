@@ -49,11 +49,23 @@ export type Command = { kind: "submit"; action: Action; checked: Checked<EventDr
 
 export type Transition = { model: Model; commands: Command[] };
 
-/** The saved state of a track's goal: its active target, if any, and its name. */
-export const savedOf = (track: Track | undefined, active: Goal | null, name: string): Saved => ({
+/**
+ * The saved state of a track's goal: its active target, if any, and its name. A chosen
+ * baseline outside `baselineIds` (results that can be a baseline) no longer applies, so
+ * the form shows the automatic one instead.
+ */
+export const savedOf = (
+  track: Track | undefined,
+  active: Goal | null,
+  name: string,
+  baselineIds?: readonly string[],
+): Saved => ({
   target: active ? String(active.target) : "",
   targetDate: active?.targetDate ?? "",
-  baseline: active?.baselineResultId ?? "",
+  baseline:
+    active?.baselineResultId && (!baselineIds || baselineIds.includes(active.baselineResultId))
+      ? active.baselineResultId
+      : "",
   name,
   scoreMax: track?.kind === "score" && track.rubric?.length ? track.rubric.length * 2 : null,
 });

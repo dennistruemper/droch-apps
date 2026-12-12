@@ -4,8 +4,10 @@ import { presetEvents } from "./presets.ts";
 import { project } from "./projection.ts";
 import {
   addDays,
+  baselineCandidates,
   cadenceAnchor,
   countedTestDays,
+  goalSummary,
   goalTable,
   openTestDay,
   resultChange,
@@ -149,6 +151,135 @@ describe("goal progress", () => {
       },
     ]);
     expect(goalTable(project(events)).rows[2]?.baseline?.value).toBe(38);
+  });
+
+  it("offers only recorded results of counted test days as a baseline", () => {
+    const { events, write } = history();
+    // A test day in progress, later discarded, and an extra one outside a due week.
+    write("2026-12-06", [
+      { type: "test.day-started", payload: { testDayId: "dec", plannedTrackIds: [pushUps] } },
+      {
+        type: "test.result-recorded",
+        payload: {
+          resultId: "dec-push",
+          trackId: pushUps,
+          testDayId: "dec",
+          value: 41,
+          protocolRevision: 1,
+        },
+      },
+    ]);
+    const unfinished = project(events);
+
+    expect(baselineCandidates(unfinished, pushUps).map((entry) => entry.result.id)).toEqual([
+      "sep-preset:push-up-standard",
+      "oct-preset:push-up-standard",
+      "nov-preset:push-up-standard",
+    ]);
+    write("2026-12-06", [{ type: "test.day-discarded", payload: { testDayId: "dec" } }]);
+    testDay(write, "extra", "2026-11-10", [[pushUps, 39]]);
+    write("2026-11-10", [
+      {
+        type: "test.result-voided",
+        payload: { resultId: "oct-preset:push-up-standard" },
+      },
+    ]);
+
+    // Voided results and skipped entries never qualify.
+    expect(baselineCandidates(project(events), pushUps).map((entry) => entry.result.id)).toEqual([
+      "sep-preset:push-up-standard",
+      "nov-preset:push-up-standard",
+    ]);
+    expect(baselineCandidates(project(events), pullUps).map((entry) => entry.day.id)).toEqual([
+      "sep",
+      "oct",
+    ]);
+  });
+
+  it("falls back to the first counted result after the goal when the chosen one stops counting", () => {
+    const { events, write } = history();
+
+    const choose = (resultId: string) =>
+      write("2026-11-20", [
+        { type: "goal.target-changed", payload: { goalId: "g1", baselineResultId: resultId } },
+      ]);
+
+    const summary = () => {
+      const projection = project(events);
+
+      return goalSummary(projection, projection.goals.get("g1")!)!;
+    };
+
+    choose("oct-preset:push-up-standard");
+    expect(summary()).toMatchObject({ baseline: { value: 30 }, baselineChange: null });
+
+    write("2026-11-21", [
+      { type: "test.result-voided", payload: { resultId: "oct-preset:push-up-standard" } },
+    ]);
+    expect(summary()).toMatchObject({
+      baseline: { value: 22 },
+      baselineChange: { resultId: "oct-preset:push-up-standard", reason: "voided" },
+    });
+
+    // A result on a test day in progress counts only once the day is completed.
+    write("2026-12-06", [
+      { type: "test.day-started", payload: { testDayId: "dec", plannedTrackIds: [pushUps] } },
+      {
+        type: "test.result-recorded",
+        payload: {
+          resultId: "dec-push",
+          trackId: pushUps,
+          testDayId: "dec",
+          value: 41,
+          protocolRevision: 1,
+        },
+      },
+    ]);
+    choose("dec-push");
+    expect(summary().baselineChange?.reason).toBe("unfinished");
+    write("2026-12-06", [{ type: "test.day-discarded", payload: { testDayId: "dec" } }]);
+    expect(summary()).toMatchObject({
+      baseline: { value: 22 },
+      baselineChange: { reason: "discarded" },
+    });
+
+    testDay(write, "extra", "2026-11-10", [[pushUps, 39]]);
+    choose("extra-preset:push-up-standard");
+    expect(summary().baselineChange?.reason).toBe("extra");
+
+    // Replaced on its own day by a skip.
+    choose("nov-preset:push-up-standard");
+    expect(summary().baselineChange).toBeNull();
+    write("2026-11-22", [
+      { type: "test.goal-skipped", payload: { testDayId: "nov", trackId: pushUps, reason: "x" } },
+    ]);
+    expect(summary().baselineChange?.reason).toBe("replaced");
+
+    choose("someone-elses");
+    expect(summary().baselineChange?.reason).toBe("unknown");
+  });
+
+  it("has no baseline when nothing counts after a goal whose chosen baseline stopped counting", () => {
+    const { events, write } = history();
+    write("2026-11-20", [
+      { type: "goal.retired", payload: { goalId: "g1", reason: "reached" } },
+      {
+        type: "goal.set",
+        payload: {
+          goalId: "g4",
+          trackId: pushUps,
+          target: 50,
+          baselineResultId: "nov-preset:push-up-standard",
+        },
+      },
+      { type: "test.result-voided", payload: { resultId: "nov-preset:push-up-standard" } },
+    ]);
+    const projection = project(events);
+
+    expect(goalSummary(projection, projection.goals.get("g4")!)).toMatchObject({
+      baseline: null,
+      baselineChange: { reason: "voided" },
+    });
   });
 
   it("starts with a first result and no change", () => {

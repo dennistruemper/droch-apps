@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changes, localToday, relativeTime, signed, weekOf } from "./format.ts";
+import { baselineChangeText, changes, localToday, relativeTime, signed, weekOf } from "./format.ts";
 
 describe("display formatting", () => {
   it("signs changes in native units with a real minus sign", () => {
@@ -36,5 +36,14 @@ describe("display formatting", () => {
 
   it("pluralises pending changes", () => {
     expect([changes(1), changes(3)]).toEqual(["1 change", "3 changes"]);
+  });
+
+  it("explains a baseline that no longer counts and what replaces it", () => {
+    expect(baselineChangeText({ resultId: "r", reason: "discarded" }, true)).toBe(
+      "The chosen baseline is from a discarded test day, so it no longer counts. The first counted result after setting the target is used instead.",
+    );
+    expect(baselineChangeText({ resultId: "r", reason: "voided" }, false)).toMatch(
+      /was voided.*no baseline until/,
+    );
   });
 });

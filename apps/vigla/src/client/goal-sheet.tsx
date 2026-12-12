@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, Show, useContext } from "solid-js";
-import { limits, trackName } from "../domain/index.ts";
+import { baselineCandidates, limits, trackName } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
 import { isCustomTrack } from "./goal-events.ts";
@@ -46,16 +46,9 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
 
   const active = createMemo(activeNow);
 
-  // Results of discarded test days count for nothing and cannot be a baseline.
+  // Only results of counted test days can be a baseline, oldest first.
   const results = createMemo(() =>
-    [...vigla.projection().results.values()]
-      .filter(
-        (result) =>
-          result.trackId === props.trackId &&
-          !result.voided &&
-          !vigla.projection().testDays.get(result.testDayId)?.discarded,
-      )
-      .sort((a, b) => (a.date < b.date ? -1 : 1)),
+    baselineCandidates(vigla.projection(), props.trackId).map((entry) => entry.result),
   );
 
   let current = init();
@@ -95,7 +88,13 @@ function GoalForm(props: { trackId: string; onClose: () => void }) {
 
   // The form starts from the log's version and follows changes to this goal only.
   createEffect(
-    () => savedOf(track(), active(), trackName(vigla.projection(), props.trackId).name),
+    () =>
+      savedOf(
+        track(),
+        active(),
+        trackName(vigla.projection(), props.trackId).name,
+        results().map((result) => result.id),
+      ),
     (saved) => dispatch({ kind: "saved", saved }),
   );
 

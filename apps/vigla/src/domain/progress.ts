@@ -319,11 +319,85 @@ export type GoalSummary = {
   /** Every counted test day with an entry for this track, oldest first. */
   entries: { day: TestDay; cell: Cell }[];
   baseline: Result | null;
+  /** Why the chosen baseline no longer applies; null when it does or none was chosen. */
+  baselineChange: BaselineChange | null;
   latest: Result | null;
   /** The result `change` compares the latest one with. */
   previous: { day: TestDay; result: Result } | null;
   change: Change;
 };
+
+/**
+ * Why a goal's chosen baseline result stopped qualifying: it was voided, its test day
+ * was discarded, is not completed or does not count for a due week, a later result or
+ * a skip replaced it on that day, or the result is unknown or belongs to another goal.
+ */
+export type BaselineChange = {
+  resultId: string;
+  reason: "voided" | "discarded" | "unfinished" | "extra" | "replaced" | "unknown";
+};
+
+/**
+ * Results that can be a track's baseline: the recorded result of each counted test day,
+ * oldest first. Voided, replaced and skipped entries and results of unfinished,
+ * discarded or extra test days count for nothing, so they never qualify.
+ */
+export function baselineCandidates(
+  projection: Projection,
+  trackId: string,
+  counted: readonly TestDay[] = countedTestDays(projection),
+): { day: TestDay; result: Result }[] {
+  return counted.flatMap((day) => {
+    const cell = cellFor(projection, day, trackId);
+
+    return cell.kind === "result" ? [{ day, result: cell.result }] : [];
+  });
+}
+
+/**
+ * A goal's baseline: the chosen result while it qualifies, otherwise the first
+ * qualifying result on or after the day the goal was set, or none. A chosen result
+ * that no longer qualifies is reported with the reason, so the UI can say so.
+ */
+function resolveBaseline(
+  projection: Projection,
+  goal: Goal,
+  candidates: readonly { day: TestDay; result: Result }[],
+  counted: readonly TestDay[],
+): { baseline: Result | null; baselineChange: BaselineChange | null } {
+  const chosenId = goal.baselineResultId;
+  const chosen = chosenId ? candidates.find((entry) => entry.result.id === chosenId) : undefined;
+
+  if (chosen) return { baseline: chosen.result, baselineChange: null };
+  const fallback = candidates.find((entry) => entry.day.date >= goal.setOn)?.result ?? null;
+
+  return {
+    baseline: fallback,
+    baselineChange: chosenId
+      ? { resultId: chosenId, reason: baselineRejection(projection, goal, chosenId, counted) }
+      : null,
+  };
+}
+
+function baselineRejection(
+  projection: Projection,
+  goal: Goal,
+  resultId: string,
+  counted: readonly TestDay[],
+): BaselineChange["reason"] {
+  const result = projection.results.get(resultId);
+  const day = result && projection.testDays.get(result.testDayId);
+
+  if (!result || !day || result.trackId !== goal.trackId) return "unknown";
+
+  if (result.voided) return "voided";
+
+  if (day.discarded) return "discarded";
+
+  if (!day.completed) return "unfinished";
+
+  return counted.some((entry) => entry.id === day.id) ? "replaced" : "extra";
+}
 
 export function cellFor(projection: Projection, day: TestDay, trackId: string): Cell {
   const entry = day.entries.get(trackId);
@@ -400,14 +474,9 @@ export function trackSummary(
     entry.cell.kind === "result" ? [{ day: entry.day, result: entry.cell.result }] : [],
   );
 
-  const chosen = goal?.baselineResultId ? projection.results.get(goal.baselineResultId) : undefined;
-
-  const baseline =
-    chosen && !chosen.voided
-      ? chosen
-      : goal
-        ? (results.find((entry) => entry.day.date >= goal.setOn)?.result ?? null)
-        : null;
+  const { baseline, baselineChange } = goal
+    ? resolveBaseline(projection, goal, results, counted)
+    : { baseline: null, baselineChange: null };
 
   const last = entries.at(-1) ?? null;
   const latest = results.at(-1) ?? null;
@@ -427,6 +496,7 @@ export function trackSummary(
     short,
     entries,
     baseline,
+    baselineChange,
     latest: latest?.result ?? null,
     previous: before && { day: before.day, result: before.result },
     change,

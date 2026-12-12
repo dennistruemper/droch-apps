@@ -23,7 +23,14 @@ import { GoalChart } from "./goal-chart.tsx";
 import { CorrectSheet } from "./correct-sheet.tsx";
 import { GoalSheet } from "./goal-sheet.tsx";
 import { ChangeText } from "./change.tsx";
-import { dateText, formatValue, unitText, valueText, weightLabel } from "./format.ts";
+import {
+  baselineChangeText,
+  dateText,
+  formatValue,
+  unitText,
+  valueText,
+  weightLabel,
+} from "./format.ts";
 
 const kindLabel = {
   score: "Rubric score",
@@ -311,6 +318,13 @@ export function GoalDetail() {
             <dd>{goal()?.targetDate ? date(goal()!.targetDate!) : "—"}</dd>
           </div>
         </dl>
+        <Show when={summary()?.baselineChange}>
+          {(change) => (
+            <p class="note">
+              <b>Baseline changed.</b> {baselineChangeText(change(), summary()?.baseline !== null)}
+            </p>
+          )}
+        </Show>
 
         <section>
           <h2 class="sec-h">Results per test day</h2>

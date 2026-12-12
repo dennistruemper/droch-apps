@@ -1,4 +1,4 @@
-import { addDays, type Contribution } from "../domain/index.ts";
+import { addDays, type BaselineChange, type Contribution } from "../domain/index.ts";
 import type { FinalRejection } from "../contracts/index.ts";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -134,3 +134,20 @@ export function relativeTime(time: number | null, now: number) {
 
 /** "18:04", the local clock time a domain time was written with. */
 export const clockTime = (occurredAt: string) => occurredAt.slice(11, 16);
+
+const baselineReasons: Record<BaselineChange["reason"], string> = {
+  voided: "was voided",
+  discarded: "is from a discarded test day",
+  unfinished: "is from a test day that is not completed",
+  extra: "is from an extra test day, which does not count",
+  replaced: "was replaced or skipped later on its test day",
+  unknown: "is not on this device",
+};
+
+/** Why the baseline a goal page shows is not the chosen one, in one sentence pair. */
+export const baselineChangeText = (change: BaselineChange, hasFallback: boolean) =>
+  `The chosen baseline ${baselineReasons[change.reason]}, so it no longer counts. ${
+    hasFallback
+      ? "The first counted result after setting the target is used instead."
+      : "There is no baseline until a counted test day records this goal."
+  }`;

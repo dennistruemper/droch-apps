@@ -104,6 +104,26 @@ describe("goal form", () => {
     expect(changed(renamed)).toBe(false);
   });
 
+  it("shows the automatic baseline when the chosen one no longer counts", () => {
+    const active = { ...goal(reps, 40), baselineResultId: "r-voided" };
+
+    expect(savedOf(reps, active, "Goal", ["r-voided", "r2"]).baseline).toBe("r-voided");
+    expect(savedOf(reps, active, "Goal", ["r2"]).baseline).toBe("");
+
+    // Saving any change then records the automatic baseline in place of the stale one.
+    const stale = savedOf(reps, active, "Goal", []);
+
+    const form = run(
+      opened(reps, active),
+      { kind: "saved", saved: stale },
+      { kind: "target", text: "42" },
+    );
+
+    expect(save(form, reps, active)[0]?.checked).toMatchObject({
+      value: [{ payload: { target: 42, baselineResultId: null } }],
+    });
+  });
+
   it("retires, deletes and archives only from the confirmed second step", () => {
     const active = goal(reps, 40);
     const form = opened(reps, active);
