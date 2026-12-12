@@ -346,6 +346,16 @@ connection.
   every stored value, chart geometry, formatting, and the service
   worker's install, activation, fetch and update handling against a fake scope.
   The build step is tested against a temporary build output.
+- Device log (`event-store.test.ts`, IndexedDB through `fake-indexeddb`): the HLC
+  state written with the events and an append aborted whole by an invalid or
+  oversized event, a sync round's acknowledgements, pulled events, cursor and merged
+  clock, a far-ahead pulled HLC ignored, an ID conflict archived with the accepted
+  event installed, a reused sequence number clearing the stale acknowledgement,
+  `adoptLog` forgetting acknowledgements only for a replaced log, and a conflicted
+  set replayed once under a recovery ID.
+- Convergence (`apps/vigla/test/convergence.test.ts`): two devices with their own
+  IndexedDB sync offline edits through the real route on a temporary SQLite file
+  and end with the same projection.
 - Browser (`e2e/vigla.spec.ts`, production stack): sign-in, presets, goals, a
   test day, offline reload through the worker, an offline correction that syncs on
   reconnect and appears on a second signed-in context at 320 px, no horizontal
