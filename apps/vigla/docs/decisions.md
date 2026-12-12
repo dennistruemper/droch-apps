@@ -363,7 +363,9 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   final: the events leave the projection and are listed under "Not synced" with their
   date and readable details (exercise, amount, load, effort and note of a set; goal and
   value of a result or target, and each rubric score), so they can be entered again;
-  a test result links back to its test (see test-day input). Refused events are not
+  a test result links back to its test (see test-day input). An entry also says what
+  is hidden because it is missing, such as "3 results and 1 target depend on it and
+  are hidden" for a refused goal definition. Refused events are not
   pending, so the sync pill shows "N refused" instead of "Synced" until the user
   dismisses the warning (remembered per user in `localStorage`), and the sync sheet
   never says that everything is synced while it holds refused events.

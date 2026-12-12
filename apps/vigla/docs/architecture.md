@@ -128,7 +128,10 @@ stores a new server log ID and, when it replaces another, clears every
 `serverSeq` and the cursor. A record is `{ event, tags, serverSeq?, rejected? }`;
 `rejected` holds a final reason from the server and removes the event from the
 projection. Such events are listed under "Not synced" in the sync sheet with readable
-details from `sync-status.ts` (`refusedDetails`, which reads the payload leniently).
+details from `sync-status.ts` (`refusedDetails`, which reads the payload leniently)
+and the changes hidden because it is missing (`hiddenDependents`: the projection's
+orphans that reference an entity it created, followed transitively, summarised by
+`hiddenDependentsText`).
 Until the user dismisses them (event IDs kept per user in `localStorage`), the sync
 pill reads "N refused" (`syncLabel`) and the sheet summary (`syncSummary`) never says
 that everything is synced.

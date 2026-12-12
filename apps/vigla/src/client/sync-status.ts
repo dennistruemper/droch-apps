@@ -176,3 +176,95 @@ export function refusedDetails(event: Envelope, projection: Projection) {
 
   return { title: eventLabel(event.type), date, details: parts.join(" · "), reenter };
 }
+
+/** The payload field that names the entity an event creates, by event type. */
+const createdKeys: Readonly<Record<string, string>> = {
+  "metric.defined": "metricId",
+  "track.defined": "trackId",
+  "goal.set": "goalId",
+  "exercise.defined": "exerciseId",
+  "equipment.added": "equipmentId",
+  "equipment.preset-defined": "presetId",
+  "test.day-started": "testDayId",
+  "test.result-recorded": "resultId",
+  "training.session-started": "sessionId",
+  "training.set-logged": "setId",
+};
+
+const referenceKeys = [...new Set(Object.values(createdKeys))];
+
+/**
+ * The changes hidden because a refused change is missing: the projection's orphans that
+ * point at an entity the refused change created, and in turn at entities those created
+ * (a refused goal hides its target, which hides the target's changes). Oldest first.
+ */
+export function hiddenDependents(refused: Envelope, orphans: readonly Envelope[]): Envelope[] {
+  const missing = new Set<string>();
+
+  const addCreated = (event: Envelope) => {
+    const key = createdKeys[event.type];
+    const id = key && isFields(event.payload) ? text(event.payload, key) : null;
+
+    if (key && id) missing.add(`${key} ${id}`);
+  };
+
+  const dependsOnMissing = (event: Envelope) => {
+    const fields = isFields(event.payload) ? event.payload : {};
+
+    return referenceKeys.some((key) => {
+      const id = text(fields, key);
+
+      return id !== null && missing.has(`${key} ${id}`);
+    });
+  };
+
+  addCreated(refused);
+  const found: Envelope[] = [];
+  let grew = true;
+
+  while (grew) {
+    grew = false;
+
+    for (const orphan of orphans)
+      if (!found.includes(orphan) && dependsOnMissing(orphan)) {
+        found.push(orphan);
+        addCreated(orphan);
+        grew = true;
+      }
+  }
+
+  return found;
+}
+
+/** What a hidden change is, in words; anything not listed is a change of something. */
+const dependentNouns: Readonly<Record<string, string>> = {
+  "track.defined": "goal",
+  "goal.set": "target",
+  "exercise.defined": "exercise",
+  "exercise.contribution-set": "goal link",
+  "equipment.added": "equipment item",
+  "equipment.preset-defined": "equipment preset",
+  "test.day-started": "test day",
+  "test.result-recorded": "result",
+  "test.goal-skipped": "skip",
+  "training.session-started": "session",
+  "training.set-logged": "set",
+};
+
+/** "3 results and 1 target depend on it and are hidden."; null without dependents. */
+export function hiddenDependentsText(dependents: readonly Envelope[]) {
+  if (!dependents.length) return null;
+  const counts = new Map<string, number>();
+
+  for (const event of dependents) {
+    const noun = dependentNouns[event.type] ?? "change";
+    counts.set(noun, (counts.get(noun) ?? 0) + 1);
+  }
+
+  const parts = [...counts].map(([noun, count]) => `${count} ${noun}${count === 1 ? "" : "s"}`);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0];
+
+  return dependents.length === 1
+    ? `${list} depends on it and is hidden.`
+    : `${list} depend on it and are hidden.`;
+}

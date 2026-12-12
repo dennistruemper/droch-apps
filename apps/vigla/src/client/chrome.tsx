@@ -15,7 +15,14 @@ import { ViglaContext } from "./context.ts";
 import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
 import { isFinalRejection } from "../contracts/index.ts";
 import { rejectionText, relativeTime } from "./format.ts";
-import { refusedDetails, syncLabel, syncState, syncSummary } from "./sync-status.ts";
+import {
+  hiddenDependents,
+  hiddenDependentsText,
+  refusedDetails,
+  syncLabel,
+  syncState,
+  syncSummary,
+} from "./sync-status.ts";
 
 const SheetContext = createContext<{ setChanged: (changed: boolean) => void } | null>(null);
 
@@ -206,6 +213,9 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
               record,
               reason: record.rejected,
               details: refusedDetails(record.event, vigla.projection()),
+              hidden: hiddenDependentsText(
+                hiddenDependents(record.event, vigla.projection().orphans),
+              ),
             },
           ]
         : [],
@@ -272,6 +282,10 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
                     <Show when={entry.details.details}>
                       <br />
                       {entry.details.details}
+                    </Show>
+                    <Show when={entry.hidden}>
+                      <br />
+                      <small>{entry.hidden}</small>
                     </Show>
                   </span>
                   <small>{rejectionText(entry.reason)}</small>
