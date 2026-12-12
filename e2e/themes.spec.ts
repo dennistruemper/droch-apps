@@ -98,9 +98,8 @@ test("older color preferences and invalid fonts have safe defaults", async ({ pa
   });
   await page.reload();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
-  await expect(page.getByLabel("Background color")).toHaveValue("#ffffff");
-  await expect(page.getByLabel("Text and border color")).toHaveValue("#111111");
-  await expect(page.getByLabel("Font", { exact: true })).toHaveValue("sans");
+  await expect(page.getByLabel("Your theme", { exact: true })).toHaveValue("system");
+  await expect(page.getByLabel("Background color")).toHaveCount(0);
 
   for (const font of [undefined, "invalid font"]) {
     await page.evaluate((value) => {
