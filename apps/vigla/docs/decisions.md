@@ -1,7 +1,9 @@
 # Vigla decisions
 
-All decisions below are settled. New proposals belong in a separate "Proposed"
-section until the owner confirms them.
+Settled decisions and why they were made. Proposals wait in the
+[Proposed](#proposed) section until the owner confirms them. How Vigla is built is in
+[architecture](architecture.md), the remaining work in the [plan](plan.md), and what
+each review changed in [reviews](reviews.md).
 
 ## Settled
 
@@ -268,7 +270,8 @@ explanation and map onto the same 1–10 scale, so existing events stay valid.
 ### Targets
 
 Targets, target dates and starting values are entered in the app's goal editor.
-The first test day serves as the baseline.
+Without a chosen baseline, the first counted result after setting the target serves
+as the baseline (see below).
 
 ### Baselines are counted results
 
@@ -289,24 +292,18 @@ The interface is in English.
 
 ### Sliding sessions for Vigla
 
-Vigla renews the shared session while it is used; the other apps keep fixed
-30-day sessions in their own code. The shared auth service gets a renew
-operation: when less than half of the lifetime remains, it extends the session
-and the cookie. Vigla's sync route calls it.
-
-All apps keep sharing one session cookie, so one sign-in covers every app. A
-session kept alive by Vigla therefore also stays valid in the other apps; only
-someone who never uses Vigla signs in again every 30 days. This is accepted.
-Separate per-app cookies were rejected because they would require a separate
-sign-in for each app. If renewal turns out risky during implementation, fixed
-30-day sessions are an accepted fallback.
+Vigla's sync renews the shared session once less than half of its 30-day lifetime
+remains; the other apps never renew. Because the cookie is shared, a session kept
+alive by Vigla stays valid in every app. This is accepted; separate per-app cookies
+would need a sign-in per app, and fixed sessions remain the fallback. See the
+[root decision](../../../docs/decisions.md#viglas-shared-changes--2026-12-13).
 
 ### Shared account UI
 
-The email-code sign-in flow moves from Vortoj's client into a browser-safe shared
-module used by Vortoj and Vigla, with matching boundary rules and tests. It also
-announces a successful sign-out to the other apps on the origin (see Device data
-after sign-out).
+The email-code sign-in flow lives in the browser-safe shared account module used by
+Vortoj and Vigla. It also announces a successful sign-out to the other apps on the
+origin (see below and the
+[root decision](../../../docs/decisions.md#viglas-shared-changes--2026-12-13)).
 
 ### Device data after sign-out
 
@@ -388,7 +385,7 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   cursor (`cursorId`). When the server has no event there or another one, it
   answers `resetCursor` without pushing or pulling, and the device starts over as
   for a new log ID. A device whose cursor the restored file still has continues
-  normally. No operator step is needed. A pulled or acknowledged sequence number
+  normally. No operator step is needed. Confirmed by the owner (A1). A pulled or acknowledged sequence number
   that another local record still holds clears that stale acknowledgement (the
   record is pushed again) instead of aborting the sync on the unique index.
 - **Limits per user.** Sign-up is open and the Vigla file shares a volume with
@@ -396,7 +393,8 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   years of expected use) and sync requests (300 a minute, in memory, per backend
   instance). Events over the cap are held back as `quota` and stay on the device;
   the sync sheet says the server log is full. Too many requests get 429 with
-  `Retry-After`, and the device backs off at least that long.
+  `Retry-After`, and the device backs off at least that long. Confirmed by the owner
+  (A4).
 
 ### Sync conflicts
 
@@ -621,7 +619,7 @@ follows the log: when a sync or another tab changes that result, the form shows 
 new value, and saving it never writes the old one back. An edited draft keeps its
 input and, before it can be saved, asks **Keep mine** (the edit corrects the new
 result) or **Take theirs** (the edit is dropped), also when it is restored after a
-reload (see Proposed). All test-day drafts are removed when the day is completed. A stopwatch stores its start time, so it runs on.
+reload; confirmed by the owner (A14). All test-day drafts are removed when the day is completed. A stopwatch stores its start time, so it runs on.
 
 **Why:** a phone switches apps or reloads mid-workout; typed values must not vanish,
 while only finished input becomes an event.
@@ -725,12 +723,33 @@ both colour schemes, so a change on either side fails the test until both agree.
 **Why:** a bundled module cannot run before the first paint, and a test catches
 drift more reliably than a comment.
 
+### Privacy
+
+Fitness results may count as health data. No third parties and no analytics. Each
+user's data is isolated by `actorId` on the server and by database name on the
+client. The server is the backup; erasing a user deletes their rows. Free-text notes
+are limited to 1000 characters. Same-origin sibling apps could technically read
+Vigla's IndexedDB and caches; this is the accepted shared-origin trade-off.
+
+### Accepted risks
+
+- Browser storage eviction, especially on iOS. Installing and syncing reduce it.
+- A device clock far in the future: events more than a day ahead wait on the device
+  until that time, and other devices ignore such HLCs when merging their clocks.
+- Older installed clients meeting newer event versions; handled by keeping unknown
+  events and the update prompt.
+- Inconsistent testing technique can make results look better or worse than they
+  are; visible protocols and revisions matter most.
+- Solid 2 is a release candidate; read the installed `CHEATSHEET.md` first.
+- Backups are still an open repository-wide topic.
+
+### Left out
+
+CRDT libraries, event-sourcing frameworks, server read models, append conditions,
+per-aggregate concurrency, Workbox, the Background Sync API, push notifications,
+photos and video, wearable imports, social features, end-to-end encryption, and
+automatic conversion between variants.
+
 ## Proposed
 
-### Stale test-day edits after a reload ask too
-
-Implemented with review finding A14, awaiting the owner's confirmation. Before, an
-edit of a recorded test restored after a reload was dropped silently when its result
-had changed since; now it is restored and asks Keep mine or Take theirs, as it does
-while the screen is open. Reverting means dropping stale edited drafts in
-`test-day-model.ts` `init` again.
+None at the moment.

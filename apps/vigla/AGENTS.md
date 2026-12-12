@@ -39,4 +39,5 @@ and the shared account module in `shared/src/account/`.
 
 - [Architecture](docs/architecture.md): modules, data flow, sync, PWA and tests.
 - [Decisions](docs/decisions.md): settled rules. Do not reopen them without the owner.
-- [Plan](docs/plan.md): target design, status and remaining work.
+- [Plan](docs/plan.md): remaining work only.
+- [Reviews](docs/reviews.md): what the first release and each review changed.

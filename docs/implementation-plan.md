@@ -102,6 +102,8 @@ settings and repository documentation.
 - [Enigmo](../apps/enigmo/docs/implementation-plan.md)
 
 - [Kunludo](../apps/kunludo/docs/implementation-plan.md)
+- [Vigla](../apps/vigla/docs/plan.md): remaining work; finished reviews in
+  [its review record](../apps/vigla/docs/reviews.md).
 
 ## Shared system appearance — implemented
 

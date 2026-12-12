@@ -11,5 +11,6 @@ app's SQLite file on the server, which acts as a sync and backup peer.
 - [Instructions](AGENTS.md): product and implementation rules for changes.
 - [Architecture](docs/architecture.md): how the implemented app works.
 - [Decisions](docs/decisions.md): what is settled and why.
-- [Plan](docs/plan.md): target design, implementation status and remaining work.
+- [Plan](docs/plan.md): remaining work.
+- [Reviews](docs/reviews.md): what the first release and each review changed.
 - [Click dummy](docs/dummy/index.html): the approved UI reference.

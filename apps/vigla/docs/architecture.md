@@ -1,8 +1,8 @@
 # Vigla architecture
 
-This document describes the implemented first release (plan phases 0–2 plus the
-parts of phases 3 and 4 the dummy needs). The target design and remaining work
-are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
+How Vigla is built today. Settled rules and their reasons are in
+[decisions](decisions.md), remaining work in the [plan](plan.md), and what each
+review changed in [reviews](reviews.md).
 
 ## Package layout
 
@@ -19,6 +19,96 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback; `last-user.ts` stores the last user with
 the time it was remembered through `createAppStorage("vigla", localStorage)`.
+
+## Concepts
+
+| Concept          | Meaning                                                                                                                                                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Metric           | A movement family for display, e.g. "Push-up" or "Deep squat hold".                                                                                                                                                                                                                                                       |
+| Track            | One measurable thing: metric, variant, test protocol, kind and unit, e.g. `push-up / standard` or `push-up / incline 40 cm`. Results and goals point at a track, so variants are tracks from the start. The protocol has a revision; results remember the revision they used.                                             |
+| Track kind       | `reps` (integer), `duration` (seconds, 0.1 s steps) or `score` (rubric). A `direction` field exists; all initial tracks are "higher is better".                                                                                                                                                                           |
+| Rubric           | For `score` tracks only. Deep-squat form: heels down, hip below knee, neutral spine, knees over toes, relaxed for 10 s; each 0–2, total 0–10.                                                                                                                                                                             |
+| Goal             | `trackId`, `target`, optional `targetDate` and baseline result, entered in the goal editor; without a chosen baseline, the first counted result after setting it. One active goal per track; reached or abandoned goals are retired, mistyped ones voided. A variant is its own track with its own goal.                  |
+| Exercise         | Something trained, e.g. "Scapular pull-ups". No measurement of its own. Its sets record reps or seconds. Needs equipment: all of several groups, one kind of each; `[]` is floor only. Pays onto at least one goal.                                                                                                       |
+| Contribution     | `(exerciseId, trackId)` → `primary` or `secondary`, shown as full and half. The "pays onto a goal" relation, many-to-many.                                                                                                                                                                                                |
+| Equipment        | The user's own items (kind, name, optional weight for kettlebells and dumbbells), named presets of them, and the day's "today I have…" selection that filters the exercise list.                                                                                                                                          |
+| Training session | Logged live: started, sets saved one by one, finished; or backfilled at once. Optional focus goals. Sets: exercise, reps or seconds (the exercise's unit), optional extra load in kg (negative for assistance), optional effort (reps left or an effort word, stored as RPE 1–10) and optional note. Never a test result. |
+| Test day         | Test of all active goals in a fixed order. Each goal is recorded or explicitly skipped. Results exist only on test days.                                                                                                                                                                                                  |
+| Schedule         | Every N-th ISO week (4–10, default 4). A cadence change applies from its own week; earlier weeks keep their grid. One test day counts per due week; no early tests; a late one counts for the most recent missed week only. Drives "test week".                                                                           |
+
+Initial tracks, as presets with deterministic IDs such as `preset:push-up-standard`:
+
+- deep squat form (score)
+- deep squat hold (duration)
+- max hang (duration)
+- max push-ups (reps)
+- max bodyweight squats (reps)
+- max pull-ups (reps)
+- horse stance hold (duration)
+
+They run in the [fixed, interleaved test order](decisions.md#fixed-interleaved-test-order);
+duration tests use a built-in stopwatch.
+
+## Event catalogue
+
+Event types are past-tense facts named `area.fact`. A type is never renamed or
+removed. Payload schemas live in `src/domain/events.ts`, one entry per
+`(type, version)`.
+
+**Definitions** (last edit by HLC wins, per field):
+
+- `metric.defined`, `metric.renamed`, `metric.archived`
+- `track.defined {trackId, metricId, variant, kind, unit, direction, protocol, rubric?}`
+- `track.protocol-revised {trackId, protocol, rubric?}` increments the revision
+- `track.archived`
+- `goal.set {goalId, trackId, target, targetDate?, baselineResultId?}`,
+  `goal.target-changed`, `goal.retired {goalId, reason}`, `goal.voided {goalId}`
+- `exercise.defined {exerciseId, name, notes?, equipment, unit}` (version 2; version 1
+  had an optional unit, upcast to the timed presets of that time, else reps),
+  `exercise.renamed`, `exercise.archived`, `exercise.restored`,
+  `exercise.equipment-set {exerciseId, equipment}`, `exercise.unit-set {exerciseId, unit}`
+  (`reps` or `seconds`)
+- `equipment.added {equipmentId, kind, name, loadKg?}`, `equipment.changed {equipmentId, name, loadKg?}`,
+  `equipment.removed`, `equipment.preset-defined {presetId, name, equipmentIds}`,
+  `equipment.preset-changed`, `equipment.preset-removed`,
+  `equipment.today-set {equipmentIds, presetId?, floorOnly?}` (Floor only has no items)
+- `exercise.contribution-set {exerciseId, trackId, weight}` and
+  `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
+- `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
+  Monday and a due week of the new grid, which applies from the event's week on)
+
+**Testing:**
+
+- `test.day-started {testDayId, plannedTrackIds}`
+- `test.result-recorded {resultId, trackId, testDayId, value, attempts?, protocolRevision, rubricScores?, notes?}`
+- `test.goal-skipped {testDayId, trackId, reason}`
+- `test.day-completed {testDayId}`
+- `test.day-discarded {testDayId}` (an unfinished day; wins in any order)
+
+**Training:**
+
+- `training.session-started {sessionId, focusTrackIds?, timeUnknown?}`, written when
+  the session starts (or at once with its sets for a past session; `timeUnknown`
+  when no start time was given)
+- `training.session-focus-set {sessionId, focusTrackIds}`, last edit wins
+- `training.set-logged {setId, sessionId, exerciseId, reps | seconds, loadKg?, rpe?, note?}`,
+  written when the set is saved
+- `training.session-finished {sessionId, notes?}`; a session left open for more than
+  12 hours is offered Finish at its last set or Discard, and counts as ended at
+  its last set until then
+- `training.session-discarded {sessionId}` removes the session and all its sets
+  from the projection, regardless of event order
+
+**Corrections** target entity IDs, not event IDs:
+
+- `test.result-corrected {resultId, …}`, `test.result-voided {resultId, reason?}`
+- `training.set-corrected {setId, …}`, `training.set-voided {setId}`
+
+Corrections resolve by last edit wins; a void always wins. The UI marks edited
+entries and can show their history.
+
+Expected volume is about 30–60 events per workout, roughly 10–15k per year. Full
+replay on startup is therefore fine.
 
 ## Domain
 
@@ -81,11 +171,27 @@ the time it was remembered through `createAppStorage("vigla", localStorage)`.
   count 1, secondary 0.5; the UI calls them full and half). Everything takes `today`
   as an argument.
 
+### Progress display
+
+- **Per goal:** baseline, latest result, previous result, the
+  [change](decisions.md#one-definition-of-change) in native units, target and target
+  date. A skipped goal shows the skip reason.
+- **Charts:** a line per track across test days, with the target as a reference
+  line and protocol-revision breaks marked. Tracks of the same metric family are
+  grouped, without converting between variants. Colour is never the only signal.
+- **Training distribution:** sets per goal over the last 28 days, counting primary
+  contributions fully and secondary ones half, shown as a chart without warnings.
+- **Schedule:** the test week this week, the week it is overdue since, or the
+  next test week (then without a start button); missed due weeks in the goal
+  history.
+
 ## Server
 
 - One `events` table in `vigla.sqlite`, `server_seq` autoincrement, unique HLC `id`,
   raw payload JSON and a SHA-256 digest of the canonical event. A trigger aborts
-  every `UPDATE`.
+  every `UPDATE`. Pull reads by `(actor_id, server_seq)`; SQLite's single writer means
+  no commit becomes visible behind a cursor already read, and `AUTOINCREMENT` keeps
+  sequence numbers from being reused after erasure.
 - A one-row `server_log` table holds a random log ID that the migration creates.
   When the row is missing, the store creates a new random ID on the next request
   (randomness injected; insert if absent, then read, so concurrent requests agree).
@@ -147,6 +253,42 @@ if it changed. Cross-tab notifications also refresh records written by older
 builds. Selecting pending uploads still scans the event store.
 
 ### Sync
+
+`POST /api/vigla/sync` is the only domain endpoint; its schemas are in
+`src/contracts/`:
+
+```ts
+type SyncRequest = {
+  expectedUserId: string; // the device log's user; another session user gets 409
+  cursor: number; // last serverSeq seen, 0 = from start
+  push: Envelope[]; // pending events, at most 200, HLC order
+  build: string;
+  recoverConflicts?: true; // return same-account winners for conflicting pushes
+  cursorId?: Hlc; // the device's event at `cursor`, to notice a restored file
+};
+
+type SyncResponse = {
+  logId: string; // the server log's identity; a change means reset or restored
+  acknowledged: { id: Hlc; serverSeq: number }[];
+  rejected: {
+    id: Hlc;
+    reason:
+      | "invalid"
+      | "unknown-type"
+      | "actor-mismatch"
+      | "id-conflict"
+      | "too-large"
+      | "clock-ahead"
+      | "quota";
+  }[];
+  events: StoredEvent[]; // serverSeq > cursor, at most 500, including own events
+  conflicts?: StoredEvent[]; // requested conflict winners, independent of cursor
+  cursor: number;
+  hasMore: boolean;
+  serverTime: number;
+  resetCursor?: true; // the server lacks the event at `cursorId`: start over
+};
+```
 
 `sync-model.ts` is a pure Model/Message/update machine with the statuses `opening`,
 `idle`, `syncing`, `backoff`, `offline`, `signed-out` and `outdated-client`. While
@@ -317,6 +459,22 @@ block the deletion.
   over), Reload reloads at once; otherwise it sends `skip-waiting` and reloads on
   `controllerchange`, or with a plain reload after 3 s.
 - `navigator.storage.persist()` is requested after the first local append.
+- `sw.ts` declares the few service-worker types it uses, because mixing the
+  `webworker` lib into the DOM program causes duplicate declarations.
+- Each worktree runs on its own port, so workers, caches and IndexedDB stay isolated
+  per worktree.
+
+## Outside the package
+
+| Location                                        | Vigla's part                                                               |
+| ----------------------------------------------- | -------------------------------------------------------------------------- |
+| `server/src/registry/index.ts`                  | Registers Vigla's `createRoutes`; the database definition follows from it. |
+| `server/src/frontend/index.ts`                  | Serves `.webmanifest` as `application/manifest+json`.                      |
+| `tooling/build.ts`, `tooling/service-worker.ts` | The optional service-worker build step (see [PWA](#pwa)).                  |
+| `shared/src/account/`                           | The shared sign-in flow and the sign-out notice across apps.               |
+| `shared/src/auth/`                              | `renew`, the opt-in sliding session renewal that Vigla's sync calls.       |
+| `migrations/vigla/`                             | Generated with `pnpm db:generate vigla`, plus the immutability trigger.    |
+| `e2e/vigla.spec.ts`, `e2e/accessibility/`       | Browser flows and the accessibility audit (see [Tests](#tests)).           |
 
 ## Tests
 
