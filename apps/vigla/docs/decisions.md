@@ -703,9 +703,11 @@ needing no equipment.
 
 ### Backfilled sessions without a clock time
 
-A past session takes an optional start time. Without one, the session is written at
-the current clock time with `timeUnknown: true`, and the app shows no clock time for
-it or its sets; sessions of the same day are told apart as "session 1 of 2".
+A past session takes an optional start time. Without one, it is written with
+`timeUnknown: true` as ending now (today) or at noon (another day) and starting its
+length earlier, but not before midnight of its date: people log a session after doing
+it, so its finish should not lie in the future. The app shows no clock time for it or
+its sets; sessions of the same day are told apart as "session 1 of 2".
 
 ### Theme before first paint
 

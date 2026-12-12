@@ -7,6 +7,20 @@ describe("past session log", () => {
   const ids = { sessionId: "s", setIds: ["x", "y"] };
   const clock = { time: "18:30:00", offsetMinutes: 60 };
 
+  it("keeps a session without a start time on its date shortly after midnight", () => {
+    const result = sessionEvents(
+      { date: "2026-12-04", minutes: "60", rows: [row()] },
+      ids,
+      { time: "00:10:00", offsetMinutes: 60 },
+      unitOf,
+    );
+
+    expect(result.ok && [result.value[0]!.occurredAt, result.value.at(-1)!.occurredAt]).toEqual([
+      "2026-12-04T00:00:00.000+01:00",
+      "2026-12-04T01:00:00.000+01:00",
+    ]);
+  });
+
   it("encodes the date and length as the domain times of start and finish", () => {
     const result = sessionEvents(
       {
@@ -26,15 +40,15 @@ describe("past session log", () => {
       ok: true,
       value: [
         {
-          // No start time typed: the clock time stands in, and the session says so.
+          // No start time typed: it ends at the clock time and starts its length earlier.
           type: "training.session-started",
           payload: { sessionId: "s", timeUnknown: true },
-          occurredAt: "2026-12-04T18:30:00.000+01:00",
+          occurredAt: "2026-12-04T17:55:00.000+01:00",
         },
         {
           type: "training.set-logged",
           payload: { setId: "x", sessionId: "s", exerciseId: "e1", reps: 12 },
-          occurredAt: "2026-12-04T18:30:00.000+01:00",
+          occurredAt: "2026-12-04T17:55:00.000+01:00",
         },
         {
           // The exercise decides the unit: a hold records seconds.
@@ -48,12 +62,12 @@ describe("past session log", () => {
             rpe: 7,
             note: "band",
           },
-          occurredAt: "2026-12-04T18:30:00.000+01:00",
+          occurredAt: "2026-12-04T17:55:00.000+01:00",
         },
         {
           type: "training.session-finished",
           payload: { sessionId: "s" },
-          occurredAt: "2026-12-04T19:05:00.000+01:00",
+          occurredAt: "2026-12-04T18:30:00.000+01:00",
         },
       ],
     });

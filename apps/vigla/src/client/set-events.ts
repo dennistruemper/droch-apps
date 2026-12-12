@@ -176,7 +176,12 @@ export function setCorrectionEvents(
 export function sessionEvents(
   input: { date: string; time?: string; minutes: string; rows: readonly SetInput[] },
   ids: { sessionId: string; setIds: readonly string[] },
-  /** `time` ("HH:MM:SS") is used when no start time was typed; the session says so. */
+  /**
+   * When no start time was typed, `time` ("HH:MM:SS") is taken as the finish: people
+   * log a session after doing it, so it ends now (or at noon on another day) and
+   * starts `minutes` earlier, never before midnight of its date. The session records
+   * that its start time is unknown.
+   */
   clock: { time: string; offsetMinutes: number },
   unitOf: (exerciseId: string) => ExerciseUnit | null,
 ): Checked<EventDraft[]> {
@@ -193,8 +198,14 @@ export function sessionEvents(
 
   if (!input.rows.length) return { ok: false, error: "Add at least one set." };
 
-  const start =
-    Date.parse(`${input.date}T${time ? `${time}:00` : clock.time}Z`) - clock.offsetMinutes * 60000;
+  const local = (clockTime: string) =>
+    Date.parse(`${input.date}T${clockTime}Z`) - clock.offsetMinutes * 60000;
+
+  const length = minutes * 60000;
+
+  const start = time
+    ? local(`${time}:00`)
+    : Math.max(local(clock.time), local("00:00:00") + length) - length;
 
   const startedAt = localIso(start, clock.offsetMinutes);
   const sets: EventDraft[] = [];
@@ -223,7 +234,7 @@ export function sessionEvents(
       {
         type: "training.session-finished",
         payload: { sessionId: ids.sessionId },
-        occurredAt: localIso(start + minutes * 60000, clock.offsetMinutes),
+        occurredAt: localIso(start + length, clock.offsetMinutes),
       },
     ],
   };
