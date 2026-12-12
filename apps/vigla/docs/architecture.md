@@ -8,13 +8,13 @@ are in the [plan](plan.md). Settled rules are in [decisions](decisions.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                                           |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`. |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                 |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                                   |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`.                    |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                  |
+| Folder           | Contents                                                                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                                                                  |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules). |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                 |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback that stores the last user through
@@ -165,7 +165,7 @@ any test and gets it back after Save or Cancel, completion with a pending guard;
 stops a running stopwatch, and a stored result reads as a typed value),
 `session-model.ts`, `past-session-model.ts` and `sync-model.ts`. `/test?day=…&test=…`
 opens one test of any test day, also a completed one, to enter a refused result
-again; the sync sheet links there from the refused entry. The live session (`session.tsx`) reads the
+again; the sync sheet links there from the refused entry. The live session (`live-session.tsx`) reads the
 running session from the projection at every dispatch; its model holds only the
 focus picked before starting, the set being entered (with the load it was opened
 with and an optional stopwatch), one open question (cancel the set, finish with a
@@ -175,7 +175,7 @@ completion changes nothing, and Finish announces the length and returns to Train
 Save set opens the next entry (same exercise and load) at once and keeps the saved
 one to restore if the append fails; its `focus-amount` command renders with `flush()`
 and focuses the amount inside the tap, so iOS keeps the keyboard. Changing a chosen
-exercise clears the entry (`withExercise` in `forms.ts`, also used by past-session
+exercise clears the entry (`withExercise` in `set-events.ts`, also used by past-session
 rows). A stale session's screen can save the typed set and finish at the last set.
 `stopwatch.ts` holds the stopwatch shared with the test day. The past-session form
 (`past-session-model.ts`) and the test-day drafts are kept like the set entry; a
@@ -193,8 +193,8 @@ session takes a forgotten set there, logged at its finish (`addedSetEvents`). Tr
 lists twelve sessions per page with "Show older sessions" (`session-list.ts`). The
 exercise picker and the set correction sheet (with a confirmed void) are in
 `exercise-picker.tsx`; a past session's picker ignores today's equipment, and a
-search lists how many matches the filters hide. Forms build events through the pure helpers in `forms.ts`, which
-check the schema bounds. Every other save (goal, correction, void, exercise,
+search lists how many matches the filters hide. Forms build events through the pure builders in the `*-events.ts` module of their
+feature, which check the schema bounds. Every other save (goal, correction, void, exercise,
 archive, cadence, session, starting a test day) goes through `save-model.ts`: one
 append in flight per form, buttons disabled while saving, stale completions
 ignored and failures shown as a toast; `save-action.ts` is its adapter. Today offers
@@ -223,6 +223,33 @@ native `<dialog>` elements with a header Close; forms report unsaved changes thr
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
+
+### Client modules
+
+One file per screen or sheet; coupled form state lives in a feature-local
+`*-model.ts` (Model, Message, pure `update`) with transition tests, and events are
+built by the pure `*-events.ts` builders of the feature.
+
+| Feature          | Files                                                                                                                                  |
+| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Shell            | `index.tsx`, `app.tsx` (routes, sync adapter), `chrome.tsx` (`Screen`, `Sheet`, sync sheet), `context.ts`, `format.ts`, `change.tsx`   |
+| Today            | `today.tsx`, `session-card.tsx`                                                                                                        |
+| Live session     | `live-session.tsx`, `session-model.ts`, `set-stopwatch.tsx`, `stopwatch.ts`, `drafts.ts`, `effort.ts`                                  |
+| Past session     | `past-session.tsx`, `past-session-model.ts`, `session-detail.tsx`                                                                      |
+| Sets             | `set-events.ts` (set, added-set, correction and past-session builders), `exercise-picker.tsx` (picker, set fields and set sheet)       |
+| Exercises        | `exercise-sheet.tsx`, `exercise-form-model.ts`, `exercise-events.ts`, `training.tsx`                                                   |
+| Equipment        | `equipment.tsx`, `equipment-events.ts`                                                                                                 |
+| Goals            | `goal.tsx` (goal page), `goal-chart.tsx`, `goal-sheet.tsx`, `goal-form-model.ts`, `new-goal-sheet.tsx`, `goal-events.ts`, `manage.tsx` |
+| Results          | `correct-sheet.tsx`, `result-events.ts`                                                                                                |
+| Test day         | `test-day.tsx`, `test-day-inputs.tsx`, `test-day-summary.tsx`, `test-day-model.ts`, `test-day-events.ts` (start, discard, cadence)     |
+| Saving           | `save-model.ts`, `save-action.ts`, `form-check.ts` (`Checked`, number parsing)                                                         |
+| Sync and storage | `event-store.ts`, `sync-model.ts`, `sync-commands.ts`, `sync-status.ts`, `session-list.ts`, `chart.ts`                                 |
+| Offline          | `sw.ts`, `sw-routes.ts`, `register-sw.ts`                                                                                              |
+
+The goal and exercise forms keep the log's version of what they edit next to the
+typed fields. Each projection sends it to `update`, which replaces only the fields
+the log changed (a sync or the form's own save), so unsaved changes are derived
+purely. Their submit commands run through the form's save action.
 
 ### Offline start
 
@@ -282,7 +309,10 @@ connection.
   past-session form (restore after a reload, exercise change), session paging,
   refused-event labels, readable details with rubric scores and the link back to the
   test, adding a set to a finished session,
-  past-session and set-correction builders, exercise, custom-goal and equipment form builders (at least one goal,
+  past-session and set-correction builders, the exercise and goal form models (fields
+  following only the log's changes, unsaved-change detection, equipment requirement
+  keys, score target clamping, confirmed retire, delete and archive steps), exercise,
+  custom-goal and equipment form builders (at least one goal,
   requirement normalisation, score rubrics, weights only for kettlebells and
   dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
   retryable rejections, log ID reset) and lock, test-day transitions including
