@@ -293,8 +293,11 @@ connection.
   `/api/*`, `/vigla/sw.js`, other paths, other origins and non-GET requests go to
   the network. Activation deletes older `vigla-shell-*` caches and claims clients.
 - `register-sw.ts` registers `/vigla/sw.js` with scope `/vigla/` in production
-  builds only. A waiting worker shows a "new version" banner; Reload sends
-  `skip-waiting` and reloads on `controllerchange`.
+  builds only. A waiting worker shows a "new version" banner. `controllerchange` is
+  tracked for the whole life of the registration (`createUpdateOffer`): when the
+  offered worker already controls the page or is active (another tab let it take
+  over), Reload reloads at once; otherwise it sends `skip-waiting` and reloads on
+  `controllerchange`, or with a plain reload after 3 s.
 - `navigator.storage.persist()` is requested after the first local append.
 
 ## Tests
@@ -351,8 +354,9 @@ connection.
   stopwatch, an untouched review that cannot undo a synced correction, and an edit over a
   changed result asking Keep mine or Take theirs (also after a reload), the save model (double taps, stale completions),
   form event builders at the schema bounds, the effort mapping to and from RPE for
-  every stored value, chart geometry, formatting, and the service
-  worker's install, activation, fetch and update handling against a fake scope.
+  every stored value, chart geometry, formatting, the service
+  worker's install, activation, fetch and update handling against a fake scope, and
+  the update offer (takeover, a worker another tab activated, the 3 s fallback).
   The build step is tested against a temporary build output.
 - Device log (`event-store.test.ts`, IndexedDB through `fake-indexeddb`): the HLC
   state written with the events and an append aborted whole by an invalid or

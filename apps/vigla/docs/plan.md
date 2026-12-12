@@ -235,7 +235,8 @@ shared-origin trade-off.
   `index.html`; `/vigla/assets/*` is cache-first. `/api/*` and sibling apps are
   never intercepted or cached.
 - **Updates:** a new worker waits; the app offers "new version, reload", then
-  `skipWaiting` and reload.
+  `skipWaiting` and reload (at once when another tab already activated it, else on
+  `controllerchange` or after 3 s).
 - **Build:** an optional `serviceWorker` field on the app definition. After the
   Vite build, `tooling/build.ts` bundles it with esbuild into one `sw.js` and
   injects the precache list and build ID. No Workbox or `vite-plugin-pwa`.
