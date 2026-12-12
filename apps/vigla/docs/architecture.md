@@ -27,6 +27,7 @@ the time it was remembered through `createAppStorage("vigla", localStorage)`.
   overflow moves to the next millisecond.
 - **Envelope.** `{ id, type, version, actorId, occurredAt, payload }`. `occurredAt`
   is the local ISO time with offset; its first ten characters are the local date.
+  The schema refuses dates and times that do not exist, such as February 31.
 - **Catalogue.** `readPayload` validates a payload with the schema for its version
   and upcasts it to the latest version. Unknown types or versions are kept raw and
   reported as `unknown` in the projection. The schemas take their bounds from the

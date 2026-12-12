@@ -27,16 +27,11 @@ import {
   baselineChangeText,
   dateText,
   formatValue,
+  trackKindLabels,
   unitText,
   valueText,
   weightLabel,
 } from "./format.ts";
-
-const kindLabel = {
-  score: "Rubric score",
-  duration: "Duration, seconds",
-  reps: "Repetitions",
-} as const;
 
 type Entry = { date: string; skipped: true } | { date: string; skipped: false; result: Result };
 
@@ -251,7 +246,7 @@ export function GoalDetail() {
       <Show when={track()} fallback={<p>This goal does not exist on this device.</p>}>
         <section>
           <small>
-            {kindLabel[track()!.kind]}
+            {trackKindLabels[track()!.kind]}
             {track()!.kind === "score" ? ` 0–${(track()!.rubric?.length ?? 0) * 2}` : ""}
             {track()!.variant === "standard" ? "" : ` · variant: ${track()!.variant}`}
             {track()!.archived ? " · archived" : ""}

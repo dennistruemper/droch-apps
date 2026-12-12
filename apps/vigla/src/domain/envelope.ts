@@ -27,13 +27,32 @@ export type Envelope<Type extends string = string, Payload = unknown> = {
 const isoWithOffset =
   /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
+/**
+ * Whether the written local date and time exist on the calendar: `Date` rolls an
+ * impossible date such as February 31 over into March, so the fields must survive
+ * a round trip unchanged.
+ */
+function isCalendarTime(value: string) {
+  const match = isoWithOffset.exec(value);
+
+  if (!match || Number.isNaN(Date.parse(value))) return false;
+  const [year, month, day, hour, minute, second] = match.slice(1).map((part) => Number(part ?? 0));
+  const time = new Date(Date.UTC(year!, month! - 1, day!, hour!, minute!, second!));
+
+  return (
+    time.getUTCFullYear() === year &&
+    time.getUTCMonth() === month! - 1 &&
+    time.getUTCDate() === day &&
+    time.getUTCHours() === hour &&
+    time.getUTCMinutes() === minute &&
+    time.getUTCSeconds() === second
+  );
+}
+
 /** Domain time, ISO 8601 with a local offset. It never decides order. */
-export const occurredAtSchema = z
-  .string()
-  .max(40)
-  .refine((value) => isoWithOffset.test(value) && !Number.isNaN(Date.parse(value)), {
-    message: "Expected ISO 8601 time with offset",
-  });
+export const occurredAtSchema = z.string().max(40).refine(isCalendarTime, {
+  message: "Expected ISO 8601 time with offset",
+});
 
 export const envelopeSchema = z.strictObject({
   id: hlcSchema,

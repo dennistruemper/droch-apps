@@ -23,11 +23,14 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import {
   clockTime,
+  compactAmountText,
   dateText,
   dayOfMonth,
   formatValue,
+  loadText,
   monthDay,
   monthShort,
+  testDayEntriesText,
   weekday,
   weekOf,
   weightLabel,
@@ -51,12 +54,6 @@ const views: readonly { view: View; label: string }[] = [
 /** Test days listed before "Show all test days". */
 const recentTestDays = 5;
 
-function amountText(set: TrainingSet) {
-  return set.amount.kind === "reps"
-    ? formatValue(set.amount.reps)
-    : `${formatValue(set.amount.seconds)} s`;
-}
-
 /** Consecutive sets of one exercise collapse into "3 × 15" or "15, 12, 10". */
 function groups(projection: Projection, session: Session) {
   const sets = session.setIds.flatMap((id) => {
@@ -78,10 +75,8 @@ function groups(projection: Projection, session: Session) {
       });
   }
 
-  const loadText = (load: number) => `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
-
   return result.map((group) => {
-    const amounts = group.sets.map(amountText);
+    const amounts = group.sets.map(compactAmountText);
     const loads = new Set(group.sets.map((set) => set.loadKg));
     const rpe = Math.max(0, ...group.sets.map((set) => set.rpe ?? 0));
     const shared = loads.size === 1 ? group.sets[0]!.loadKg : undefined;
@@ -112,14 +107,6 @@ function groups(projection: Projection, session: Session) {
 /** A session never finished counts until its last set. */
 function minutes(projection: Projection, session: Session) {
   return minutesBetween(session.startedAt, sessionEnd(projection, session));
-}
-
-/** "4 recorded, 1 skipped". */
-function testDayText(day: TestDay) {
-  const entries = [...day.entries.values()];
-  const skipped = entries.filter((entry) => entry.kind === "skipped").length;
-
-  return `${entries.length - skipped} recorded${skipped ? `, ${skipped} skipped` : ""}`;
 }
 
 const testDayLink = (day: TestDay) =>
@@ -331,7 +318,7 @@ export function Training() {
               <span class="kicker">
                 {dateText(day.date, vigla.today())} · test day{standingText(day)}
               </span>
-              <p class="note">{testDayText(day)}.</p>
+              <p class="note">{testDayEntriesText(day)}.</p>
               <a role="button" class="ghost" href={testDayLink(day)}>
                 {day.completed ? "Show test day" : "Continue test day"}
               </a>
@@ -420,7 +407,7 @@ export function Training() {
                       {weekday(day.date)}, {dateText(day.date, vigla.today())}
                     </b>
                     <span class="meta">
-                      {testDayText(day)}
+                      {testDayEntriesText(day)}
                       {standingText(day)}
                     </span>
                   </a>

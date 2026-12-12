@@ -1,4 +1,13 @@
-import { addDays, type BaselineChange, type Contribution } from "../domain/index.ts";
+import {
+  addDays,
+  type BaselineChange,
+  type Contribution,
+  type EquipmentItem,
+  type TestDay,
+  type TrackKind,
+  type TrainingSet,
+} from "../domain/index.ts";
+import { effortText } from "./effort.ts";
 import type { FinalRejection } from "../contracts/index.ts";
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -151,3 +160,56 @@ export const baselineChangeText = (change: BaselineChange, hasFallback: boolean)
       ? "The first counted result after setting the target is used instead."
       : "There is no baseline until a counted test day records this goal."
   }`;
+
+/** "1 test", "7 tests". */
+export const testsText = (count: number) => `${count} ${count === 1 ? "test" : "tests"}`;
+
+/** "1 match", "3 matches". */
+export const matchesText = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
+
+/** How a goal is measured, as the goal page names it. */
+export const trackKindLabels: Readonly<Record<TrackKind, string>> = {
+  score: "Rubric score",
+  duration: "Duration, seconds",
+  reps: "Repetitions",
+};
+
+/** "Kettlebell · 10 kg". */
+export function itemText(item: EquipmentItem) {
+  return item.loadKg === null ? item.name : `${item.name} · ${formatValue(item.loadKg)} kg`;
+}
+
+/** A set's amount with its unit: "8 reps", "30 s". */
+export function setAmountText(set: Pick<TrainingSet, "amount">) {
+  return set.amount.kind === "reps"
+    ? `${formatValue(set.amount.reps)} reps`
+    : `${formatValue(set.amount.seconds)} s`;
+}
+
+/** A set's amount for session summaries, reps without their unit: "8", "30 s". */
+export function compactAmountText(set: Pick<TrainingSet, "amount">) {
+  return set.amount.kind === "reps"
+    ? formatValue(set.amount.reps)
+    : `${formatValue(set.amount.seconds)} s`;
+}
+
+/** "+5 kg", "−10 kg". */
+export const loadText = (load: number) =>
+  `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
+
+/** "30 s · −10 kg · hard", a saved set without its exercise. */
+export function setDetails(set: Pick<TrainingSet, "amount" | "loadKg" | "rpe">) {
+  return [
+    setAmountText(set),
+    ...(set.loadKg === null ? [] : [loadText(set.loadKg)]),
+    ...(set.rpe === null ? [] : [effortText(set.amount.kind, set.rpe)]),
+  ].join(" · ");
+}
+
+/** "4 recorded, 1 skipped". */
+export function testDayEntriesText(day: Pick<TestDay, "entries">) {
+  const entries = [...day.entries.values()];
+  const skipped = entries.filter((entry) => entry.kind === "skipped").length;
+
+  return `${entries.length - skipped} recorded${skipped ? `, ${skipped} skipped` : ""}`;
+}

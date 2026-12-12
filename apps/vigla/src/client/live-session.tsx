@@ -22,8 +22,8 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { TodayEquipment, TodayEquipmentText } from "./equipment.tsx";
 import { appendErrorText } from "./save-model.ts";
-import { clockTime, longDay } from "./format.ts";
-import { ExercisePickerSheet, SetFields, SetSheet, setDetails } from "./exercise-picker.tsx";
+import { clockTime, longDay, setDetails } from "./format.ts";
+import { ExercisePickerSheet, SetFields, SetSheet } from "./exercise-picker.tsx";
 import { draftStorage } from "./drafts.ts";
 import { effortText, typedRpe } from "./effort.ts";
 import {

@@ -19,7 +19,16 @@ import { SessionCard } from "./session-card.tsx";
 import { testDayDiscardEvents, testDayStartEvents } from "./test-day-events.ts";
 import { draftStorage } from "./drafts.ts";
 import { ChangeText } from "./change.tsx";
-import { dateText, formatValue, longDay, monthDay, monthShort, unitText, weeks } from "./format.ts";
+import {
+  dateText,
+  formatValue,
+  longDay,
+  monthDay,
+  monthShort,
+  testsText,
+  unitText,
+  weeks,
+} from "./format.ts";
 
 function CellValue(props: { cell: Cell }) {
   return (
@@ -31,8 +40,6 @@ function CellValue(props: { cell: Cell }) {
     </Show>
   );
 }
-
-const testsText = (count: number) => `${count} ${count === 1 ? "test" : "tests"}`;
 
 /**
  * Discard an unfinished test day after asking: it frees the week, and its results

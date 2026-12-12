@@ -5,11 +5,11 @@ import { ViglaContext } from "./context.ts";
 import { Screen, SyncSheet } from "./chrome.tsx";
 import { GoalSheet } from "./goal-sheet.tsx";
 import { TrackSheet } from "./new-goal-sheet.tsx";
-import { EquipmentPresetSheet, EquipmentSheet, itemText } from "./equipment.tsx";
+import { EquipmentPresetSheet, EquipmentSheet } from "./equipment.tsx";
 import { cadenceEvents } from "./test-day-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { syncSummary } from "./sync-status.ts";
-import { dateText, monthDayYear, relativeTime, valueText, weeks } from "./format.ts";
+import { dateText, itemText, monthDayYear, relativeTime, valueText, weeks } from "./format.ts";
 import { isFinallyRejected } from "./event-store.ts";
 import { removeDeviceData } from "./device-data.ts";
 import {

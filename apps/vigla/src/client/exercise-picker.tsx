@@ -15,13 +15,12 @@ import {
   type ExerciseUnit,
   type PickerEntry,
   type PickerGroup,
-  type TrainingSet,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
 import { setCorrectionEvents, unitLabel, type SetInput } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
-import { formatValue, weightLabel } from "./format.ts";
+import { matchesText, setDetails, weightLabel } from "./format.ts";
 import {
   effortChoices,
   effortLabel,
@@ -55,8 +54,6 @@ export function ExercisePickerSheet(props: {
     </Sheet>
   );
 }
-
-const matchesText = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
 
 function PickerList(props: {
   focusTrackIds: readonly string[];
@@ -325,26 +322,6 @@ function EffortChoices(props: {
       </div>
     </div>
   );
-}
-
-/** "8 reps", "30 s". */
-export function amountText(set: Pick<TrainingSet, "amount">) {
-  return set.amount.kind === "reps"
-    ? `${formatValue(set.amount.reps)} reps`
-    : `${formatValue(set.amount.seconds)} s`;
-}
-
-/** "+5 kg", "−10 kg". */
-export const loadText = (load: number) =>
-  `${load < 0 ? "−" : "+"}${formatValue(Math.abs(load))} kg`;
-
-/** "30 s · −10 kg · hard", a saved set without its exercise. */
-export function setDetails(set: Pick<TrainingSet, "amount" | "loadKg" | "rpe">) {
-  return [
-    amountText(set),
-    ...(set.loadKg === null ? [] : [loadText(set.loadKg)]),
-    ...(set.rpe === null ? [] : [effortText(set.amount.kind, set.rpe)]),
-  ].join(" · ");
 }
 
 /** Correct or void a saved set. */

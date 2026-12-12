@@ -6,7 +6,6 @@ import {
   limits,
   todayEquipment,
   weightedEquipmentKinds,
-  type EquipmentItem,
   type EquipmentKind,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
@@ -17,12 +16,7 @@ import {
   todayEquipmentEvents,
 } from "./equipment-events.ts";
 import { createSaveAction } from "./save-action.ts";
-import { formatValue } from "./format.ts";
-
-/** "Kettlebell · 10 kg". */
-export function itemText(item: EquipmentItem) {
-  return item.loadKg === null ? item.name : `${item.name} · ${formatValue(item.loadKg)} kg`;
-}
+import { itemText } from "./format.ts";
 
 /** Name suggestions for presets; nothing is created until the user saves one. */
 const presetSuggestions = ["Gym", "Forest", "Home", "Park"];
