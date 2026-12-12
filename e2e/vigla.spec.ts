@@ -884,7 +884,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByRole("button", { name: "Edit target: Max push-ups" })).toBeVisible();
   await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", { timeout: 10_000 });
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page.getByLabel("Email address")).toBeVisible();
 });
 

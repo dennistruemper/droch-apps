@@ -610,18 +610,32 @@ export function update(model: Model, message: Message): Transition {
     }
 
     case "refresh": {
-      if (model.pending) return unchanged;
       let drafts: Map<string, Draft> | null = null;
+      let pending = model.pending;
+
+      const follows = (draft: Draft, context: StepContext) =>
+        !draft.edited && draft.basedOn !== baseOf(context);
 
       for (const context of message.contexts) {
         const current = model.drafts.get(context.trackId);
 
-        if (!current || current.edited || current.basedOn === baseOf(context)) continue;
-        drafts ??= new Map(model.drafts);
-        drafts.set(context.trackId, draftFor(context));
+        if (current && follows(current, context)) {
+          drafts ??= new Map(model.drafts);
+          drafts.set(context.trackId, draftFor(context));
+        }
+
+        // The save's own write usually refreshes before its append completes: the
+        // draft installed then must carry the new version, or the next edit of it
+        // would look like a change from another device.
+        const saved = pending?.saved;
+
+        if (pending && saved?.trackId === context.trackId && follows(saved.draft, context))
+          pending = { ...pending, saved: { trackId: saved.trackId, draft: draftFor(context) } };
       }
 
-      return drafts ? { model: { ...model, drafts }, commands: [] } : unchanged;
+      return drafts || pending !== model.pending
+        ? { model: { ...model, drafts: drafts ?? model.drafts, pending }, commands: [] }
+        : unchanged;
     }
 
     case "keep-mine":

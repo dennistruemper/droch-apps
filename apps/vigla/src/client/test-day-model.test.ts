@@ -511,6 +511,43 @@ describe("test day flow", () => {
     expect(refreshed.drafts.get("push")).toMatchObject({ repsText: "35", edited: false });
   });
 
+  it("lets the next edit of a result saved here correct it, not ask about it", () => {
+    const recorded = context("push", "reps", {
+      entry: { kind: "result", resultId: "r-push" },
+      result: result(30),
+    });
+
+    const editing = update(init("day", [steps[0]!, steps[1]!, recorded], null, "push"), {
+      kind: "reps-input",
+      text: "31",
+    }).model;
+
+    const save = update(editing, { kind: "save", context: recorded, resultId: "x", now: 0 });
+    const [command] = save.commands;
+
+    // The write lands and the log refreshes the screen before the append completes.
+    const stored = { ...recorded, result: result(31, { at: formatHlc(2, 0, "phone001") }) };
+    const contexts = [steps[0]!, steps[1]!, stored];
+    const refreshed = update(save.model, { kind: "refresh", contexts }).model;
+
+    const appended = update(refreshed, { kind: "appended", requestId: command!.requestId }).model;
+    expect(appended.drafts.get("push")).toMatchObject({ repsText: "31", edited: false });
+
+    // Reopened from the summary and changed again: a plain correction.
+    const again = run(
+      appended,
+      { kind: "go-to", index: 2 },
+      { kind: "reps-input", text: "32" },
+      { kind: "save", context: stored, resultId: "y", now: 0 },
+    );
+
+    expect(again.model.error).toBe("");
+
+    expect(again.appended).toEqual([
+      { type: "test.result-corrected", payload: { resultId: "r-push", value: 32 } },
+    ]);
+  });
+
   it("asks for Keep mine or Take theirs before saving an edit over a changed result", () => {
     const recorded = context("push", "reps", {
       entry: { kind: "result", resultId: "r-push" },
