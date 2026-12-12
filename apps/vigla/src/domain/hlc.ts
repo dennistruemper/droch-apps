@@ -7,6 +7,9 @@ export type HlcState = { wall: number; counter: number };
 
 const maxCounter = 9999;
 
+/** The suffix namespace for recovered events, which did not come from a new device. */
+export const recoveryDevicePrefix = "recovered";
+
 export const deviceIdSchema = z.string().regex(/^[a-z0-9]{8,32}$/);
 
 export const hlcSchema = z

@@ -82,8 +82,10 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
 - `training.set-logged {setId, sessionId, exerciseId, reps | seconds, loadKg?, rpe?, note?}`,
   written when the set is saved
 - `training.session-finished {sessionId, notes?}`; a session left open for more than
-  12 hours is offered Finish at its last set or Discard (void its sets, finish at
-  its start), and counts as ended at its last set until then
+  12 hours is offered Finish at its last set or Discard, and counts as ended at
+  its last set until then
+- `training.session-discarded {sessionId}` removes the session and all its sets
+  from the projection, regardless of event order
 
 **Corrections** target entity IDs, not event IDs:
 
@@ -122,7 +124,8 @@ inputs, so a balance score can be added later without new events.
 - IndexedDB database `droch-vigla-<userId>`, one per user, without a library.
 - `events` store: record `{ event, tags, serverSeq? }`, key `event.id`, indexes on
   `serverSeq` and, later, a `multiEntry` index on `tags`.
-- `meta` store: device ID, HLC state, pull cursor, last known user, build ID.
+- `meta` store: device ID, HLC state, pull cursor, server log ID, local log revision.
+- `conflicts` store: displaced local events and their recovery status.
 - Appending is one readwrite transaction that advances the HLC and writes the
   event, which also serialises writes across tabs.
 - Request `navigator.storage.persist()` after the first entry. Small UI preferences
@@ -148,6 +151,7 @@ type SyncRequest = {
   cursor: number; // last serverSeq seen, 0 = from start
   push: Envelope[]; // pending events, at most 200, HLC order
   build: string;
+  recoverConflicts?: true; // return same-account winners for conflicting pushes
 };
 
 type SyncResponse = {
@@ -158,6 +162,7 @@ type SyncResponse = {
     reason: "invalid" | "unknown-type" | "actor-mismatch" | "id-conflict" | "too-large";
   }[];
   events: StoredEvent[]; // serverSeq > cursor, at most 500, including own events
+  conflicts?: StoredEvent[]; // requested conflict winners, independent of cursor
   cursor: number;
   hasMore: boolean;
   serverTime: number;
@@ -170,10 +175,12 @@ type SyncResponse = {
   retries idempotent. A different digest is `id-conflict`.
 - **Pull:** after the push, page until `hasMore` is false. The client stores the
   pulled events and the new cursor in one IndexedDB transaction.
-- **Rejected events:** `invalid`, `too-large` and `id-conflict` are final; the
-  events leave the projection and are listed under "Not synced". With a shared
-  catalogue, they mean a bug or tampering. `unknown-type` (an older server) and
-  `actor-mismatch` stay pending and are retried.
+- **Rejected events:** `invalid`, `too-large` and `id-conflict` are final for
+  the original envelope. For a conflict, the device installs the accepted copy
+  and can replay an independent set under a fresh ID. Changes that could not be
+  recovered are listed under "Not synced". See
+  [conflict recovery](decisions.md#sync-conflicts). `unknown-type` (an older server)
+  and `actor-mismatch` stay pending and are retried.
 - **Account mismatch:** a 409 keeps the pending events and asks to sign in as the
   log's user.
 - **Oversized pushes:** a 413 halves the batch down to one event; a single event

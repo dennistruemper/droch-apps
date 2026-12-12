@@ -116,6 +116,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   }
 
   let store: EventStore | null = null;
+  let renderedRevision: number | null = null;
   let current = syncInit();
   let disposed = false;
   let persisted = false;
@@ -130,14 +131,21 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   /** Tell this user's other tabs to re-read the shared IndexedDB log. */
   function notifyTabs() {
     // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel is same-origin and has no target origin parameter.
-    channel?.postMessage("changed");
+    channel?.postMessage({ kind: "changed" });
   }
 
-  async function reload() {
+  async function reload(force = false) {
     if (!store || disposed) return;
-    const next = await store.all();
 
-    if (!disposed) setRecords(next);
+    const next = await store.changesSince(force ? null : renderedRevision);
+
+    if (!next || disposed) return;
+
+    if (next.revision < (renderedRevision ?? 0) || (!force && next.revision === renderedRevision))
+      return;
+
+    renderedRevision = next.revision;
+    setRecords(next.records);
   }
 
   function toast(text: string) {
@@ -162,11 +170,14 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         const active = store;
 
         if (!active) return;
-        void withSyncLock(props.user.id, () =>
-          runSync(active, { userId: props.user.id, signal: controller.signal }),
-        )
-          .then(async (outcome) => {
+        void withSyncLock(props.user.id, async () => {
+          try {
+            return await runSync(active, { userId: props.user.id, signal: controller.signal });
+          } finally {
             await reload();
+          }
+        })
+          .then((outcome) => {
             dispatch({ kind: "finished", requestId: command.requestId, outcome, now: Date.now() });
           })
           .catch((error: unknown) => {
@@ -281,7 +292,8 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
       if (visible()) dispatch({ kind: "trigger", reason: "interval" });
     }, intervalMs);
 
-    if (channel) channel.onmessage = () => void reload();
+    // Tabs still running an older build can write records without advancing the revision.
+    if (channel) channel.onmessage = (event) => void reload(event.data === "changed");
     const unregister = registerServiceWorker((apply) => setUpdate({ kind: "available", apply }));
 
     void openEventStore(props.user.id)

@@ -74,6 +74,292 @@ async function expectAboveTabs(page: Page, name: string) {
   );
 }
 
+test("Vigla skips a history read on idle sync and shows a page committed before a failure", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+
+  const firstSync = page.waitForRequest((entry) => entry.url().endsWith("/api/vigla/sync"));
+  await signIn(page, `vigla-${randomUUID()}@example.test`, "Vera");
+  const actorId: string = (await firstSync).postDataJSON().expectedUserId;
+  await page.getByRole("button", { name: "Set targets" }).click();
+  await expect(page.getByRole("button", { name: "Set target: Max hang" })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
+
+  await page.evaluate(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(IDBObjectStore.prototype, "getAll");
+    const getAll: IDBObjectStore["getAll"] = descriptor?.value;
+
+    IDBObjectStore.prototype.getAll = function (...args) {
+      if (this.name === "events") performance.mark("vigla-test-event-read");
+
+      return getAll.apply(this, args);
+    };
+  });
+
+  await syncStatus(page).click();
+  const sheet = page.getByRole("dialog", { name: "Sync" });
+  const syncNow = sheet.getByRole("button", { name: "Sync now" });
+
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/vigla/sync") && response.ok()),
+    syncNow.click(),
+  ]);
+  await expect(syncNow).toBeEnabled();
+
+  // An idle sync still reads the upload queue. It skips the second read for the projection.
+  expect(
+    await page.evaluate(() => performance.getEntriesByName("vigla-test-event-read").length),
+  ).toBe(1);
+
+  const now = Date.now();
+
+  const peer = await page.request.post("/api/vigla/sync", {
+    headers: { Origin: baseURL! },
+    data: {
+      expectedUserId: actorId,
+      cursor: 0,
+      build: "test",
+      push: [
+        {
+          id: `${now}:0000:fixturephone`,
+          actorId,
+          occurredAt: new Date(now).toISOString(),
+          type: "goal.set",
+          version: 1,
+          payload: { goalId: "peer-hang", trackId: "preset:max-hang", target: 42 },
+        },
+      ],
+    },
+  });
+
+  expect(peer.ok()).toBe(true);
+  let pageSent = false;
+
+  await page.route("**/api/vigla/sync", async (route) => {
+    if (pageSent) {
+      await route.fulfill({ status: 503, json: { error: "Sync paused for this test." } });
+
+      return;
+    }
+
+    pageSent = true;
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, hasMore: true } });
+  });
+
+  await syncNow.click();
+  await expect(sheet.getByText("Sync unavailable, retrying")).toBeVisible();
+  await sheet.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Edit target: Max hang" })).toBeVisible();
+});
+
+test("Vigla reloads changed history after another tab has already synced it", async ({
+  page,
+  context,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+
+  // This tab has to discover the change through IndexedDB on its next sync.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, "BroadcastChannel");
+  });
+
+  await signIn(page, `vigla-${randomUUID()}@example.test`, "Vera");
+  await page.getByRole("button", { name: "Set targets" }).click();
+  await expect(page.getByRole("button", { name: "Set target: Max hang" })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
+
+  const other = await context.newPage();
+
+  try {
+    await other.goto("/vigla/manage");
+    await setTarget(other, "Max hang", "42");
+    await expect(syncStatus(other)).toHaveAccessibleName("Sync status: Synced");
+    await expect(page.getByRole("button", { name: "Set target: Max hang" })).toBeVisible();
+
+    await syncStatus(page).click();
+    const sheet = page.getByRole("dialog", { name: "Sync" });
+    const syncNow = sheet.getByRole("button", { name: "Sync now" });
+
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (response) => response.url().endsWith("/api/vigla/sync") && response.ok(),
+      ),
+      syncNow.click(),
+    ]);
+
+    expect(await response.json()).toMatchObject({ acknowledged: [], events: [], rejected: [] });
+    await expect(syncNow).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Edit target: Max hang" })).toBeVisible();
+  } finally {
+    await other.close();
+  }
+});
+
+test("Vigla recovers an ID collision and keeps both independent sets", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+
+  const firstSync = page.waitForRequest((entry) => entry.url().endsWith("/api/vigla/sync"));
+  await signIn(page, `vigla-${randomUUID()}@example.test`, "Vera");
+  const actorId: string = (await firstSync).postDataJSON().expectedUserId;
+  await expect(page.getByRole("button", { name: "Set targets" })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
+
+  type Payload = {
+    sessionId?: string;
+    exerciseId?: string;
+    setId?: string;
+    reps?: number;
+    name?: string;
+  };
+
+  const time = Date.now();
+
+  const event = (counter: number, type: string, payload: Payload) => ({
+    id: `${time}:${String(counter).padStart(4, "0")}:fixturephone`,
+    actorId,
+    type,
+    payload,
+    version: 1,
+    occurredAt: new Date(time).toISOString(),
+  });
+
+  const sessionId = "conflict-session";
+  const exerciseId = "conflict-push-ups";
+  const setFields = { sessionId, exerciseId };
+  const exercise = event(0, "exercise.defined", { exerciseId, name: "Push-ups" });
+  const session = event(1, "training.session-started", { sessionId });
+  const accepted = event(2, "training.set-logged", { ...setFields, setId: "accepted", reps: 6 });
+  const acceptedCorrection = event(3, "training.set-corrected", { setId: "accepted", reps: 11 });
+  const localSet = event(2, "training.set-logged", { ...setFields, setId: "local", reps: 8 });
+  const localCorrection = event(3, "training.set-corrected", { setId: "accepted", reps: 99 });
+  const peerSet = event(4, "training.set-logged", { ...setFields, setId: "peer", reps: 4 });
+
+  const unsharedSet = event(4, "training.set-logged", {
+    ...setFields,
+    sessionId: "unshared-session",
+    setId: "unshared",
+    reps: 3,
+  });
+
+  const laterCorrection = event(5, "training.set-corrected", { setId: "local", reps: 9 });
+
+  const pushFromPeer = await page.request.post("/api/vigla/sync", {
+    headers: { Origin: baseURL! },
+    data: {
+      expectedUserId: actorId,
+      cursor: 0,
+      build: "test",
+      push: [exercise, session, accepted, acceptedCorrection, peerSet],
+    },
+  });
+
+  expect(pushFromPeer.ok()).toBe(true);
+
+  type Snapshot = {
+    cursor: number;
+    logId: string;
+    events: { event: ReturnType<typeof event>; serverSeq: number }[];
+  };
+
+  const snapshot: Snapshot = await pushFromPeer.json();
+
+  // An older device has different envelopes under IDs it has pulled past.
+  // Its first conflict was already refused. The other changes are still queued.
+  await page.goto("/api/vigla/status");
+  await page.evaluate(
+    async ({ user, previous, refused, offlineEvents }) => {
+      const database = `droch-vigla-${user}`;
+
+      await new Promise<void>((resolve, reject) => {
+        const remove = indexedDB.deleteDatabase(database);
+        remove.onsuccess = () => resolve();
+        remove.onerror = () => reject(remove.error);
+      });
+
+      const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        const open = indexedDB.open(database, 1);
+        open.onsuccess = () => resolve(open.result);
+        open.onerror = () => reject(open.error);
+
+        open.onupgradeneeded = () => {
+          const events = open.result.createObjectStore("events", { keyPath: "event.id" });
+          events.createIndex("serverSeq", "serverSeq", { unique: true });
+
+          open.result.createObjectStore("meta").put(
+            {
+              deviceId: "fixturephone",
+              hlc: { wall: 0, counter: 0 },
+              cursor: previous.cursor,
+              logId: previous.logId,
+            },
+            "device",
+          );
+
+          for (const stored of previous.events) events.put({ ...stored, tags: [] });
+
+          const winner = previous.events.find(({ event }) => event.id === refused.id);
+          events.put({ ...winner, event: refused, tags: [], rejected: "id-conflict" });
+
+          for (const entry of offlineEvents) events.put({ event: entry, tags: [] });
+        };
+      });
+
+      db.close();
+    },
+    {
+      user: actorId,
+      previous: snapshot,
+      refused: localSet,
+      offlineEvents: [localCorrection, unsharedSet, laterCorrection],
+    },
+  );
+
+  await page.goto(`/vigla/training/session/${sessionId}`);
+  const sets = page.locator("section").filter({ has: page.getByRole("heading", { name: "Sets" }) });
+  await expect(sets.getByRole("button", { name: /Push-ups.*11 reps/ })).toBeVisible();
+  await expect(sets.getByRole("button", { name: /Push-ups.*9 reps.*edited/ })).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: 2 refused");
+  await syncStatus(page).click();
+  const sheet = page.getByRole("dialog");
+  await expect(sheet.getByRole("heading", { name: "Not synced" })).toBeVisible();
+  await expect(sheet.getByText(/Push-ups · 99 reps/)).toBeVisible();
+  await expect(sheet.getByText(/Push-ups · 3 reps/)).toBeVisible();
+  await expect(sheet.getByText("another entry was kept")).toHaveCount(2);
+  await expect(sheet.getByText("Device recove")).toHaveCount(0);
+
+  await Promise.all([
+    page.waitForResponse((response) => response.url().endsWith("/api/vigla/sync")),
+    sheet.getByRole("button", { name: "Sync now" }).click(),
+  ]);
+  await expect(sheet.getByRole("button", { name: "Sync now" })).toBeEnabled();
+
+  const peerPull = await page.request.post("/api/vigla/sync", {
+    headers: { Origin: baseURL! },
+    data: { expectedUserId: actorId, cursor: 0, build: "test", push: [] },
+  });
+
+  expect(peerPull.ok()).toBe(true);
+  const { events }: { events: { event: ReturnType<typeof event> }[] } = await peerPull.json();
+  const logged = events.filter(({ event }) => event.type === "training.set-logged");
+  expect(logged.map(({ event }) => event.payload)).toEqual([
+    accepted.payload,
+    peerSet.payload,
+    localSet.payload,
+  ]);
+  expect(logged[2]!.event.id).not.toBe(localSet.id);
+  expect(logged[2]!.event.occurredAt).toBe(localSet.occurredAt);
+  expect(events.map(({ event }) => event.payload)).not.toContainEqual(localCorrection.payload);
+});
+
 test("Vigla records a test day, works offline and syncs a correction to another device", async ({
   browser,
   baseURL,
@@ -186,6 +472,65 @@ test("Vigla records a test day, works offline and syncs a correction to another 
     expect(await page.evaluate(() => navigator.serviceWorker.controller === null)).toBe(true);
   } finally {
     await laptop.close();
+  }
+});
+
+test("Vigla keeps a discarded session out of history after an offline set syncs", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+
+  const email = `vigla-${randomUUID()}@example.test`;
+  await signIn(page, email, "Vera");
+  await page.getByRole("link", { name: "Training" }).click();
+  await page.getByRole("button", { name: "Start session", exact: true }).click();
+  await expect(page.getByText(/^Session running since /)).toBeVisible();
+  await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
+
+  const phone = await browser.newContext();
+
+  try {
+    const other = await phone.newPage();
+
+    await signIn(other, email);
+    await other.getByRole("button", { name: "Continue session" }).click();
+    await other.getByRole("button", { name: "Exercise: Choose exercise" }).click();
+
+    const picker = other.getByRole("dialog", { name: "Choose exercise" });
+    await picker.getByRole("button", { name: "Push-ups full · reps", exact: true }).click();
+    await phone.setOffline(true);
+    await other.getByLabel("Reps", { exact: true }).fill("8");
+    await other.getByRole("button", { name: "Save set", exact: true }).click();
+    await expect(other.getByText("Set 1 saved")).toBeVisible();
+    await expect(syncStatus(other)).toHaveAccessibleName("Sync status: Offline · 1 unsynced");
+
+    await page.getByRole("button", { name: "Discard…", exact: true }).click();
+    await page.getByRole("button", { name: "Discard session", exact: true }).click();
+    await expect(page.getByText("Session discarded")).toBeVisible();
+    await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced");
+    await expect(page.getByText("No training logged yet.")).toBeVisible();
+
+    await phone.setOffline(false);
+    await expect(syncStatus(other)).toHaveAccessibleName("Sync status: Synced");
+    await expect(other.getByRole("button", { name: "Start session", exact: true })).toBeVisible();
+    await other.getByRole("link", { name: "Training" }).click();
+    await expect(other.getByText("No training logged yet.")).toBeVisible();
+
+    await syncStatus(page).click();
+    const sheet = page.getByRole("dialog", { name: "Sync" });
+    await Promise.all([
+      page.waitForResponse(
+        (response) => response.url().endsWith("/api/vigla/sync") && response.ok(),
+      ),
+      sheet.getByRole("button", { name: "Sync now" }).click(),
+    ]);
+    await expect(sheet.getByRole("button", { name: "Sync now" })).toBeEnabled();
+    await sheet.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(page.getByText("No training logged yet.")).toBeVisible();
+  } finally {
+    await phone.close();
   }
 });
 

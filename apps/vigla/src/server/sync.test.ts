@@ -92,12 +92,18 @@ function fixture() {
 
   type Account = Awaited<ReturnType<typeof signIn>>;
 
-  async function syncOk(account: Account, cursor: number, push: unknown[]) {
+  async function syncOk(
+    account: Account,
+    cursor: number,
+    push: unknown[],
+    recoverConflicts?: true,
+  ) {
     const response = await sync(account.token, {
       expectedUserId: account.user.id,
       cursor,
       push,
       build: "test",
+      recoverConflicts,
     });
 
     expect(response.status).toBe(200);
@@ -153,6 +159,16 @@ describe("Vigla sync endpoint", () => {
     const result = await f.syncOk(alice, 0, [forged]);
     expect(result.rejected).toEqual([{ id: original!.id, reason: "id-conflict" }]);
     expect(result.events.map((stored) => stored.event)).toEqual([original]);
+    expect(result).not.toHaveProperty("conflicts");
+
+    // A device can recover the accepted event even after paging past its sequence.
+    const recovered = await f.syncOk(alice, 1, [forged], true);
+    expect(recovered).toMatchObject({
+      cursor: 1,
+      events: [],
+      conflicts: [{ event: original, serverSeq: 1 }],
+      rejected: [{ id: original!.id, reason: "id-conflict" }],
+    });
   });
 
   it("classifies foreign, unknown, newer, malformed and oversized events per event", async () => {
@@ -241,8 +257,10 @@ describe("Vigla sync endpoint", () => {
     // Bob cannot claim or overwrite one of Alice's identities.
     const stolen = { ...bobsEvent[0]!, id: formatHlc(1, 0, "device0aa") };
     const [aliceFirst] = (await f.syncOk(alice, 0, [])).events;
-    const clash = await f.syncOk(bob, 0, [{ ...stolen, id: aliceFirst!.event.id }]);
+    const clash = await f.syncOk(bob, 0, [{ ...stolen, id: aliceFirst!.event.id }], true);
     expect(clash.rejected).toEqual([{ id: aliceFirst!.event.id, reason: "id-conflict" }]);
+    expect(clash).not.toHaveProperty("conflicts");
+    expect(clash.events.map((stored) => stored.event)).toEqual(bobsEvent);
   });
 
   it("answers 409 without pushing or pulling when the session belongs to another user", async () => {

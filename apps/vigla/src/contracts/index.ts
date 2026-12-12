@@ -48,6 +48,7 @@ export const syncRequestSchema = z.strictObject({
   cursor: z.number().int().min(0),
   push: z.array(z.unknown()).max(syncLimits.pushEvents),
   build: z.string().min(1).max(64),
+  recoverConflicts: z.literal(true).optional(),
 });
 
 export type SyncRequest = z.infer<typeof syncRequestSchema>;
@@ -65,6 +66,8 @@ export const syncResponseSchema = z.strictObject({
   acknowledged: z.array(z.strictObject({ id: z.string(), serverSeq: z.number().int().min(1) })),
   rejected: z.array(z.strictObject({ id: z.string(), reason: z.enum(rejectionReasons) })),
   events: z.array(storedEventSchema),
+  /** Accepted events requested for ID conflicts, independent of the pull cursor. */
+  conflicts: z.array(storedEventSchema).max(syncLimits.pushEvents).optional(),
   cursor: z.number().int().min(0),
   hasMore: z.boolean(),
   serverTime: z.number(),

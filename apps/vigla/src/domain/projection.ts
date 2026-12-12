@@ -197,6 +197,7 @@ export function project(events: readonly Envelope[]): Projection {
   const testDays = new Map<string, TestDay & { entries: Map<string, TestEntry> }>();
   const results = new Map<string, Result>();
   const sessions = new Map<string, Session>();
+  const discardedSessions = new Set<string>();
   const sets = new Map<string, TrainingSet>();
   const unknown: Envelope[] = [];
   const orphans: DomainEvent[] = [];
@@ -678,6 +679,10 @@ export function project(events: readonly Envelope[]): Projection {
         break;
       }
 
+      case "training.session-discarded":
+        discardedSessions.add(event.payload.sessionId);
+        break;
+
       case "training.set-corrected": {
         const set = sets.get(event.payload.setId);
 
@@ -713,6 +718,17 @@ export function project(events: readonly Envelope[]): Projection {
         break;
       }
     }
+  }
+
+  // A discard is final even when the start or an offline set sorts after it.
+  for (const id of discardedSessions) {
+    const session = sessions.get(id);
+
+    if (!session) continue;
+
+    for (const setId of session.setIds) sets.delete(setId);
+
+    sessions.delete(id);
   }
 
   const presets = presetTrackOrder.filter((id) => tracks.has(id));

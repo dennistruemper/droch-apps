@@ -67,7 +67,7 @@ function memoryStore(
         applied.push({ acknowledged: acknowledged.length, pulled, cursor: next });
         cursor = next;
 
-        return { added: pulled.length };
+        return { added: pulled.length, retried: 0 };
       },
     },
   };

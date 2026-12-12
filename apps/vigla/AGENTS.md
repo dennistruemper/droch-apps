@@ -24,7 +24,8 @@ and the shared account module in `shared/src/account/`.
   an upcaster in `src/domain/events.ts`.
 - Events are immutable. Correct or void entities with new events. The server
   trigger aborts every `UPDATE`. On the client, only `serverSeq` and the derived
-  `rejected` flag change on a stored record.
+  `rejected` flag change on a stored record. If two envelopes have the same ID,
+  archive the local envelope verbatim before installing the accepted one.
 - Order comes from the HLC event ID. `serverSeq` is only the pull cursor.
 - The projection must not depend on arrival order. Keep `project()` pure and total.
 - The service worker must never intercept `/api/*` or sibling apps.

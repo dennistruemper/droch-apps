@@ -56,7 +56,9 @@ cached user and a `rememberUser` callback that stores the last user through
 - **Training.** Exercises carry a unit (`reps` or `seconds`); a definition without
   one takes its preset's unit, else reps, and `exercise.unit-set` changes it. Sessions
   keep their focus goals (`focusTrackIds`, changed by `training.session-focus-set`)
-  and each set its domain time. `training.ts` has `openSession` (the latest
+  and each set its domain time. A session discard removes the session and all its
+  sets from the projection after folding, regardless of when they arrived.
+  `training.ts` has `openSession` (the latest
   unfinished session by HLC, stale after 12 hours), `sessionEnd` (the finish, else
   the last set, else the start), `minutesBetween` and `exercisePicker` (focus goals
   and today's equipment unless "show all", grouped by goal in test order, full before
@@ -94,8 +96,10 @@ cached user and a `rememberUser` callback that stores the last user through
   Push and pull run in one transaction per request. Each pushed event is
   classified as acknowledged (new or identical retry) or rejected (`invalid`,
   `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8 KiB of
-  UTF-8). Pull returns up to 500 of the user's events after the cursor. Every
-  response carries the `logId` and is validated before sending.
+  UTF-8). Pull returns up to 500 of the user's events after the cursor. Clients can
+  request accepted copies for ID conflicts. These copies belong to the same user
+  and travel outside the pull page, without advancing the cursor. Every response
+  carries the `logId` and is validated before sending.
 - The route calls the shared `renewSession`. When the shared auth service extends
   the session, the cookie is set again.
 - `erase(userId)` deletes a user's rows. No HTTP route exposes it yet.
@@ -105,8 +109,8 @@ cached user and a `rememberUser` callback that stores the last user through
 ### Local log
 
 `event-store.ts` opens `droch-vigla-<userId>` with an `events` store (key
-`event.id`, unique `serverSeq` index) and a `meta` store (device ID, HLC state,
-cursor, server log ID). `append` validates the drafts, stamps them, checks each
+`event.id`, unique `serverSeq` index), a `meta` store (device ID, HLC state,
+cursor, server log ID), and a `conflicts` archive for displaced local envelopes. `append` validates the drafts, stamps them, checks each
 event's UTF-8 size and writes them with the new HLC state in one transaction; an
 invalid event aborts it. `applySync` writes acknowledgements, final rejections,
 pulled events, the merged HLC and the cursor in one transaction. `adoptLog`
@@ -119,8 +123,11 @@ Until the user dismisses them (event IDs kept per user in `localStorage`), the s
 pill reads "N refused" (`syncLabel`) and the sheet summary (`syncSummary`) never says
 that everything is synced.
 
-The app keeps all records in a signal and re-projects in memory after each append
-or sync. This is fast enough for the expected volume (about 15k events a year).
+The app keeps all records in a signal. IndexedDB advances the local log revision
+in the same transaction as record changes. After a sync attempt, including a
+partial failure, the app checks that revision and reads and replays the log only
+if it changed. Cross-tab notifications also refresh records written by older
+builds. Selecting pending uploads still scans the event store.
 
 ### Sync
 
@@ -134,7 +141,11 @@ that sync, down to one event, which is then rejected as `too-large`. Retryable
 rejections (`unknown-type`, `actor-mismatch`) stay pending and are held back for
 the rest of the sync; `unknown-type` shows "The server is older than this app".
 A changed log ID discards that answer, resets the device log's acknowledgements
-and cursor, and pushes and pulls everything again.
+and cursor, and pushes and pulls everything again. The device installs the
+accepted envelope and archives a different local envelope with the same ID in
+the same transaction. After catching up, it retries independent sets with fresh
+IDs. The archive marks each attempt so a reload or another tab cannot retry it
+twice. See [conflict recovery](decisions.md#sync-conflicts) for the replay rules.
 
 Triggers: start, 1.5 s after the first unsynced append, `online`, the page becoming
 visible, and every 60 s while visible. After a sync that changed data, a

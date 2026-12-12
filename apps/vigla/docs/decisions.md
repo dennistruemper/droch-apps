@@ -305,6 +305,19 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   digest). The first sync only stores it. To make every device push again after
   a restore, an operator deletes the `server_log` row; no hand-written ID is needed.
 
+### Sync conflicts
+
+When two different events share an ID, sync uses the accepted event. The server
+returns that event for the signed-in user even if it is behind the pull cursor.
+The original local change stays in the device's conflict archive.
+
+Once caught up, Vigla re-submits a conflicted set automatically if its session
+and exercise already existed in the accepted history and the set ID is unused.
+Discarded sessions are excluded. The retry keeps the original set ID, workout
+time and logical clock position so corrections and voids still apply. Other
+conflicted changes stay under "Not synced" to avoid overwriting a result or
+applying a change to the wrong entity. Sync continues automatically in either case.
+
 ### Repeated definitions
 
 A repeated `track.defined`, `metric.defined`, `exercise.defined`, `equipment.added`
@@ -437,12 +450,13 @@ A session is logged while it happens:
   there and is only described. Its saved sets stay correctable. Until then, lists and
   charts count it as ended at its last set. Confirmed by the owner (changes the
   earlier rule that only offered to discard the typed set).
-- **Discard** (also offered while running, after a confirmation) voids every set and
-  finishes the session at its start time. Lists hide sessions without sets and the
-  distribution skips voided sets, so a discarded session leaves no trace. No new
-  event type is needed. A set another device adds to it later would still count;
-  with one person and a few devices this is accepted. The owner left the handling
-  of sessions left open to the implementation; this is the simplest consistent rule.
+- **Discard** (also offered while running, after a confirmation) appends
+  `training.session-discarded {sessionId}`. The session and all its sets leave
+  history and progress, including sets that arrive later from another device.
+  The discard wins over a finish in any order. The original events stay in the
+  log. Older discards were recorded as individual set voids and a finish at the
+  start time. A finish at the start can also be legitimate, so replay keeps the
+  original meaning of those events.
 - **Log past session** keeps the backfill form: date, minutes and sets, written at
   once with domain times from the date and length. Its picker ignores today's
   equipment and has no focus. The form is kept on the device until it is saved or

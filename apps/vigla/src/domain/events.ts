@@ -256,6 +256,7 @@ export const payloadSchemas = {
       message: "A set records either reps or seconds",
     }),
   "training.session-finished": z.strictObject({ sessionId: idSchema, notes: note.optional() }),
+  "training.session-discarded": z.strictObject({ sessionId: idSchema }),
   "training.set-corrected": z
     .strictObject({
       setId: idSchema,

@@ -10,7 +10,7 @@ import {
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { parseHlc } from "../domain/index.ts";
+import { parseHlc, recoveryDevicePrefix } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
 import { isFinalRejection } from "../contracts/index.ts";
@@ -181,7 +181,12 @@ function devices(records: readonly StoredRecord[]) {
   for (const record of records) {
     const hlc = parseHlc(record.event.id);
 
-    if (hlc && (latest.get(hlc.deviceId) ?? 0) < hlc.wall) latest.set(hlc.deviceId, hlc.wall);
+    if (
+      hlc &&
+      !hlc.deviceId.startsWith(recoveryDevicePrefix) &&
+      (latest.get(hlc.deviceId) ?? 0) < hlc.wall
+    )
+      latest.set(hlc.deviceId, hlc.wall);
   }
 
   return [...latest].sort(([, a], [, b]) => b - a);
@@ -244,8 +249,7 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         <div>
           <h4 class="sec-h">Not synced</h4>
           <p class="note">
-            The server refused these changes for good. They stay on this device but are not shown in
-            Vigla. Enter them again if you still need them.
+            These changes are saved on this device and left out of your synced history.
           </p>
           <ul class="not-synced">
             <For each={notSynced()}>

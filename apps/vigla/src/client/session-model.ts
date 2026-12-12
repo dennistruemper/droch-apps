@@ -548,21 +548,9 @@ export function update(model: Model, message: Message): Transition {
 
       if (model.pending || model.confirm !== "discard" || !session) return unchanged;
 
-      // Discarding voids every set and ends the session at its start, so it leaves
-      // no trace in lists or charts and a set synced later still counts as voided.
       return append(
         "discard",
-        [
-          ...session.sets.map((set): EventDraft => ({
-            type: "training.set-voided",
-            payload: { setId: set.id },
-          })),
-          {
-            type: "training.session-finished",
-            payload: { sessionId: session.id },
-            occurredAt: session.startedAt,
-          },
-        ],
+        [{ type: "training.session-discarded", payload: { sessionId: session.id } }],
         "Session discarded",
       );
     }

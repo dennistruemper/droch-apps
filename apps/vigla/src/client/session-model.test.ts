@@ -457,7 +457,7 @@ describe("ending a session", () => {
     );
   });
 
-  it("discards after confirming: voids every set and ends at the start", () => {
+  it("discards the whole session once after confirming", () => {
     expect(update(init(session), { kind: "discard-confirm", session }).commands).toEqual([]);
 
     const { commands } = run(
@@ -471,15 +471,7 @@ describe("ending a session", () => {
       {
         kind: "append",
         requestId: 1,
-        drafts: [
-          { type: "training.set-voided", payload: { setId: "x" } },
-          { type: "training.set-voided", payload: { setId: "y" } },
-          {
-            type: "training.session-finished",
-            payload: { sessionId: "s1" },
-            occurredAt: "2026-12-10T18:04:00.000+01:00",
-          },
-        ],
+        drafts: [{ type: "training.session-discarded", payload: { sessionId: "s1" } }],
       },
     ]);
   });

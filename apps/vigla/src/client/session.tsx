@@ -724,7 +724,7 @@ export function LiveSession() {
               }
             >
               <div class="stack">
-                <p>Discard this session? Its sets are voided and it leaves no entry.</p>
+                <p>Discard this session and all its sets?</p>
                 <div class="row">
                   <button
                     type="button"

@@ -44,7 +44,13 @@ export async function runSync(
       response = await send("/api/vigla/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expectedUserId: userId, cursor, push, build: buildId }),
+        body: JSON.stringify({
+          expectedUserId: userId,
+          cursor,
+          push,
+          build: buildId,
+          recoverConflicts: true,
+        }),
         signal,
       });
     } catch (error) {
@@ -111,7 +117,15 @@ export async function runSync(
         if (rejection.reason === "unknown-type") serverBehind = true;
       }
 
-    const stored = await store.applySync(body.acknowledged, final, body.events, body.cursor);
+    const caughtUp = !body.hasMore && push.length < batch;
+
+    const stored = await store.applySync(
+      body.acknowledged,
+      final,
+      [...(body.conflicts ?? []), ...body.events],
+      body.cursor,
+      caughtUp,
+    );
 
     pulled += stored.added;
     acknowledged += body.acknowledged.length;
@@ -119,7 +133,7 @@ export async function runSync(
     serverTime = body.serverTime;
     cursor = body.cursor;
 
-    if (!body.hasMore && push.length < batch) break;
+    if (caughtUp && !stored.retried) break;
   }
 
   return { kind: "synced", pulled, acknowledged, rejected, serverBehind, serverTime };

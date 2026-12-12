@@ -1,32 +1,40 @@
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
-import { envelopeSchema, parseHlc, readPayload, type Envelope } from "../domain/index.ts";
+import {
+  canonicalJson,
+  envelopeSchema,
+  parseHlc,
+  readPayload,
+  type Envelope,
+} from "../domain/index.ts";
 import { syncLimits, type RejectionReason, type StoredEvent } from "../contracts/index.ts";
 import { events, serverLog } from "./schema.ts";
 
 type Database = ReturnType<typeof connectDatabase>["db"];
 
-/** Canonical JSON (sorted keys) so digests do not depend on key order. */
-function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
-
-  if (value && typeof value === "object")
-    return `{${Object.entries(value)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-      .map(([key, entry]) => `${JSON.stringify(key)}:${canonical(entry)}`)
-      .join(",")}}`;
-
-  return JSON.stringify(value);
+function eventDigest(event: Envelope) {
+  return createHash("sha256").update(canonicalJson(event)).digest("hex");
 }
 
-export function eventDigest(event: Envelope) {
-  return createHash("sha256").update(canonical(event)).digest("hex");
+function storedEvent(row: typeof events.$inferSelect): StoredEvent {
+  return {
+    event: {
+      id: envelopeSchema.shape.id.parse(row.id),
+      type: row.type,
+      version: row.version,
+      actorId: row.actorId,
+      occurredAt: row.occurredAt,
+      payload: JSON.parse(row.payload),
+    },
+    serverSeq: row.serverSeq,
+  };
 }
 
 export type PushOutcome = {
   acknowledged: { id: string; serverSeq: number }[];
   rejected: { id: string; reason: RejectionReason }[];
+  conflicts: StoredEvent[];
   /** Events accepted with a wall clock far from the server time. */
   skewed: number;
 };
@@ -48,8 +56,8 @@ export function createEventStore(
 
   return {
     /** Validate and store pushed events in one transaction. Retries are idempotent. */
-    push(userId: string, pushed: readonly unknown[]): PushOutcome {
-      const outcome: PushOutcome = { acknowledged: [], rejected: [], skewed: 0 };
+    push(userId: string, pushed: readonly unknown[], recoverConflicts = false): PushOutcome {
+      const outcome: PushOutcome = { acknowledged: [], rejected: [], conflicts: [], skewed: 0 };
 
       db.transaction((tx) => {
         for (const raw of pushed) {
@@ -86,16 +94,18 @@ export function createEventStore(
 
           const digest = eventDigest(event);
 
-          const existing = tx
-            .select({ serverSeq: events.serverSeq, digest: events.digest })
-            .from(events)
-            .where(eq(events.id, event.id))
-            .get();
+          const existing = tx.select().from(events).where(eq(events.id, event.id)).get();
 
           if (existing) {
             if (existing.digest === digest)
               outcome.acknowledged.push({ id: event.id, serverSeq: existing.serverSeq });
-            else outcome.rejected.push({ id: event.id, reason: "id-conflict" });
+            else {
+              outcome.rejected.push({ id: event.id, reason: "id-conflict" });
+
+              if (recoverConflicts && existing.actorId === userId)
+                outcome.conflicts.push(storedEvent(existing));
+            }
+
             continue;
           }
 
@@ -137,20 +147,8 @@ export function createEventStore(
 
       const page = rows.slice(0, limit);
 
-      const stored: StoredEvent[] = page.map((row) => ({
-        event: {
-          id: envelopeSchema.shape.id.parse(row.id),
-          type: row.type,
-          version: row.version,
-          actorId: row.actorId,
-          occurredAt: row.occurredAt,
-          payload: JSON.parse(row.payload),
-        },
-        serverSeq: row.serverSeq,
-      }));
-
       return {
-        events: stored,
+        events: page.map(storedEvent),
         cursor: page.at(-1)?.serverSeq ?? cursor,
         hasMore: rows.length > limit,
       };

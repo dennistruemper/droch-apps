@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { stampEvents, type EventDraft } from "./events.ts";
 import { presetEvents } from "./presets.ts";
+import { trainingDistribution } from "./progress.ts";
 import { project } from "./projection.ts";
+import { openSession } from "./training.ts";
 
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
 const hang = "preset:max-hang";
@@ -218,6 +220,76 @@ describe("projection lifecycles", () => {
       note: null,
       voided: true,
     });
+  });
+
+  it.each([0, 2, 5])("discards a session regardless of discard position %i", (discardAt) => {
+    const exerciseId = "preset:exercise-dead-hang";
+
+    const discarded: EventDraft[] = [
+      { type: "training.session-started", payload: { sessionId: "discarded" } },
+      {
+        type: "training.set-logged",
+        payload: { sessionId: "discarded", exerciseId, setId: "first", seconds: 15 },
+      },
+      {
+        type: "training.set-logged",
+        payload: { sessionId: "discarded", exerciseId, setId: "offline", seconds: 20 },
+      },
+      { type: "training.set-corrected", payload: { setId: "offline", seconds: 30 } },
+      { type: "training.session-finished", payload: { sessionId: "discarded" } },
+    ];
+
+    discarded.splice(discardAt, 0, {
+      type: "training.session-discarded",
+      payload: { sessionId: "discarded" },
+    });
+
+    const events = log(
+      presetEvents(),
+      [{ type: "goal.set", payload: { goalId: "g1", trackId: hang, target: 60 } }],
+      discarded,
+      [
+        { type: "training.session-started", payload: { sessionId: "kept" } },
+        {
+          type: "training.set-logged",
+          payload: { sessionId: "kept", exerciseId, setId: "other", seconds: 10 },
+        },
+        // Finish-at-start is also a valid older session with a saved set.
+        { type: "training.session-finished", payload: { sessionId: "kept" } },
+      ],
+    );
+
+    const projection = project(events.toReversed());
+
+    expect([...projection.sessions.keys()]).toEqual(["kept"]);
+    expect([...projection.sets.keys()]).toEqual(["other"]);
+    expect(projection.orphans).toEqual([]);
+    expect(trainingDistribution(projection, "2026-12-06").rows).toMatchObject([
+      { trackId: hang, full: 1, weighted: 1 },
+    ]);
+  });
+
+  it("ignores an unfinished discarded session when choosing what to continue", () => {
+    const projection = project(
+      log(
+        [
+          { type: "training.session-started", payload: { sessionId: "keep-running" } },
+          { type: "training.session-started", payload: { sessionId: "discarded" } },
+          { type: "training.session-discarded", payload: { sessionId: "discarded" } },
+        ],
+        [
+          {
+            type: "training.set-logged",
+            payload: { sessionId: "discarded", exerciseId: "e1", setId: "offline", reps: 8 },
+          },
+        ],
+      ),
+    );
+
+    expect(openSession(projection, Date.parse("2026-12-06T10:01:00+01:00"))?.session.id).toBe(
+      "keep-running",
+    );
+    expect(projection.sets.has("offline")).toBe(false);
   });
 
   it("keeps events for unknown or duplicate entities as orphans", () => {

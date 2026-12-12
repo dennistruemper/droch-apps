@@ -89,7 +89,7 @@ export function createRoutes(options?: ViglaOptions) {
     if (request.data.expectedUserId !== session.user.id)
       return c.json({ error: "This browser is signed in to another account." }, 409);
 
-    const pushed = store.push(session.user.id, request.data.push);
+    const pushed = store.push(session.user.id, request.data.push, request.data.recoverConflicts);
 
     if (pushed.skewed)
       console.warn("Vigla events with a skewed device clock", { count: pushed.skewed });
@@ -101,6 +101,7 @@ export function createRoutes(options?: ViglaOptions) {
         logId: store.logId(),
         acknowledged: pushed.acknowledged,
         rejected: pushed.rejected,
+        ...(pushed.conflicts.length ? { conflicts: pushed.conflicts } : {}),
         ...pulled,
         serverTime: now(),
       }),

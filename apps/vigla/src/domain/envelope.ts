@@ -1,6 +1,20 @@
 import { z } from "zod";
 import { hlcSchema, type Hlc } from "./hlc.ts";
 
+/** Canonical JSON (sorted keys) so event equality does not depend on key order. */
+export function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+
+  if (value && typeof value === "object")
+    return `{${Object.entries(value)
+      .filter(([, entry]) => entry !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`)
+      .join(",")}}`;
+
+  return JSON.stringify(value);
+}
+
 export type Envelope<Type extends string = string, Payload = unknown> = {
   id: Hlc;
   type: Type;

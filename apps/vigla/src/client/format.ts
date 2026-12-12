@@ -38,7 +38,7 @@ export function eventLabel(type: string) {
 const rejectionTexts: Record<FinalRejection, string> = {
   invalid: "not valid",
   "too-large": "too large",
-  "id-conflict": "another entry has the same ID",
+  "id-conflict": "another entry was kept",
 };
 
 export const rejectionText = (reason: FinalRejection) => rejectionTexts[reason];
