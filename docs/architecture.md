@@ -177,9 +177,10 @@ provides the connection and migration machinery, not unrestricted cross-app acce
 The server composes app modules; apps do not import each other's internals.
 
 Each package exposes intentional public entry points. Inside packages, folder modules
-have explicit `index.ts` APIs. Oxlint must enforce access through those APIs, reject
-relative-path bypasses, and prevent client code importing server modules. Do not
-mix server exports into a browser-safe barrel file.
+have explicit `index.ts` APIs. Oxlint enforces access through those APIs and checks
+the direction of imports through both package exports and relative paths. An app’s
+domain, contracts, and server modules are independent of its client. Clients can
+import the domain and contracts while server modules stay behind the backend API.
 
 Pure domain functions handle rules and transitions. Services wrap those functions
 with explicit persistence, clock, randomness, and external service dependencies.

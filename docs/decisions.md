@@ -180,6 +180,8 @@ not additional fixed product requirements.
 - Exact dependencies and lockfile are recorded with Node 24.21.0 and pnpm 11.25.0
   tool pins. Solid 2 RC, the official Vite plugin, and Router 2 are verified together.
 - Hono, Zod, strict TypeScript, Oxlint, Oxfmt, Vitest, and Playwright are implemented.
+- Oxlint enforces independence from the app UI for domain, contracts, and server
+  modules. Shared rules and server routes can then load without browser code.
 - Drochsign uses a reviewed vendored snapshot with integration overrides in a separate
   file. Updates are explicit; builds never fetch a moving branch.
 - `pnpm dev` generates an ignored Compose override and runtime settings per checkout.
