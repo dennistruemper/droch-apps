@@ -1,17 +1,22 @@
-import { createMemo, createSignal, For, Show, useContext } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, useContext } from "solid-js";
 import {
   equipmentKinds,
   equipmentLabels,
   exerciseUnits,
   limits,
   trackName,
-  type Contribution,
-  type EquipmentKind,
-  type ExerciseUnit,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { exerciseArchiveEvents, exerciseEvents } from "./exercise-events.ts";
+import {
+  canAddGroup,
+  changed,
+  init,
+  savedOf,
+  update,
+  type Action,
+  type Message,
+} from "./exercise-form-model.ts";
 import { unitLabel } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
 
@@ -35,58 +40,13 @@ export function ExerciseSheet(props: { exerciseId: string | null; onClose: () =>
   );
 }
 
-let groupCounter = 0;
-
-type EquipmentGroup = { key: string; kinds: readonly EquipmentKind[] };
-
-const newGroup = (kinds: readonly EquipmentKind[] = []): EquipmentGroup => {
-  groupCounter++;
-
-  return { key: `group-${groupCounter}`, kinds };
-};
-
 function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
   const vigla = useContext(ViglaContext);
   const existing = () => vigla.projection().exercises.get(props.exerciseId);
-  // Seeds change only when this exercise itself changes, not on every re-projection.
-  const savedName = createMemo(() => existing()?.name ?? "");
+  let current = init();
+  const [model, setModel] = createSignal(current);
 
-  const savedWeights = createMemo(
-    (): ReadonlyMap<string, Contribution | null> => new Map(existing()?.contributions ?? []),
-    { equals: (a, b) => a.size === b.size && [...a].every(([key, value]) => b.get(key) === value) },
-  );
-
-  const savedEquipment = createMemo(() => existing()?.equipment ?? [], {
-    equals: (a, b) => JSON.stringify(a) === JSON.stringify(b),
-  });
-
-  const savedUnit = createMemo((): ExerciseUnit => existing()?.unit ?? "reps");
-  const [name, setName] = createSignal(() => savedName());
-  const [weights, setWeights] = createSignal(() => savedWeights());
-  const [unit, setUnit] = createSignal(() => savedUnit());
-  const [confirmArchive, setConfirmArchive] = createSignal(false);
-
-  const [groups, setGroups] = createSignal<EquipmentGroup[]>(() =>
-    savedEquipment().map((kinds) => newGroup(kinds)),
-  );
-
-  const linked = (map: ReadonlyMap<string, Contribution | null>) =>
-    JSON.stringify(
-      [...map]
-        .filter(([, weight]) => weight)
-        .map(([trackId, weight]) => `${trackId}:${weight}`)
-        .sort((a, b) => a.localeCompare(b)),
-    );
-
-  useSheetChanges(
-    () =>
-      name().trim() !== savedName() ||
-      unit() !== savedUnit() ||
-      linked(weights()) !== linked(savedWeights()) ||
-      JSON.stringify(groups().map((group) => group.kinds)) !== JSON.stringify(savedEquipment()),
-  );
-
-  const action = createSaveAction<"save" | "archive" | "restore">({
+  const action = createSaveAction<Action>({
     append: (drafts) => vigla.append(drafts),
     toast: vigla.toast,
     onDone: (kind) => {
@@ -101,6 +61,29 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
     },
   });
 
+  function dispatch(message: Message) {
+    // Transition ordering stays synchronous; Solid renders the signal later.
+    const transition = update(current, message);
+
+    if (transition.model !== current) {
+      current = transition.model;
+      setModel(current);
+    }
+
+    for (const command of transition.commands) action.submit(command.action, () => command.checked);
+  }
+
+  /** Checked against the log as it is at the tap. */
+  const target = () => ({ exerciseId: props.exerciseId, projection: vigla.projection() });
+
+  // The form starts from the log's version and follows changes to this exercise only.
+  createEffect(
+    () => savedOf(existing()),
+    (saved) => dispatch({ kind: "saved", saved }),
+  );
+
+  useSheetChanges(() => changed(model()));
+
   const tracks = createMemo(() =>
     vigla
       .projection()
@@ -112,49 +95,14 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       (goal) => goal.trackId === trackId && goal.status.kind === "active",
     );
 
-  function toggleKind(key: string, kind: EquipmentKind) {
-    setGroups((current) =>
-      current.map((group) =>
-        group.key === key
-          ? {
-              ...group,
-              kinds: group.kinds.includes(kind)
-                ? group.kinds.filter((entry) => entry !== kind)
-                : [...group.kinds, kind],
-            }
-          : group,
-      ),
-    );
-  }
-
-  function save() {
-    action.submit("save", () =>
-      exerciseEvents(vigla.projection(), {
-        exerciseId: props.exerciseId,
-        name: name(),
-        contributions: weights(),
-        equipment: groups().map((group) => group.kinds),
-        unit: unit(),
-      }),
-    );
-  }
-
-  function archive(type: "exercise.archived" | "exercise.restored") {
-    const archived = type === "exercise.archived";
-
-    action.submit(archived ? "archive" : "restore", () =>
-      exerciseArchiveEvents(vigla.projection(), props.exerciseId, archived),
-    );
-  }
-
   return (
     <>
       <label>
         Name
         <input
           maxlength={limits.name}
-          value={name()}
-          onInput={(event) => setName(event.currentTarget.value)}
+          value={model().name}
+          onInput={(event) => dispatch({ kind: "name", text: event.currentTarget.value })}
         />
       </label>
       <div class="stack">
@@ -166,8 +114,8 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
             {(entry) => (
               <button
                 type="button"
-                aria-pressed={unit() === entry ? "true" : "false"}
-                onClick={() => setUnit(entry)}
+                aria-pressed={model().unit === entry ? "true" : "false"}
+                onClick={() => dispatch({ kind: "unit", unit: entry })}
               >
                 {unitLabel(entry)}
               </button>
@@ -187,15 +135,15 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                 </Show>
               </span>
               <select
-                value={weights().get(trackId) ?? ""}
+                value={model().links.get(trackId) ?? ""}
                 onChange={(event) => {
                   const selected = event.currentTarget.value;
-                  const next = new Map(weights());
-                  next.set(
+
+                  dispatch({
+                    kind: "link",
                     trackId,
-                    selected === "primary" || selected === "secondary" ? selected : null,
-                  );
-                  setWeights(next);
+                    weight: selected === "primary" || selected === "secondary" ? selected : null,
+                  });
                 }}
               >
                 <option value="">—</option>
@@ -209,10 +157,10 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       </div>
       <div class="stack">
         <h4 class="sec-h">Needs</h4>
-        <Show when={!groups().length}>
+        <Show when={!model().groups.length}>
           <p class="note">Floor only</p>
         </Show>
-        <For each={groups()} keyed={(group) => group.key}>
+        <For each={model().groups} keyed={(group) => group.key}>
           {(group, index) => (
             <fieldset class="needs">
               <legend>Requirement {index() + 1}: one of</legend>
@@ -223,7 +171,9 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                       type="button"
                       class="toggle"
                       aria-pressed={group().kinds.includes(kind) ? "true" : "false"}
-                      onClick={() => toggleKind(group().key, kind)}
+                      onClick={() =>
+                        dispatch({ kind: "group-toggle", key: group().key, item: kind })
+                      }
                     >
                       {equipmentLabels[kind]}
                     </button>
@@ -233,21 +183,15 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
               <button
                 type="button"
                 class="plain compact"
-                onClick={() =>
-                  setGroups((current) => current.filter((entry) => entry.key !== group().key))
-                }
+                onClick={() => dispatch({ kind: "group-remove", key: group().key })}
               >
                 Remove requirement {index() + 1}
               </button>
             </fieldset>
           )}
         </For>
-        <Show when={groups().length < equipmentKinds.length}>
-          <button
-            type="button"
-            class="ghost"
-            onClick={() => setGroups((current) => [...current, newGroup()])}
-          >
+        <Show when={canAddGroup(model())}>
+          <button type="button" class="ghost" onClick={() => dispatch({ kind: "group-add" })}>
             + Add requirement
           </button>
         </Show>
@@ -260,7 +204,11 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
       <Show when={action.error()}>
         <p role="alert">{action.error()}</p>
       </Show>
-      <button type="button" disabled={action.busy()} onClick={save}>
+      <button
+        type="button"
+        disabled={action.busy()}
+        onClick={() => dispatch({ kind: "save", ...target() })}
+      >
         Save
       </button>
       <small>
@@ -276,20 +224,20 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                 type="button"
                 class="ghost"
                 disabled={action.busy()}
-                onClick={() => archive("exercise.restored")}
+                onClick={() => dispatch({ kind: "restore", ...target() })}
               >
                 Restore exercise
               </button>
             }
           >
             <Show
-              when={confirmArchive()}
+              when={model().confirmArchive}
               fallback={
                 <button
                   type="button"
                   class="ghost"
                   disabled={action.busy()}
-                  onClick={() => setConfirmArchive(true)}
+                  onClick={() => dispatch({ kind: "archive-open" })}
                 >
                   Archive exercise…
                 </button>
@@ -304,11 +252,11 @@ function ExerciseForm(props: { exerciseId: string; onClose: () => void }) {
                   type="button"
                   class="grow"
                   disabled={action.busy()}
-                  onClick={() => archive("exercise.archived")}
+                  onClick={() => dispatch({ kind: "archive", ...target() })}
                 >
                   Archive exercise
                 </button>
-                <button type="button" class="ghost grow" onClick={() => setConfirmArchive(false)}>
+                <button type="button" class="ghost grow" onClick={() => dispatch({ kind: "keep" })}>
                   Keep
                 </button>
               </div>
