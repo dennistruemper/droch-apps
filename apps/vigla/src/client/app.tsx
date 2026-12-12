@@ -216,7 +216,8 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
         break;
       case "notify-tabs":
         notifyTabs();
-
+        break;
+      case "server-reached":
         if (props.account.offline()) props.account.retry();
         break;
       case "first-sync-complete":

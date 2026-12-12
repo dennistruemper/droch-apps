@@ -68,6 +68,8 @@ export type Command =
   | { kind: "cancel-retry" }
   | { kind: "expire-session"; reason: "expired" | "wrong-account" }
   | { kind: "notify-tabs" }
+  /** The server answered; an account that opened offline can check its session now. */
+  | { kind: "server-reached" }
   | { kind: "first-sync-complete" };
 
 export type Transition = { model: Model; commands: Command[] };
@@ -156,6 +158,7 @@ export function update(model: Model, message: Message): Transition {
           };
 
           const commands: Command[] = [
+            { kind: "server-reached" },
             ...(outcome.pulled || outcome.acknowledged || outcome.rejected.length
               ? [{ kind: "notify-tabs" } as const]
               : []),

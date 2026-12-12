@@ -36,6 +36,7 @@ describe("sync model", () => {
 
     expect(done.model.status).toEqual({ kind: "syncing", requestId: 2 });
     expect(done.commands).toEqual([
+      { kind: "server-reached" },
       { kind: "first-sync-complete" },
       { kind: "sync", requestId: 2 },
     ]);
@@ -49,7 +50,27 @@ describe("sync model", () => {
     });
 
     expect(settled.model.status).toEqual({ kind: "idle" });
-    expect(settled.commands).toEqual([{ kind: "notify-tabs" }]);
+    expect(settled.commands).toEqual([{ kind: "server-reached" }, { kind: "notify-tabs" }]);
+  });
+
+  it("reports a reached server even when a sync changed nothing", () => {
+    // An account opened offline checks its session again on any successful sync,
+    // not only when events moved.
+    const first = update(syncing().model, {
+      kind: "finished",
+      requestId: 1,
+      outcome: synced(),
+      now: 900,
+    });
+
+    const quiet = update(syncing(first.model).model, {
+      kind: "finished",
+      requestId: 2,
+      outcome: synced(),
+      now: 950,
+    });
+
+    expect(quiet.commands).toEqual([{ kind: "server-reached" }]);
   });
 
   it("ignores late responses for an older request", () => {
