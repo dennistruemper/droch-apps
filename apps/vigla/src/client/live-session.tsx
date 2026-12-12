@@ -15,6 +15,7 @@ import {
   openSession,
   trackName,
   type ExerciseUnit,
+  type OpenSession,
   type TrainingSet,
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
@@ -215,25 +216,6 @@ export function LiveSession() {
     (open()?.sets ?? []).map((set, index) => ({ set, number: index + 1 })).reverse(),
   );
 
-  const SetRows = (rows: { rows: { set: TrainingSet; number: number }[] }) => (
-    <div class="list">
-      <For each={rows.rows}>
-        {(row) => (
-          <button type="button" class="ex-row" onClick={() => setEditing(row.set.id)}>
-            <b>
-              {row.number}. {exerciseName(row.set.exerciseId)}
-            </b>
-            <span class="meta">
-              {setDetails(row.set)}
-              {row.set.edited ? " · edited" : ""}
-              {row.set.note ? ` · “${row.set.note}”` : ""}
-            </span>
-          </button>
-        )}
-      </For>
-    </div>
-  );
-
   /** Focus and "Today I have…": what the exercise picker offers, chosen first. */
   const Setup = (props: { selected: readonly string[] }) => (
     <>
@@ -333,30 +315,11 @@ export function LiveSession() {
             <Show
               when={!running().stale}
               fallback={
-                <article class="due">
-                  <span class="kicker">Session not finished</span>
-                  <h2>
-                    Started {longDay(localDate(running().session.startedAt))},{" "}
-                    {clockTime(running().session.startedAt)}
-                  </h2>
-                  <p class="note">
-                    {running().sets.length
-                      ? `Finish it at its last set (${clockTime(running().sets.at(-1)!.loggedAt)}), or discard its ${running().sets.length === 1 ? "set" : `${running().sets.length} sets`}.`
-                      : unsavedText()
-                        ? "It has no saved sets."
-                        : "It has no sets. Discard it to start a new one."}
-                  </p>
-                  <Show when={unsavedText()}>
-                    <p class="note">
-                      The set you were entering ({unsavedText()}) was not saved.{" "}
-                      {canSave(entry(), entryUnit())
-                        ? `Save it and finish keeps it, at ${clockTime(running().sets.at(-1)?.loggedAt ?? running().session.startedAt)}${running().sets.length ? "; Finish at last set discards it" : ""}.`
-                        : running().sets.length
-                          ? "It is incomplete; Finish at last set discards it."
-                          : "It is incomplete and cannot be saved."}
-                    </p>
-                  </Show>
-                </article>
+                <StaleNotice
+                  running={running()}
+                  unsavedText={unsavedText()}
+                  canSaveEntry={canSave(entry(), entryUnit())}
+                />
               }
             >
               <article class="due compact-status">
@@ -487,16 +450,11 @@ export function LiveSession() {
               </Show>
             </Show>
             <Show when={savedSets().length}>
-              <section>
-                <h2 class="sec-h">Saved sets</h2>
-                <SetRows rows={savedSets().slice(0, recentSets)} />
-                <Show when={savedSets().length > recentSets}>
-                  <details class="fold">
-                    <summary>Earlier sets ({savedSets().length - recentSets})</summary>
-                    <SetRows rows={savedSets().slice(recentSets)} />
-                  </details>
-                </Show>
-              </section>
+              <SavedSets
+                sets={savedSets()}
+                exerciseName={exerciseName}
+                onEdit={(setId) => setEditing(setId)}
+              />
             </Show>
             <Show when={errorAt("end")}>
               <p role="alert">{errorAt("end")}</p>
@@ -621,5 +579,74 @@ export function LiveSession() {
       />
       <SetSheet setId={editing()} onClose={() => setEditing(null)} />
     </Screen>
+  );
+}
+
+/** A session left open for too long: finish it at its last set or discard it. */
+function StaleNotice(props: { running: OpenSession; unsavedText: string; canSaveEntry: boolean }) {
+  return (
+    <article class="due">
+      <span class="kicker">Session not finished</span>
+      <h2>
+        Started {longDay(localDate(props.running.session.startedAt))},{" "}
+        {clockTime(props.running.session.startedAt)}
+      </h2>
+      <p class="note">
+        {props.running.sets.length
+          ? `Finish it at its last set (${clockTime(props.running.sets.at(-1)!.loggedAt)}), or discard its ${props.running.sets.length === 1 ? "set" : `${props.running.sets.length} sets`}.`
+          : props.unsavedText
+            ? "It has no saved sets."
+            : "It has no sets. Discard it to start a new one."}
+      </p>
+      <Show when={props.unsavedText}>
+        <p class="note">
+          The set you were entering ({props.unsavedText}) was not saved.{" "}
+          {props.canSaveEntry
+            ? `Save it and finish keeps it, at ${clockTime(props.running.sets.at(-1)?.loggedAt ?? props.running.session.startedAt)}${props.running.sets.length ? "; Finish at last set discards it" : ""}.`
+            : props.running.sets.length
+              ? "It is incomplete; Finish at last set discards it."
+              : "It is incomplete and cannot be saved."}
+        </p>
+      </Show>
+    </article>
+  );
+}
+
+/** Saved sets, newest first; the older ones fold into "Earlier sets". */
+function SavedSets(props: {
+  sets: { set: TrainingSet; number: number }[];
+  exerciseName: (exerciseId: string) => string;
+  onEdit: (setId: string) => void;
+}) {
+  const SetRows = (rows: { rows: { set: TrainingSet; number: number }[] }) => (
+    <div class="list">
+      <For each={rows.rows}>
+        {(row) => (
+          <button type="button" class="ex-row" onClick={() => props.onEdit(row.set.id)}>
+            <b>
+              {row.number}. {props.exerciseName(row.set.exerciseId)}
+            </b>
+            <span class="meta">
+              {setDetails(row.set)}
+              {row.set.edited ? " · edited" : ""}
+              {row.set.note ? ` · “${row.set.note}”` : ""}
+            </span>
+          </button>
+        )}
+      </For>
+    </div>
+  );
+
+  return (
+    <section>
+      <h2 class="sec-h">Saved sets</h2>
+      <SetRows rows={props.sets.slice(0, recentSets)} />
+      <Show when={props.sets.length > recentSets}>
+        <details class="fold">
+          <summary>Earlier sets ({props.sets.length - recentSets})</summary>
+          <SetRows rows={props.sets.slice(recentSets)} />
+        </details>
+      </Show>
+    </section>
   );
 }
