@@ -98,12 +98,15 @@ the time it was remembered through `createAppStorage("vigla", localStorage)`.
   requests per user and minute (`rate-limit.ts`, in memory), before anything is
   pushed or pulled. When the request's `cursorId` is not the user's event at
   `cursor` (a file restored from an older copy), the answer is `resetCursor` with
-  nothing pushed or pulled. Push and pull run in one transaction per request. Each
+  nothing pushed or pulled. The push runs in one transaction; the pull reads
+  afterwards, outside it. Each
   pushed event is classified as acknowledged (new or identical retry) or rejected
   (`invalid`, `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8
   KiB of UTF-8, `clock-ahead` for an HLC wall more than 24 hours ahead of server
   time, `quota` past 200,000 stored events of the user). Pull returns up to 500 of the user's events after the cursor; a stored
-  row that no longer parses is skipped and logged rather than failing the response. Clients can
+  row that no longer parses is skipped and logged rather than failing the response.
+  Log lines for refused pushes (counted by reason), unreadable rows and skewed clocks
+  name the client `build` sent with the request. Clients can
   request accepted copies for ID conflicts. These copies belong to the same user
   and travel outside the pull page, without advancing the cursor. Every response
   carries the `logId` and is validated before sending.

@@ -204,6 +204,8 @@ describe("Vigla sync endpoint", () => {
       { type: "training.session-finished", payload: { sessionId: "s", notes: "x".repeat(1000) } },
     ])[0]!;
 
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
     const result = await f.syncOk(alice, 0, [
       own,
       foreign,
@@ -223,6 +225,12 @@ describe("Vigla sync endpoint", () => {
       { id: large.id, reason: "too-large" },
       { id: "nonsense", reason: "invalid" },
     ]);
+    // The log names the client build that sent the refused events.
+    expect(warn).toHaveBeenCalledWith("Vigla refused pushed events", {
+      build: "test",
+      reasons: { "actor-mismatch": 1, "unknown-type": 2, invalid: 2, "too-large": 1 },
+    });
+    warn.mockRestore();
   });
 
   it("accepts every golden stored event as a push from an old offline queue", async () => {
@@ -286,10 +294,12 @@ describe("Vigla sync endpoint", () => {
     const pulled = await f.syncOk(alice, 0, []);
     expect(pulled.events.map((stored) => stored.event)).toEqual([before, after]);
     expect(pulled.cursor).toBe(3);
-    expect(warn).toHaveBeenCalledWith(
-      "Vigla skipped a stored event that no longer parses",
-      expect.objectContaining({ serverSeq: 2 }),
-    );
+    expect(warn).toHaveBeenCalledWith("Vigla skipped a stored event that no longer parses", {
+      build: "test",
+      serverSeq: 2,
+      type: "goal.voided",
+      version: 1,
+    });
     warn.mockRestore();
   });
 

@@ -23,10 +23,13 @@ function eventDigest(event: Envelope) {
   return createHash("sha256").update(canonicalJson(event)).digest("hex");
 }
 
+/** A stored row that no longer parses, for the route's log line. */
+export type UnreadableRow = { serverSeq: number; type: string; version: number };
+
 /**
  * A stored row as it goes out in a sync response, or null when it no longer parses
- * (for example after a schema bound tightened). Such a row is skipped and logged, so
- * one unreadable event cannot fail every sync of its user.
+ * (for example after a schema bound tightened). The caller skips and reports such a
+ * row, so one unreadable event cannot fail every sync of its user.
  */
 function storedEvent(row: typeof events.$inferSelect): StoredEvent | null {
   let payload: unknown;
@@ -49,16 +52,14 @@ function storedEvent(row: typeof events.$inferSelect): StoredEvent | null {
     serverSeq: row.serverSeq,
   });
 
-  if (parsed.success && payload !== undefined) return parsed.data;
-
-  console.warn("Vigla skipped a stored event that no longer parses", {
-    serverSeq: row.serverSeq,
-    type: row.type,
-    version: row.version,
-  });
-
-  return null;
+  return parsed.success && payload !== undefined ? parsed.data : null;
 }
+
+const unreadableRow = (row: typeof events.$inferSelect): UnreadableRow => ({
+  serverSeq: row.serverSeq,
+  type: row.type,
+  version: row.version,
+});
 
 export type PushOutcome = {
   acknowledged: { id: string; serverSeq: number }[];
@@ -66,6 +67,8 @@ export type PushOutcome = {
   conflicts: StoredEvent[];
   /** Events accepted with a wall clock far from the server time. */
   skewed: number;
+  /** Stored conflict winners that no longer parse and were left out. */
+  unreadable: UnreadableRow[];
 };
 
 const skewLimit = 10 * 60 * 1000;
@@ -95,7 +98,13 @@ export function createEventStore(
       recoverConflicts = false,
       limit: number = syncLimits.eventsPerUser,
     ): PushOutcome {
-      const outcome: PushOutcome = { acknowledged: [], rejected: [], conflicts: [], skewed: 0 };
+      const outcome: PushOutcome = {
+        acknowledged: [],
+        rejected: [],
+        conflicts: [],
+        skewed: 0,
+        unreadable: [],
+      };
 
       db.transaction((tx) => {
         let stored = pushed.length
@@ -145,10 +154,12 @@ export function createEventStore(
             else {
               outcome.rejected.push({ id: event.id, reason: "id-conflict" });
 
-              const accepted =
-                recoverConflicts && existing.actorId === userId && storedEvent(existing);
+              if (recoverConflicts && existing.actorId === userId) {
+                const accepted = storedEvent(existing);
 
-              if (accepted) outcome.conflicts.push(accepted);
+                if (accepted) outcome.conflicts.push(accepted);
+                else outcome.unreadable.push(unreadableRow(existing));
+              }
             }
 
             continue;
@@ -207,7 +218,10 @@ export function createEventStore(
 
       return row?.id === cursorId && row.actorId === userId;
     },
-    /** Everything this user stored after the cursor, in server order. */
+    /**
+     * Everything this user stored after the cursor, in server order. Rows that no
+     * longer parse are left out and listed in `unreadable`.
+     */
     pull(userId: string, cursor: number, limit: number = syncLimits.pullEvents) {
       const rows = db
         .select()
@@ -219,10 +233,21 @@ export function createEventStore(
 
       const page = rows.slice(0, limit);
 
+      const unreadable: UnreadableRow[] = [];
+
+      const pulled = page.flatMap((row) => {
+        const stored = storedEvent(row);
+
+        if (!stored) unreadable.push(unreadableRow(row));
+
+        return stored ?? [];
+      });
+
       return {
-        events: page.flatMap((row) => storedEvent(row) ?? []),
+        events: pulled,
         cursor: page.at(-1)?.serverSeq ?? cursor,
         hasMore: rows.length > limit,
+        unreadable,
       };
     },
     /**

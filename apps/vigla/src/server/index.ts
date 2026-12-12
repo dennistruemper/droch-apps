@@ -133,10 +133,23 @@ export function createRoutes(options?: ViglaOptions) {
       options.eventsPerUser,
     );
 
-    if (pushed.skewed)
-      console.warn("Vigla events with a skewed device clock", { count: pushed.skewed });
+    // Each log line names the client build that sent the request, so a refusal or an
+    // unreadable row can be traced to the app version involved.
+    const { build } = request.data;
 
-    const pulled = store.pull(session.user.id, cursor);
+    if (pushed.skewed)
+      console.warn("Vigla events with a skewed device clock", { build, count: pushed.skewed });
+
+    if (pushed.rejected.length)
+      console.warn("Vigla refused pushed events", {
+        build,
+        reasons: countBy(pushed.rejected.map((rejection) => rejection.reason)),
+      });
+
+    const { unreadable, ...pulled } = store.pull(session.user.id, cursor);
+
+    for (const row of [...pushed.unreadable, ...unreadable])
+      console.warn("Vigla skipped a stored event that no longer parses", { build, ...row });
 
     return c.json(
       syncResponseSchema.parse({
@@ -151,4 +164,13 @@ export function createRoutes(options?: ViglaOptions) {
   });
 
   return routes;
+}
+
+/** How often each value occurs: `{ invalid: 2, quota: 1 }`. */
+function countBy(values: readonly string[]) {
+  const counts: Record<string, number> = {};
+
+  for (const value of values) counts[value] = (counts[value] ?? 0) + 1;
+
+  return counts;
 }
