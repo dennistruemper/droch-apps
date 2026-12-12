@@ -336,6 +336,12 @@
   transform: none;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .vigla .toast {
+    transition: none;
+  }
+}
+
 /* --- Home --- */
 .vigla .due {
   display: flex;

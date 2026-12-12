@@ -202,6 +202,8 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await scan(page, info, "sheet-discard-question");
   await page.getByRole("button", { name: "Keep editing" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Set target", exact: true }).click();
+  // The confirmation fades in; a scan during the fade measures a half-transparent toast.
+  await expect(page.locator(".vigla .toast.show")).toHaveCSS("opacity", "1");
   await scan(page, info, "manage");
   await page.getByRole("link", { name: "Today" }).click();
   await page.getByRole("button", { name: "Start test day…" }).click();
