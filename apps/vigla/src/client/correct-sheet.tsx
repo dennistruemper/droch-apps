@@ -2,7 +2,7 @@ import { createMemo, createSignal, For, Show, useContext } from "solid-js";
 import { limits, trackName, type Result } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { correctionEvents, voidResultEvents } from "./forms.ts";
+import { correctionEvents, voidResultEvents } from "./result-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { dateText, formatValue, valueText } from "./format.ts";
 

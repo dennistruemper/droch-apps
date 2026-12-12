@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { limits } from "../domain/index.ts";
-import { withExercise, type SetInput, type SetRow } from "./forms.ts";
+import { withExercise, type SetInput, type SetRow } from "./set-events.ts";
 import type { Field } from "./session-model.ts";
 
 /**

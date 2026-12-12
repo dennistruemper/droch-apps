@@ -16,7 +16,7 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { createSaveAction } from "./save-action.ts";
 import { SessionCard } from "./session-card.tsx";
-import { testDayDiscardEvents, testDayStartEvents } from "./forms.ts";
+import { testDayDiscardEvents, testDayStartEvents } from "./test-day-events.ts";
 import { draftStorage } from "./drafts.ts";
 import { ChangeText } from "./change.tsx";
 import { dateText, formatValue, longDay, monthDay, monthShort, unitText, weeks } from "./format.ts";

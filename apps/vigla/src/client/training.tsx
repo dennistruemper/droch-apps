@@ -37,7 +37,7 @@ import { effortText } from "./effort.ts";
 import { SessionCard } from "./session-card.tsx";
 import { ExerciseSheet } from "./exercise-sheet.tsx";
 import { createSaveAction } from "./save-action.ts";
-import { exerciseArchiveEvents } from "./forms.ts";
+import { exerciseArchiveEvents } from "./exercise-events.ts";
 import { sessionDetail, sessionPage, trainedSessions } from "./session-list.ts";
 
 type View = "sessions" | "exercises" | "distribution";

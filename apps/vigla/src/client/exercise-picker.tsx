@@ -19,7 +19,7 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { setCorrectionEvents, unitLabel, type SetInput } from "./forms.ts";
+import { setCorrectionEvents, unitLabel, type SetInput } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue, weightLabel } from "./format.ts";
 import {

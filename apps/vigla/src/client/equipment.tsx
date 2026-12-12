@@ -11,7 +11,11 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { equipmentItemEvents, equipmentPresetEvents, todayEquipmentEvents } from "./forms.ts";
+import {
+  equipmentItemEvents,
+  equipmentPresetEvents,
+  todayEquipmentEvents,
+} from "./equipment-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { formatValue } from "./format.ts";
 

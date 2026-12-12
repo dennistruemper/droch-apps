@@ -6,7 +6,7 @@ import {
   type ExerciseUnit,
   type OpenSession,
 } from "../domain/index.ts";
-import { setEvents, withExercise, type SetInput } from "./forms.ts";
+import { setEvents, withExercise, type SetInput } from "./set-events.ts";
 import {
   idleStopwatch,
   secondsOf,

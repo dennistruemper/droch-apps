@@ -2,7 +2,7 @@ import { createSignal, For, Show, useContext } from "solid-js";
 import { limits, type TrackKind } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { trackEvents } from "./forms.ts";
+import { trackEvents } from "./goal-events.ts";
 import { createSaveAction } from "./save-action.ts";
 
 /** Define a custom goal: what is measured and how it is tested. */

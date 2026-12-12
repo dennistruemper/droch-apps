@@ -6,7 +6,7 @@ import { Screen, SyncSheet } from "./chrome.tsx";
 import { GoalSheet } from "./goal-sheet.tsx";
 import { TrackSheet } from "./new-goal-sheet.tsx";
 import { EquipmentPresetSheet, EquipmentSheet, itemText } from "./equipment.tsx";
-import { cadenceEvents } from "./forms.ts";
+import { cadenceEvents } from "./test-day-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { syncSummary } from "./sync-status.ts";
 import { dateText, monthDayYear, relativeTime, valueText, weeks } from "./format.ts";

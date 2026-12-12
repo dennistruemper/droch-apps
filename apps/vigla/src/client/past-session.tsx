@@ -3,7 +3,7 @@ import { useNavigate } from "@solidjs/router";
 import type { ExerciseUnit } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
-import { sessionEvents } from "./forms.ts";
+import { sessionEvents } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { ExercisePickerSheet, SetFields } from "./exercise-picker.tsx";
 import { draftStorage } from "./drafts.ts";

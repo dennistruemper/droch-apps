@@ -11,7 +11,8 @@ import {
 } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
-import { exerciseArchiveEvents, exerciseEvents, unitLabel } from "./forms.ts";
+import { exerciseArchiveEvents, exerciseEvents } from "./exercise-events.ts";
+import { unitLabel } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
 
 /** Define or edit an exercise and which goals it pays onto. */

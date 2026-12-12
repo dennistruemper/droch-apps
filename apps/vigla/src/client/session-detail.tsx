@@ -4,7 +4,7 @@ import { liveSets, localDate, minutesBetween, openSession, sessionEnd } from "..
 import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { ExercisePickerSheet, SetFields, SetSheet, setDetails } from "./exercise-picker.tsx";
-import { addedSetEvents, hasSetInput, withExercise, type SetInput } from "./forms.ts";
+import { addedSetEvents, hasSetInput, withExercise, type SetInput } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
 import { clockTime, longDay } from "./format.ts";
 import { minutesText } from "./session-model.ts";
