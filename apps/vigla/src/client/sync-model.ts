@@ -1,5 +1,12 @@
 import type { FinalRejection } from "../contracts/index.ts";
 
+/**
+ * Why pushed events wait on the device: the server is older than this app
+ * (`unknown-type`), they were written with a clock more than a day ahead
+ * (`clock-ahead`), or the user's server log is full (`quota`).
+ */
+export type WaitReason = "unknown-type" | "clock-ahead" | "quota";
+
 export type SyncStatus =
   | { kind: "idle" }
   | { kind: "syncing"; requestId: number }
@@ -15,10 +22,12 @@ export type SyncOutcome =
       acknowledged: number;
       /** Rejected for good in this sync; the records carry the flag from now on. */
       rejected: { id: string; reason: FinalRejection }[];
-      /** The server did not know some event types; those events stay pending. */
-      serverBehind: boolean;
+      /** Why some events stay pending, retried on the next sync. */
+      waiting: WaitReason[];
       serverTime: number;
     }
+  /** HTTP 429: retry no sooner than the server asked. */
+  | { kind: "rate-limited"; retryAfterMs: number }
   | { kind: "offline" }
   | { kind: "unauthorized" }
   /** The browser's session belongs to another user than this device log. */
@@ -37,8 +46,8 @@ export type Model = {
   /** Set after the first successful round of this session (presets wait for it). */
   synced: boolean;
   clockSkewMs: number | null;
-  /** The last sync found events the server cannot read yet; they wait pending. */
-  serverBehind: boolean;
+  /** Why the last sync left events pending on the device. */
+  waiting: readonly WaitReason[];
   error: string;
 };
 
@@ -74,7 +83,7 @@ export function init(): Model {
     lastSyncedAt: null,
     synced: false,
     clockSkewMs: null,
-    serverBehind: false,
+    waiting: [],
     error: "",
   };
 }
@@ -133,7 +142,7 @@ export function update(model: Model, message: Message): Transition {
             lastSyncedAt: message.now,
             synced: true,
             clockSkewMs: outcome.serverTime - message.now,
-            serverBehind: outcome.serverBehind,
+            waiting: outcome.waiting,
             error: "",
           };
 
@@ -170,9 +179,16 @@ export function update(model: Model, message: Message): Transition {
             model: { ...model, status: { kind: "outdated-client" }, again: false },
             commands: [],
           };
+        case "rate-limited":
         case "failed": {
           const attempt = model.failures + 1;
-          const retryAt = message.now + backoffDelay(attempt);
+
+          const retryAt =
+            message.now +
+            Math.max(
+              backoffDelay(attempt),
+              outcome.kind === "rate-limited" ? outcome.retryAfterMs : 0,
+            );
 
           return {
             model: {
@@ -180,7 +196,10 @@ export function update(model: Model, message: Message): Transition {
               status: { kind: "backoff", attempt, retryAt },
               failures: attempt,
               again: false,
-              error: outcome.message,
+              error:
+                outcome.kind === "rate-limited"
+                  ? "The server asked Vigla to sync less often."
+                  : outcome.message,
             },
             commands: [{ kind: "schedule-retry", at: retryAt }],
           };

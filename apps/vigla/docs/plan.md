@@ -153,6 +153,7 @@ type SyncRequest = {
   push: Envelope[]; // pending events, at most 200, HLC order
   build: string;
   recoverConflicts?: true; // return same-account winners for conflicting pushes
+  cursorId?: Hlc; // the device's event at `cursor`, to notice a restored file
 };
 
 type SyncResponse = {
@@ -160,13 +161,21 @@ type SyncResponse = {
   acknowledged: { id: Hlc; serverSeq: number }[];
   rejected: {
     id: Hlc;
-    reason: "invalid" | "unknown-type" | "actor-mismatch" | "id-conflict" | "too-large";
+    reason:
+      | "invalid"
+      | "unknown-type"
+      | "actor-mismatch"
+      | "id-conflict"
+      | "too-large"
+      | "clock-ahead"
+      | "quota";
   }[];
   events: StoredEvent[]; // serverSeq > cursor, at most 500, including own events
   conflicts?: StoredEvent[]; // requested conflict winners, independent of cursor
   cursor: number;
   hasMore: boolean;
   serverTime: number;
+  resetCursor?: true; // the server lacks the event at `cursorId`: start over
 };
 ```
 
@@ -180,15 +189,19 @@ type SyncResponse = {
   the original envelope. For a conflict, the device installs the accepted copy
   and can replay an independent set under a fresh ID. Changes that could not be
   recovered are listed under "Not synced". See
-  [conflict recovery](decisions.md#sync-conflicts). `unknown-type` (an older server)
-  and `actor-mismatch` stay pending and are retried.
+  [conflict recovery](decisions.md#sync-conflicts). `unknown-type` (an older server),
+  `actor-mismatch`, `clock-ahead` (more than a day ahead of server time) and `quota`
+  (the user's server log is full) stay pending and are retried.
 - **Account mismatch:** a 409 keeps the pending events and asks to sign in as the
   log's user.
 - **Oversized pushes:** a 413 halves the batch down to one event; a single event
   still too large is rejected as `too-large`.
 - **Server reset:** a changed `logId` makes the device forget its acknowledgements
   and cursor and push and pull everything again. The server creates a new `logId`
-  when its row is missing, so deleting the row after a restore is enough.
+  when its row is missing. A file restored from an older copy keeps its `logId`;
+  the `cursorId` check answers `resetCursor`, which has the same effect.
+- **Limits:** 200,000 stored events and 300 sync requests a minute per user; 429
+  carries `Retry-After`.
 - **When:** on start, 1.5 s after an append, on `online`, when the page becomes
   visible and every 60 s while visible. One tab syncs at a time through
   `navigator.locks`; a `BroadcastChannel` tells other tabs to re-read.
@@ -405,7 +418,8 @@ None. All questions from the planning rounds are answered; see
 **Risks:**
 
 - Browser storage eviction, especially on iOS. Installing and syncing reduce it.
-- A device clock far in the future moves HLC wall times forward on every replica.
+- A device clock far in the future: events more than a day ahead wait on the device
+  until that time, and other devices ignore such HLCs when merging their clocks.
 - Older installed clients meeting newer event versions; handled by keeping unknown
   events and the update prompt.
 - Inconsistent testing technique can make results look better or worse than

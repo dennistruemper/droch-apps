@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createAuthService, sessionLifetime } from "@repo/shared/auth";
 import { createTestMailSender } from "@repo/shared/mail";
@@ -32,7 +33,12 @@ function database(id: string) {
   return connection;
 }
 
-function fixture() {
+type Limits = Pick<
+  NonNullable<Parameters<typeof createRoutes>[0]>,
+  "eventsPerUser" | "requestsPerMinute"
+>;
+
+function fixture(limits: Limits = {}) {
   const vigla = database("vigla");
   const auth = database("auth");
   let clock = 1_800_000_000_000;
@@ -45,14 +51,18 @@ function fixture() {
     now: () => clock,
   });
 
-  const routes = createRoutes({
-    db: vigla.db,
-    origin,
-    cookieName: "test",
-    secureCookies: false,
-    renewSession: (token) => service.renew(token),
-    now: () => clock,
-  });
+  const routesFor = (db: typeof vigla.db) =>
+    createRoutes({
+      db,
+      origin,
+      cookieName: "test",
+      secureCookies: false,
+      renewSession: (token) => service.renew(token),
+      now: () => clock,
+      ...limits,
+    });
+
+  let routes = routesFor(vigla.db);
 
   async function signIn(name: string) {
     const email = `${name}-${randomUUID()}@example.test`;
@@ -120,6 +130,11 @@ function fixture() {
     syncOk,
     advance: (amount: number) => {
       clock += amount;
+    },
+    now: () => clock,
+    /** Serve from another Vigla file, as after a restart on a restored copy. */
+    restart: (db: typeof vigla.db) => {
+      routes = routesFor(db);
     },
   };
 }
@@ -380,12 +395,130 @@ describe("Vigla sync endpoint", () => {
     expect(fresh.logId()).not.toBe(first.logId);
   });
 
+  it("tells a device to start over after a restore from an older copy of the same file", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+
+    const [one, two, three, four] = f.events(alice.user.id, [
+      goal("1"),
+      goal("2"),
+      goal("3"),
+      goal("4"),
+    ]);
+
+    const before = await f.syncOk(alice, 0, [one, two]);
+    const backup = mkdtempSync(join(tmpdir(), "vigla-backup-"));
+    f.vigla.db.run(sql.raw(`VACUUM INTO '${join(backup, "vigla.sqlite")}'`));
+    const after = await f.syncOk(alice, before.cursor, [three, four]);
+    expect(after.cursor).toBe(4);
+
+    // The server restarts on the backup; Bob syncs first and takes sequence 3.
+    const restored = connectDatabase(backup, "vigla");
+    cleanup.push(() => {
+      restored.close();
+      rmSync(backup, { recursive: true, force: true });
+    });
+    f.restart(restored.db);
+    await f.syncOk(bob, 0, f.events(bob.user.id, [goal("bob")]));
+
+    // The device's cursor names its fourth event, which the restored file lacks.
+    const response = await f.sync(alice.token, {
+      expectedUserId: alice.user.id,
+      cursor: after.cursor,
+      cursorId: four!.id,
+      push: [],
+      build: "test",
+    });
+
+    const reset = syncResponseSchema.parse(await response.json());
+    expect(reset).toMatchObject({ logId: before.logId, resetCursor: true, cursor: 0, events: [] });
+
+    // Starting over re-sends everything; the server deduplicates what it kept.
+    const again = await f.syncOk(alice, 0, [one, two, three, four]);
+    expect(again.acknowledged.map((ack) => ack.serverSeq)).toEqual([1, 2, 4, 5]);
+    expect(again.events.map((stored) => stored.event)).toEqual([one, two, three, four]);
+
+    // A device whose cursor the restored file still has continues normally.
+    const kept = await f.sync(alice.token, {
+      expectedUserId: alice.user.id,
+      cursor: 2,
+      cursorId: two!.id,
+      push: [],
+      build: "test",
+    });
+
+    expect(syncResponseSchema.parse(await kept.json())).not.toHaveProperty("resetCursor");
+  });
+
+  it("holds back events more than a day ahead of server time", async () => {
+    const f = fixture();
+    const alice = await f.signIn("alice");
+    const day = 24 * 60 * 60 * 1000;
+
+    const at = (wall: number, goalId: string) => ({
+      ...f.events(alice.user.id, [goal(goalId)])[0]!,
+      id: formatHlc(wall, 0, "wrongclk"),
+    });
+
+    const ahead = at(f.now() + day + 1, "ahead");
+    const edge = at(f.now() + day, "edge");
+    const result = await f.syncOk(alice, 0, [ahead, edge]);
+
+    expect(result.rejected).toEqual([{ id: ahead.id, reason: "clock-ahead" }]);
+    expect(result.acknowledged).toEqual([{ id: edge.id, serverSeq: 1 }]);
+
+    // Once that time is reached, the same event is accepted.
+    f.advance(2);
+    expect((await f.syncOk(alice, 1, [ahead])).acknowledged).toEqual([
+      { id: ahead.id, serverSeq: 2 },
+    ]);
+  });
+
+  it("caps stored events per user and keeps the rest pending as quota", async () => {
+    const f = fixture({ eventsPerUser: 2 });
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+    const pushed = f.events(alice.user.id, [goal("a"), goal("b"), goal("c")]);
+
+    const result = await f.syncOk(alice, 0, pushed);
+    expect(result.acknowledged.map((ack) => ack.id)).toEqual([pushed[0]!.id, pushed[1]!.id]);
+    expect(result.rejected).toEqual([{ id: pushed[2]!.id, reason: "quota" }]);
+
+    // Retries of stored events are still acknowledged; other users are unaffected.
+    expect((await f.syncOk(alice, 2, pushed)).acknowledged).toHaveLength(2);
+    expect((await f.syncOk(bob, 0, f.events(bob.user.id, [goal("b")]))).rejected).toEqual([]);
+  });
+
+  it("limits sync requests per user and minute with Retry-After", async () => {
+    const f = fixture({ requestsPerMinute: 2 });
+    const alice = await f.signIn("alice");
+    const bob = await f.signIn("bob");
+    await f.syncOk(alice, 0, []);
+    f.advance(20_000);
+    await f.syncOk(alice, 0, []);
+
+    const limited = await f.sync(alice.token, {
+      expectedUserId: alice.user.id,
+      cursor: 0,
+      push: [],
+      build: "test",
+    });
+
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("40");
+    await f.syncOk(bob, 0, []);
+
+    f.advance(40_000);
+    await f.syncOk(alice, 0, []);
+  });
+
   it("creates a new log ID on the next request after the row was deleted", async () => {
     const f = fixture();
     const alice = await f.signIn("alice");
     const first = await f.syncOk(alice, 0, []);
 
-    // A restore: the operator deletes the row and every device must push again.
+    // A new or reset file: every device must push again.
     f.vigla.db.delete(serverLog).run();
     const second = await f.syncOk(alice, 0, []);
     expect(second.logId).toMatch(/^[0-9a-f]{32}$/);

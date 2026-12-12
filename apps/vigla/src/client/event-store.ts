@@ -71,6 +71,26 @@ function recoverSet(
   return { event: { ...original, id }, setId };
 }
 
+/** One sync round as `applySync` stores it. */
+export type SyncRound = {
+  acknowledged: readonly { id: string; serverSeq: number }[];
+  rejected: readonly { id: string; reason: FinalRejection }[];
+  pulled: readonly StoredEvent[];
+  cursor: number;
+  /** Caught up: retry archived conflicts that can be replayed safely. */
+  recover?: boolean;
+  now: number;
+};
+
+/** The record without its acknowledgement, so it is pushed again. */
+function unacknowledged(record: StoredRecord): StoredRecord {
+  return {
+    event: record.event,
+    tags: record.tags,
+    ...(record.rejected ? { rejected: record.rejected } : {}),
+  };
+}
+
 /** Not yet on the server and still to be pushed. */
 export function isPending(record: StoredRecord) {
   return record.serverSeq === undefined && !isFinalRejection(record.rejected);
@@ -237,8 +257,19 @@ export async function openEventStore(userId: string) {
 
       return { revision, records: await readRecords(transaction) };
     },
-    async cursor() {
-      return (await readMeta(db.transaction("meta").objectStore("meta"))).cursor;
+    /**
+     * The pull cursor and the ID of this device's event at it, so the server can
+     * notice a file restored from an older copy (it lacks that event).
+     */
+    async position(): Promise<{ cursor: number; cursorId: string | null }> {
+      const transaction = db.transaction(["meta", "events"]);
+      const { cursor } = await readMeta(transaction.objectStore("meta"));
+
+      const record: StoredRecord | undefined = cursor
+        ? await promised(transaction.objectStore("events").index("serverSeq").get(cursor))
+        : undefined;
+
+      return { cursor, cursorId: record?.event.id ?? null };
     },
     /** The server log this device last synced with; null before the first sync. */
     async logId() {
@@ -262,11 +293,7 @@ export async function openEventStore(userId: string) {
         for (const record of records) {
           if (record.serverSeq === undefined) continue;
 
-          events.put({
-            event: record.event,
-            tags: record.tags,
-            ...(record.rejected ? { rejected: record.rejected } : {}),
-          } satisfies StoredRecord);
+          events.put(unacknowledged(record));
           changed = true;
         }
       }
@@ -333,15 +360,11 @@ export async function openEventStore(userId: string) {
     /**
      * Store one sync round: acknowledgements, rejections, pulled events and the new
      * cursor in one transaction. Conflicting originals are archived verbatim before
-     * the accepted event takes their place in the active log.
+     * the accepted event takes their place in the active log. Remote HLCs more than a
+     * day ahead of `now` do not move the local clock.
      */
-    async applySync(
-      acknowledged: readonly { id: string; serverSeq: number }[],
-      rejected: readonly { id: string; reason: FinalRejection }[],
-      pulled: readonly StoredEvent[],
-      cursor: number,
-      recover = false,
-    ) {
+    async applySync(round: SyncRound) {
+      const { acknowledged, rejected, pulled, cursor, recover = false, now } = round;
       const transaction = db.transaction(["events", "meta", "conflicts"], "readwrite");
       const events = transaction.objectStore("events");
       const conflicts = transaction.objectStore("conflicts");
@@ -350,6 +373,22 @@ export async function openEventStore(userId: string) {
       let added = 0;
       let hlc = meta.hlc;
       let changed = false;
+
+      /**
+       * Free a server sequence number another record still holds. That stale
+       * acknowledgement came from a server copy that numbered events differently (a
+       * restored file); the record is pushed again and the server deduplicates it.
+       * Without this, the unique index would abort every later sync.
+       */
+      const claim = async (serverSeq: number, id: string) => {
+        const holder: StoredRecord | undefined = await promised(
+          events.index("serverSeq").get(serverSeq),
+        );
+
+        if (!holder || holder.event.id === id) return;
+        events.put(unacknowledged(holder));
+        changed = true;
+      };
 
       const update = async (id: string, patch: Pick<StoredRecord, "rejected" | "serverSeq">) => {
         const record: StoredRecord | undefined = await promised(events.get(id));
@@ -360,6 +399,7 @@ export async function openEventStore(userId: string) {
 
         if (next.rejected === record.rejected && next.serverSeq === record.serverSeq) return;
 
+        if (next.serverSeq !== undefined) await claim(next.serverSeq, id);
         events.put(next);
         changed = true;
       };
@@ -383,13 +423,15 @@ export async function openEventStore(userId: string) {
               } satisfies Conflict);
           }
 
+          await claim(stored.serverSeq, stored.event.id);
           events.put({
             event: stored.event,
             tags: [],
             serverSeq: stored.serverSeq,
           } satisfies StoredRecord);
           added++;
-        } else if (existing.serverSeq === undefined || existing.rejected) {
+        } else if (existing.serverSeq !== stored.serverSeq || existing.rejected) {
+          await claim(stored.serverSeq, stored.event.id);
           events.put({
             event: existing.event,
             tags: existing.tags,
@@ -398,7 +440,7 @@ export async function openEventStore(userId: string) {
           changed = true;
         }
 
-        hlc = receive(hlc, stored.event.id);
+        hlc = receive(hlc, stored.event.id, now);
       }
 
       let retried = 0;

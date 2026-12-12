@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, count, eq, gt } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
 import {
   canonicalJson,
   envelopeSchema,
+  maxClockAheadMs,
   parseHlc,
   readPayload,
   type Envelope,
@@ -83,11 +84,25 @@ export function createEventStore(
   const readLogId = () => db.select({ logId: serverLog.logId }).from(serverLog).get()?.logId;
 
   return {
-    /** Validate and store pushed events in one transaction. Retries are idempotent. */
-    push(userId: string, pushed: readonly unknown[], recoverConflicts = false): PushOutcome {
+    /**
+     * Validate and store pushed events in one transaction. Retries are idempotent.
+     * Events more than a day ahead of server time wait as `clock-ahead`, and new events
+     * beyond the per-user limit wait as `quota`; both stay pending on the device.
+     */
+    push(
+      userId: string,
+      pushed: readonly unknown[],
+      recoverConflicts = false,
+      limit: number = syncLimits.eventsPerUser,
+    ): PushOutcome {
       const outcome: PushOutcome = { acknowledged: [], rejected: [], conflicts: [], skewed: 0 };
 
       db.transaction((tx) => {
+        let stored = pushed.length
+          ? (tx.select({ total: count() }).from(events).where(eq(events.actorId, userId)).get()
+              ?.total ?? 0)
+          : 0;
+
         for (const raw of pushed) {
           const rawId =
             raw && typeof raw === "object" && "id" in raw && typeof raw.id === "string"
@@ -142,6 +157,18 @@ export function createEventStore(
           const receivedAt = now();
           const wall = parseHlc(event.id)?.wall ?? receivedAt;
 
+          // A wrong clock far ahead would win every last-edit-wins merge and drag
+          // every device's HLC forward; the event waits until that time is reached.
+          if (wall > receivedAt + maxClockAheadMs) {
+            outcome.rejected.push({ id: event.id, reason: "clock-ahead" });
+            continue;
+          }
+
+          if (stored >= limit) {
+            outcome.rejected.push({ id: event.id, reason: "quota" });
+            continue;
+          }
+
           if (Math.abs(wall - receivedAt) > skewLimit) outcome.skewed++;
 
           const inserted = tx
@@ -160,10 +187,25 @@ export function createEventStore(
             .get();
 
           outcome.acknowledged.push({ id: event.id, serverSeq: inserted.serverSeq });
+          stored++;
         }
       });
 
       return outcome;
+    },
+    /**
+     * Whether the user's event at `cursor` is the one the device names. A file
+     * restored from an older copy lacks it or numbers another event there, and the
+     * device must then push and pull everything again.
+     */
+    knowsCursor(userId: string, cursor: number, cursorId: string) {
+      const row = db
+        .select({ id: events.id, actorId: events.actorId })
+        .from(events)
+        .where(eq(events.serverSeq, cursor))
+        .get();
+
+      return row?.id === cursorId && row.actorId === userId;
     },
     /** Everything this user stored after the cursor, in server order. */
     pull(userId: string, cursor: number, limit: number = syncLimits.pullEvents) {
@@ -185,8 +227,8 @@ export function createEventStore(
     },
     /**
      * The random identity of this log file. The migration creates it; when the row is
-     * gone (an operator deleted it after a restore), the next request creates a new
-     * one, so every device pushes all its events again. Concurrent requests insert
+     * gone (a new or reset file), the next request creates a new one, so every device
+     * pushes all its events again. Concurrent requests insert
      * only if absent and then read, so they all see the same identity.
      */
     logId() {

@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { compareHlc, formatHlc, parseHlc, receive, tick, type Hlc } from "./hlc.ts";
+import {
+  compareHlc,
+  formatHlc,
+  hlcSchema,
+  maxClockAheadMs,
+  maxHlcWall,
+  parseHlc,
+  receive,
+  tick,
+  type Hlc,
+} from "./hlc.ts";
 
 const device = "devicea1";
 
@@ -42,11 +52,29 @@ describe("hybrid logical clock", () => {
 
   it("orders local events after received ones even when this device's clock is behind", () => {
     const remote = formatHlc(9000, 7, "remote01");
-    const merged = receive({ wall: 1000, counter: 3 }, remote);
+    const merged = receive({ wall: 1000, counter: 3 }, remote, 1000);
     const next = tick(merged, 1000);
     expect(formatHlc(next.wall, next.counter, device) > remote).toBe(true);
-    expect(receive(merged, formatHlc(10, 0, "remote01"))).toBe(merged);
-    expect(receive(merged, "garbage:x:y")).toBe(merged);
+    expect(receive(merged, formatHlc(10, 0, "remote01"), 1000)).toBe(merged);
+    expect(receive(merged, "garbage:x:y", 1000)).toBe(merged);
+  });
+
+  it("ignores a remote clock more than a day ahead, so it cannot drag this device forward", () => {
+    const now = 1_800_000_000_000;
+    const state = { wall: now, counter: 0 };
+    const dayAhead = now + maxClockAheadMs;
+
+    expect(receive(state, formatHlc(dayAhead, 1, "remote01"), now)).toEqual({
+      wall: dayAhead,
+      counter: 1,
+    });
+    expect(receive(state, formatHlc(dayAhead + 1, 0, "remote01"), now)).toBe(state);
+  });
+
+  it("refuses HLC wall times beyond 2100, far below the 13-digit ceiling", () => {
+    expect(hlcSchema.safeParse(formatHlc(maxHlcWall, 0, device)).success).toBe(true);
+    expect(hlcSchema.safeParse(formatHlc(maxHlcWall + 1, 0, device)).success).toBe(false);
+    expect(hlcSchema.safeParse("9999999999999:9999:device01").success).toBe(false);
   });
 
   it("rejects malformed identifiers", () => {

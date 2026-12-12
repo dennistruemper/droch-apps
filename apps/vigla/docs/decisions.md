@@ -87,10 +87,15 @@ Rules:
 - The device writes its HLC state and the new event in one IndexedDB transaction.
 - An event is never re-stamped after creation, because re-stamping would change
   its identity.
-- The server does not reject events for clock skew. It logs a warning, and the
-  client shows a clock warning when the server time differs noticeably. A clock
-  in the future only moves the wall-clock part of later HLCs forward; order stays
-  consistent.
+- Small clock skew is accepted: the server logs a warning, and the client shows a
+  clock warning when the server time differs noticeably.
+- A clock far in the future would win every last-edit-wins merge and drag every
+  device's HLC forward. So the server holds back events whose HLC wall is more than
+  24 hours ahead of server time as `clock-ahead` (retryable: they stay pending and
+  are accepted once that time is reached, and the sync sheet explains why), and
+  `receive` ignores remote walls more than 24 hours ahead of the local clock. The
+  HLC schema refuses wall times after 2100, far below the 13-digit ceiling, so the
+  counter can never overflow it.
 - The server stores a digest of each event. The same `id` with a different digest
   is a visible `id-conflict` and is never silently overwritten.
 
@@ -323,16 +328,34 @@ limit. A refusal is a bug, shown as a toast; nothing is written.
   pending, so the sync pill shows "N refused" instead of "Synced" until the user
   dismisses the warning (remembered per user in `localStorage`), and the sync sheet
   never says that everything is synced while it holds refused events.
-  `unknown-type` and `actor-mismatch` stay pending and visible and are retried;
-  `unknown-type` shows "The server is older than this app".
+  `unknown-type`, `actor-mismatch`, `clock-ahead` and `quota` stay pending and
+  visible and are retried; the sync sheet explains `unknown-type` ("The server is
+  older than this app"), `clock-ahead` and `quota`.
+- **Unreadable responses.** A network error, or a 200 whose body breaks off, is
+  retried with backoff. Only a body that parses but fails the response schema means
+  the app is outdated ("Update needed"), which stops syncing until a reload.
 - **Server log identity.** The Vigla SQLite file holds a random log ID created
   by a migration, and every sync response includes it. When the row is missing,
   the server creates a new random ID on the next request (insert if absent, then
   read, so concurrent requests agree). When it differs from the one a device
   stored, the device resets its cursor to 0, clears all `serverSeq`
   acknowledgements and pushes all its events again (pushes are idempotent by
-  digest). The first sync only stores it. To make every device push again after
-  a restore, an operator deletes the `server_log` row; no hand-written ID is needed.
+  digest). The first sync only stores it.
+- **Restored server file.** A backup restored over the file keeps its log ID but
+  lacks later events, and may number new events with sequence numbers devices
+  already hold. Each sync therefore names the ID of the device's event at its
+  cursor (`cursorId`). When the server has no event there or another one, it
+  answers `resetCursor` without pushing or pulling, and the device starts over as
+  for a new log ID. A device whose cursor the restored file still has continues
+  normally. No operator step is needed. A pulled or acknowledged sequence number
+  that another local record still holds clears that stale acknowledgement (the
+  record is pushed again) instead of aborting the sync on the unique index.
+- **Limits per user.** Sign-up is open and the Vigla file shares a volume with
+  every app's data, so the server caps each user's stored events (200,000, about 15
+  years of expected use) and sync requests (300 a minute, in memory, per backend
+  instance). Events over the cap are held back as `quota` and stay on the device;
+  the sync sheet says the server log is full. Too many requests get 429 with
+  `Retry-After`, and the device backs off at least that long.
 
 ### Sync conflicts
 

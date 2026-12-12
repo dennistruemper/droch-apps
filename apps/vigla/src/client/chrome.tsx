@@ -226,16 +226,21 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         </small>
         <Show when={vigla.sync().status.kind === "backoff"}>
           <small>
-            {vigla.sync().error ? `${vigla.sync().error} ` : ""}The server cannot be reached;
-            retrying automatically.
+            {vigla.sync().error || "The server cannot be reached."} Retrying automatically.
           </small>
         </Show>
         <Show when={vigla.sync().status.kind === "outdated-client"}>
           <small>The server uses a newer version. Reload the app to keep syncing.</small>
         </Show>
-        <Show when={vigla.sync().serverBehind}>
+        <Show when={vigla.sync().waiting.includes("unknown-type")}>
           <small>
             The server is older than this app. Some changes wait on this device until it is updated.
+          </small>
+        </Show>
+        <Show when={vigla.sync().waiting.includes("quota")}>
+          <small role="alert">
+            Your Vigla log reached the server's storage limit. New changes stay on this device and
+            are not backed up.
           </small>
         </Show>
       </article>
@@ -243,6 +248,12 @@ export function SyncSheet(props: { open: boolean; onClose: () => void }) {
         <p role="alert" class="note">
           This device's clock differs from the server by about{" "}
           {Math.round(Math.abs(skew() ?? 0) / 60000)} minutes. Check the date and time settings.
+        </p>
+      </Show>
+      <Show when={vigla.sync().waiting.includes("clock-ahead")}>
+        <p role="alert" class="note">
+          Some changes were saved while this device's clock was more than a day ahead. They stay on
+          this device and sync once that time is reached. Check the date and time settings.
         </p>
       </Show>
       <Show when={notSynced().length}>

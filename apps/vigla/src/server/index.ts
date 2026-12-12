@@ -11,6 +11,7 @@ import {
   syncResponseSchema,
 } from "../contracts/index.ts";
 import { createEventStore } from "./store.ts";
+import { createRateLimit } from "./rate-limit.ts";
 
 export { appDefinition };
 
@@ -24,6 +25,10 @@ export type ViglaOptions = {
   /** Sliding sessions: Vigla's sync renews the shared session while it is used. */
   renewSession?: (token: string | undefined) => { user: User; renewed: boolean } | null;
   now?: () => number;
+  /** Overrides `syncLimits.requestsPerMinute`, for tests. */
+  requestsPerMinute?: number;
+  /** Overrides `syncLimits.eventsPerUser`, for tests. */
+  eventsPerUser?: number;
 };
 
 export function createRoutes(options?: ViglaOptions) {
@@ -34,6 +39,12 @@ export function createRoutes(options?: ViglaOptions) {
 
   const now = options.now ?? Date.now;
   const store = createEventStore(options.db, { now });
+
+  const rateLimit = createRateLimit({
+    limit: options.requestsPerMinute ?? syncLimits.requestsPerMinute,
+    windowMs: 60_000,
+    now,
+  });
 
   routes.onError((error, c) => {
     const reference = randomUUID();
@@ -80,6 +91,14 @@ export function createRoutes(options?: ViglaOptions) {
     if (session.renewed && token)
       setSessionCookie(c, options.cookieName, token, options.secureCookies);
 
+    const allowed = rateLimit.take(session.user.id);
+
+    if (!allowed.ok) {
+      c.header("Retry-After", String(Math.ceil(allowed.retryAfterMs / 1000)));
+
+      return c.json({ error: "Too many sync requests. Vigla retries automatically." }, 429);
+    }
+
     const request = syncRequestSchema.safeParse(await c.req.json().catch(() => null));
 
     if (!request.success) return c.json({ error: "Invalid sync request" }, 400);
@@ -89,12 +108,35 @@ export function createRoutes(options?: ViglaOptions) {
     if (request.data.expectedUserId !== session.user.id)
       return c.json({ error: "This browser is signed in to another account." }, 409);
 
-    const pushed = store.push(session.user.id, request.data.push, request.data.recoverConflicts);
+    const { cursor, cursorId } = request.data;
+
+    // A file restored from an older copy keeps its log ID but lacks this device's
+    // later events: push nothing and let the device start over from cursor 0.
+    if (cursor > 0 && cursorId && !store.knowsCursor(session.user.id, cursor, cursorId))
+      return c.json(
+        syncResponseSchema.parse({
+          logId: store.logId(),
+          acknowledged: [],
+          rejected: [],
+          events: [],
+          cursor: 0,
+          hasMore: true,
+          serverTime: now(),
+          resetCursor: true,
+        }),
+      );
+
+    const pushed = store.push(
+      session.user.id,
+      request.data.push,
+      request.data.recoverConflicts,
+      options.eventsPerUser,
+    );
 
     if (pushed.skewed)
       console.warn("Vigla events with a skewed device clock", { count: pushed.skewed });
 
-    const pulled = store.pull(session.user.id, request.data.cursor);
+    const pulled = store.pull(session.user.id, cursor);
 
     return c.json(
       syncResponseSchema.parse({

@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { envelopeSchema } from "../domain/index.ts";
+import { envelopeSchema, hlcSchema } from "../domain/index.ts";
 
 export const appDefinition = {
   id: "vigla",
@@ -17,6 +17,10 @@ export const syncLimits = {
   pushEvents: 200,
   pullEvents: 500,
   eventBytes: 8 * 1024,
+  /** Stored events per user; about 15 years at the expected 10–15k a year. */
+  eventsPerUser: 200_000,
+  /** Sync requests per user and minute; a first sync of a large log pages well below it. */
+  requestsPerMinute: 300,
 } as const;
 
 export const rejectionReasons = [
@@ -25,13 +29,17 @@ export const rejectionReasons = [
   "actor-mismatch",
   "id-conflict",
   "too-large",
+  "clock-ahead",
+  "quota",
 ] as const;
 
 export type RejectionReason = (typeof rejectionReasons)[number];
 
 /**
  * Rejections a retry cannot fix. The others stay pending and are pushed again:
- * `unknown-type` means the server runs an older build, `actor-mismatch` another account.
+ * `unknown-type` means the server runs an older build, `actor-mismatch` another
+ * account, `clock-ahead` an HLC more than a day ahead of server time (written with a
+ * wrong clock; accepted once that time is reached) and `quota` a full server log.
  */
 export const finalRejections = ["invalid", "too-large", "id-conflict"] as const;
 
@@ -49,6 +57,11 @@ export const syncRequestSchema = z.strictObject({
   push: z.array(z.unknown()).max(syncLimits.pushEvents),
   build: z.string().min(1).max(64),
   recoverConflicts: z.literal(true).optional(),
+  /**
+   * The ID of the device's event at `cursor`. When the server has another event or
+   * none there, its file was restored from an older copy: it answers `resetCursor`.
+   */
+  cursorId: hlcSchema.optional(),
 });
 
 export type SyncRequest = z.infer<typeof syncRequestSchema>;
@@ -71,6 +84,12 @@ export const syncResponseSchema = z.strictObject({
   cursor: z.number().int().min(0),
   hasMore: z.boolean(),
   serverTime: z.number(),
+  /**
+   * The server lacks the event at the request's cursor (restored from an older copy).
+   * Nothing was pushed or pulled; the device forgets its acknowledgements and cursor
+   * and pushes and pulls everything again, as for a new `logId`.
+   */
+  resetCursor: z.literal(true).optional(),
 });
 
 export type SyncResponse = z.infer<typeof syncResponseSchema>;

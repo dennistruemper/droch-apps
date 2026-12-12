@@ -6,7 +6,7 @@ const synced = (extra: Partial<Extract<SyncOutcome, { kind: "synced" }>> = {}): 
   pulled: 0,
   acknowledged: 0,
   rejected: [],
-  serverBehind: false,
+  waiting: [],
   serverTime: 1000,
   ...extra,
 });
@@ -137,11 +137,11 @@ describe("sync model", () => {
     const behind = update(first.model, {
       kind: "finished",
       requestId: 1,
-      outcome: synced({ serverBehind: true }),
+      outcome: synced({ waiting: ["unknown-type"] }),
       now: 5,
     });
 
-    expect(behind.model.serverBehind).toBe(true);
+    expect(behind.model.waiting).toEqual(["unknown-type"]);
 
     // Final rejections changed the device log, so other tabs re-read it.
     const rejected = update(syncing(behind.model).model, {
@@ -151,7 +151,7 @@ describe("sync model", () => {
       now: 6,
     });
 
-    expect(rejected.model.serverBehind).toBe(false);
+    expect(rejected.model.waiting).toEqual([]);
     expect(rejected.commands).toContainEqual({ kind: "notify-tabs" });
     const twice = rejected;
 
@@ -164,5 +164,18 @@ describe("sync model", () => {
 
     expect(outdated.model.status).toEqual({ kind: "outdated-client" });
     expect(update(outdated.model, { kind: "trigger", reason: "manual" }).commands).toEqual([]);
+  });
+
+  it("backs off at least as long as a 429 asks", () => {
+    const limited = update(syncing().model, {
+      kind: "finished",
+      requestId: 1,
+      outcome: { kind: "rate-limited", retryAfterMs: 30_000 },
+      now: 100,
+    });
+
+    expect(limited.model.status).toEqual({ kind: "backoff", attempt: 1, retryAt: 30_100 });
+    expect(limited.commands).toEqual([{ kind: "schedule-retry", at: 30_100 }]);
+    expect(limited.model.error).toBe("The server asked Vigla to sync less often.");
   });
 });

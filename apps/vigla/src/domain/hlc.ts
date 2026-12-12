@@ -12,9 +12,22 @@ export const recoveryDevicePrefix = "recovered";
 
 export const deviceIdSchema = z.string().regex(/^[a-z0-9]{8,32}$/);
 
+/**
+ * The latest wall time an HLC may carry (2100-01-01). Far below the 13-digit
+ * ceiling, so a wrong clock cannot push the counter into an overflow.
+ */
+export const maxHlcWall = 4_102_444_800_000;
+
+/**
+ * How far a remote HLC may run ahead of the local clock before `receive` ignores it,
+ * and how far ahead of server time the server accepts events.
+ */
+export const maxClockAheadMs = 24 * 60 * 60 * 1000;
+
 export const hlcSchema = z
   .string()
   .regex(/^\d{13}:\d{4}:[a-z0-9]{8,32}$/)
+  .refine((value) => Number(value.slice(0, 13)) <= maxHlcWall, "HLC wall time too far ahead")
   .transform((value): Hlc => {
     // SAFETY: The regular expression above guarantees the three-part template shape.
     return value as Hlc;
@@ -45,12 +58,14 @@ export function tick(state: HlcState, now: number): HlcState {
 
 /**
  * Merge an observed remote HLC so the next local tick sorts after everything seen,
- * even when this device's clock is behind.
+ * even when this device's clock is behind. A remote wall more than
+ * `maxClockAheadMs` ahead of `now` comes from a wrong clock and is ignored, so one
+ * device cannot drag every other device's clock forward.
  */
-export function receive(state: HlcState, remote: Hlc): HlcState {
+export function receive(state: HlcState, remote: Hlc, now: number): HlcState {
   const parsed = parseHlc(remote);
 
-  if (!parsed) return state;
+  if (!parsed || parsed.wall > now + maxClockAheadMs) return state;
 
   if (parsed.wall > state.wall || (parsed.wall === state.wall && parsed.counter > state.counter))
     return { wall: parsed.wall, counter: parsed.counter };

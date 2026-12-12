@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { formatHlc, type Envelope } from "../domain/index.ts";
 import type { FinalRejection, StoredEvent, SyncResponse } from "../contracts/index.ts";
 import { runSync } from "./sync-commands.ts";
+import type { SyncRound } from "./event-store.ts";
 
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";
 
@@ -37,7 +38,12 @@ function memoryStore(
     applied,
     add: (entry: Envelope) => records.set(entry.id, { event: entry }),
     store: {
-      cursor: async () => cursor,
+      position: async () => ({
+        cursor,
+        cursorId:
+          [...records.values()].find((record) => cursor && record.serverSeq === cursor)?.event.id ??
+          null,
+      }),
       logId: async () => logId,
       adoptLog: async (next: string, reset: boolean) => {
         logId = next;
@@ -55,12 +61,7 @@ function memoryStore(
           )
           .map((record) => record.event)
           .slice(0, limit),
-      applySync: async (
-        acknowledged: readonly { id: string; serverSeq: number }[],
-        rejected: readonly { id: string; reason: FinalRejection }[],
-        pulled: readonly StoredEvent[],
-        next: number,
-      ) => {
+      applySync: async ({ acknowledged, rejected, pulled, cursor: next }: SyncRound) => {
         for (const ack of acknowledged) records.get(ack.id)!.serverSeq = ack.serverSeq;
 
         for (const rejection of rejected) records.get(rejection.id)!.rejected = rejection.reason;
@@ -73,7 +74,7 @@ function memoryStore(
   };
 }
 
-type Pushed = { expectedUserId: string; cursor: number; push: Envelope[] };
+type Pushed = { expectedUserId: string; cursor: number; cursorId?: string; push: Envelope[] };
 
 const answer = (extra: Partial<SyncResponse> = {}): SyncResponse => ({
   logId: "log-a",
@@ -151,7 +152,7 @@ describe("sync adapter", () => {
       pulled: 1,
       acknowledged: 1,
       rejected: [],
-      serverBehind: false,
+      waiting: [],
       serverTime: 8,
     });
 
@@ -182,6 +183,24 @@ describe("sync adapter", () => {
       ],
       [vi.fn<typeof fetch>().mockRejectedValue(new TypeError("Failed to fetch")), "offline"],
       [vi.fn<typeof fetch>().mockResolvedValue(Response.json({ acknowledged: "?" })), "outdated"],
+      // A 200 whose body breaks off (a dropped connection) is retried, not "outdated".
+      [
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(new Response('{"logId":"log-a","ackn', { status: 200 })),
+        "failed",
+      ],
+      [
+        vi
+          .fn<typeof fetch>()
+          .mockResolvedValue(
+            Response.json(
+              { error: "Slow down" },
+              { status: 429, headers: { "Retry-After": "30" } },
+            ),
+          ),
+        "rate-limited",
+      ],
       [
         vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: "Busy" }, { status: 503 })),
         "failed",
@@ -246,7 +265,7 @@ describe("sync adapter", () => {
     expect(outcome).toMatchObject({
       kind: "synced",
       rejected: [{ id: invalid!.id, reason: "invalid" }],
-      serverBehind: true,
+      waiting: ["unknown-type"],
     });
     expect(memory.records.get(invalid!.id)?.rejected).toBe("invalid");
     expect(memory.records.get(unknownType!.id)).toEqual({ event: unknownType });
@@ -279,6 +298,71 @@ describe("sync adapter", () => {
     ]);
     expect(outcome).toMatchObject({ kind: "synced", acknowledged: 2 });
     expect(await memory.store.logId()).toBe("log-b");
+    expect([...memory.records.values()].map((record) => record.serverSeq)).toEqual([1, 2]);
+  });
+
+  it("waits out a 429 for as long as the server asks", async () => {
+    const { store } = memoryStore([event(1)]);
+
+    const send = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(
+        Response.json({ error: "Slow down" }, { status: 429, headers: { "Retry-After": "30" } }),
+      );
+
+    await expect(run(store, send)).resolves.toEqual({ kind: "rate-limited", retryAfterMs: 30_000 });
+  });
+
+  it("keeps events the server holds back for the clock or its storage limit pending", async () => {
+    const [ahead, full, fine] = [event(1), event(2), event(3)];
+    const memory = memoryStore([ahead!, full!, fine!]);
+
+    const { send } = server(
+      acknowledging("log-a", (entry) =>
+        entry.id === ahead!.id ? "clock-ahead" : entry.id === full!.id ? "quota" : null,
+      ),
+    );
+
+    expect(await run(memory.store, send)).toMatchObject({
+      kind: "synced",
+      acknowledged: 1,
+      rejected: [],
+      waiting: ["clock-ahead", "quota"],
+    });
+    expect(memory.records.get(ahead!.id)).toEqual({ event: ahead });
+    expect(memory.records.get(full!.id)).toEqual({ event: full });
+  });
+
+  it("starts over when the server lacks the event at its cursor (a restored file)", async () => {
+    // The device synced two events; the server file was restored to before them.
+    const memory = memoryStore([event(1), event(2)], {
+      logId: "log-a",
+      cursor: 2,
+      serverSeq: true,
+    });
+
+    let restored = true;
+    const accept = acknowledging("log-a");
+
+    const { send, requests } = server((request) => {
+      if (restored && request.cursor) {
+        restored = false;
+
+        return Response.json(answer({ cursor: 0, hasMore: true, resetCursor: true }));
+      }
+
+      return accept(request);
+    });
+
+    const outcome = await run(memory.store, send);
+
+    expect(
+      requests.map((request) => [request.cursor, request.cursorId ?? null, request.push.length]),
+    ).toEqual([
+      [2, event(2).id, 0],
+      [0, null, 2],
+    ]);
+    expect(outcome).toMatchObject({ kind: "synced", acknowledged: 2 });
     expect([...memory.records.values()].map((record) => record.serverSeq)).toEqual([1, 2]);
   });
 

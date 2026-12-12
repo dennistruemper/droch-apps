@@ -89,18 +89,20 @@ cached user and a `rememberUser` callback that stores the last user through
   When the row is missing, the store creates a new random ID on the next request
   (randomness injected; insert if absent, then read, so concurrent requests agree).
   A reset or new SQLite file gets a new log ID automatically. Vigla has no backup
-  mechanism. To force all clients to re-push after a restore, delete the
-  `server_log` row (`DELETE FROM server_log;`); the server creates a new ID on the
-  next request. Devices then see the new log ID and upload all their events
-  again. Without this step, devices keep their acknowledgements and never re-send
-  the events the older copy lacks.
+  mechanism. After a restore from an older copy, the cursor check below makes every
+  device whose cursor the copy lacks push and pull everything again; no manual step
+  is needed.
 - `POST /api/vigla/sync`: no-store, 503 until ready, Origin check (403), body
-  limit 512 KiB (413), session required (401), request schema (400), and 409 when
-  `expectedUserId` is not the session user, before anything is pushed or pulled.
-  Push and pull run in one transaction per request. Each pushed event is
-  classified as acknowledged (new or identical retry) or rejected (`invalid`,
-  `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8 KiB of
-  UTF-8). Pull returns up to 500 of the user's events after the cursor; a stored
+  limit 512 KiB (413), session required (401), request schema (400), 409 when
+  `expectedUserId` is not the session user, and 429 with `Retry-After` past 300
+  requests per user and minute (`rate-limit.ts`, in memory), before anything is
+  pushed or pulled. When the request's `cursorId` is not the user's event at
+  `cursor` (a file restored from an older copy), the answer is `resetCursor` with
+  nothing pushed or pulled. Push and pull run in one transaction per request. Each
+  pushed event is classified as acknowledged (new or identical retry) or rejected
+  (`invalid`, `unknown-type`, `actor-mismatch`, `id-conflict`, `too-large` over 8
+  KiB of UTF-8, `clock-ahead` for an HLC wall more than 24 hours ahead of server
+  time, `quota` past 200,000 stored events of the user). Pull returns up to 500 of the user's events after the cursor; a stored
   row that no longer parses is skipped and logged rather than failing the response. Clients can
   request accepted copies for ID conflicts. These copies belong to the same user
   and travel outside the pull page, without advancing the cursor. Every response
@@ -118,7 +120,10 @@ cached user and a `rememberUser` callback that stores the last user through
 cursor, server log ID), and a `conflicts` archive for displaced local envelopes. `append` validates the drafts, stamps them, checks each
 event's UTF-8 size and writes them with the new HLC state in one transaction; an
 invalid event aborts it. `applySync` writes acknowledgements, final rejections,
-pulled events, the merged HLC and the cursor in one transaction. `adoptLog`
+pulled events, the merged HLC and the cursor in one transaction; a remote HLC
+more than a day ahead does not move the local clock, and a sequence number another
+record still holds clears that record's stale acknowledgement. `position` returns
+the cursor and the ID of the event at it for the restore check. `adoptLog`
 stores a new server log ID and, when it replaces another, clears every
 `serverSeq` and the cursor. A record is `{ event, tags, serverSeq?, rejected? }`;
 `rejected` holds a final reason from the server and removes the event from the
@@ -141,12 +146,15 @@ builds. Selecting pending uploads still scans the event store.
 deduplicates triggers while a request runs, ignores stale completions by request
 ID and backs off from 1 s up to 60 s. `sync-commands.ts` runs the push/pull loop
 under `navigator.locks` (`vigla-sync-<userId>`) and validates every response.
-Each request names the log's user. A 413 halves the push batch for the rest of
-that sync, down to one event, which is then rejected as `too-large`. Retryable
-rejections (`unknown-type`, `actor-mismatch`) stay pending and are held back for
-the rest of the sync; `unknown-type` shows "The server is older than this app".
-A changed log ID discards that answer, resets the device log's acknowledgements
-and cursor, and pushes and pulls everything again. The device installs the
+Each request names the log's user and the event at its cursor. A 413 halves the
+push batch for the rest of that sync, down to one event, which is then rejected as
+`too-large`. Retryable rejections (`unknown-type`, `actor-mismatch`, `clock-ahead`,
+`quota`) stay pending and are held back for the rest of the sync; the model keeps
+the reasons (`waiting`) for the sync sheet. A 429 backs off at least for its
+`Retry-After`; a network error or a body that breaks off after a 200 backs off and
+retries; only a parsed body that fails the schema is `outdated-client`. A changed
+log ID or `resetCursor` discards that answer, resets the device log's
+acknowledgements and cursor, and pushes and pulls everything again. The device installs the
 accepted envelope and archives a different local envelope with the same ID in
 the same transaction. After catching up, it retries independent sets with fresh
 IDs. The archive marks each attempt so a reload or another tab cannot retry it
@@ -305,7 +313,9 @@ connection.
   today's equipment.
 - Server: idempotent push, ID conflicts, per-event rejection with byte sizes,
   paging, user isolation, 409 for another account's session, the log ID and its
-  recreation after the row is deleted (also by two racing connections), guards,
+  recreation after the row is deleted (also by two racing connections), a restore
+  from an older copy of the same file with a previously synced device, events more
+  than a day ahead, the per-user event cap and request limit, guards,
   session renewal cookie, the update trigger and erasure.
 - Client: live session transitions (start with focus, double taps, saving sets in the
   exercise's unit, the next set opened at once with the same exercise and load and
@@ -323,8 +333,8 @@ connection.
   keys, score target clamping, confirmed retire, delete and archive steps), exercise,
   custom-goal and equipment form builders (at least one goal,
   requirement normalisation, score rubrics, weights only for kettlebells and
-  dumbbells, custom goals planned only with an active goal), sync model races and backoff, the sync loop (413 halving, final and
-  retryable rejections, log ID reset) and lock, test-day transitions including
+  dumbbells, custom goals planned only with an active goal), sync model races and backoff (also after 429), the sync loop (413 halving, final and
+  retryable rejections, log ID reset, `resetCursor`, 429, a body that breaks off) and lock, test-day transitions including
   saving a running stopwatch, a typed time winning over a running stopwatch, the
   Enter-time prefill following the stopwatch until a time is typed, typed reps that
   must be entered, a skip that moves on, a test opened from the summary returning
