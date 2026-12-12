@@ -42,6 +42,7 @@ for (const route of [
   "/schlezaz/",
   "/enigmo/",
   "/avantago/",
+  "/vigla/",
 ]) {
   test(`entry ${route}`, async ({ page }, info) => {
     await page.goto(route);
@@ -178,4 +179,106 @@ test("Vortoj editor, waiting room and active board", async ({ page, browser }, i
   } finally {
     await guestContext.close();
   }
+});
+
+test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) => {
+  test.skip(
+    process.env.TEST_AUTH_MODE !== "local",
+    "Requires disposable local auth with no mail delivery",
+  );
+  await page.goto("/vigla/");
+  await page.getByLabel("Email address").fill(`${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await page.getByLabel("Sign-in code").fill("9999");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Account display name", { exact: true }).fill("Audit player");
+  await page.getByRole("button", { name: "Save name", exact: true }).click();
+  await page.getByRole("button", { name: "Set targets" }).click();
+  await page.getByRole("button", { name: "Set target: Max hang" }).click();
+  await page.getByLabel(/^Target \(/).fill("60");
+  await scan(page, info, "goal-sheet");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(page.getByText("Discard your changes?")).toBeVisible();
+  await scan(page, info, "sheet-discard-question");
+  await page.getByRole("button", { name: "Keep editing" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Set target", exact: true }).click();
+  await scan(page, info, "manage");
+  await page.getByRole("link", { name: "Today" }).click();
+  await page.getByRole("button", { name: "Start test day…" }).click();
+  await expect(page.getByRole("button", { name: "Start now" })).toBeVisible();
+  await scan(page, info, "today");
+  await page.getByRole("button", { name: "Start now" }).click();
+  await scan(page, info, "test-day-stopwatch");
+  await page.getByRole("button", { name: "Enter time" }).click();
+  await page.getByLabel("Result in seconds").fill("40");
+  await scan(page, info, "test-day");
+  await page.getByRole("button", { name: "Finish" }).click();
+  await page.getByRole("button", { name: "1. Max hang" }).click();
+  await scan(page, info, "test-day-review");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: "Complete test day" }).click();
+  await page.goto("/vigla/goal/preset:max-hang");
+  await expect(page.getByRole("button", { name: /^Correct .* result$/ })).toBeVisible();
+  await scan(page, info, "goal-detail");
+  await page.getByRole("link", { name: "Training" }).click();
+  await scan(page, info, "training");
+  await page.getByRole("button", { name: "Exercises" }).click();
+  await scan(page, info, "training-exercises");
+  await page.getByRole("button", { name: /^Push-ups Needs/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "+ Add requirement" }).click();
+  await scan(page, info, "exercise-sheet");
+  await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByRole("button", { name: "Discard changes" }).click();
+  await page.getByRole("button", { name: "Sessions" }).click();
+  await page.goto("/vigla/training/log");
+  await page
+    .getByRole("group", { name: "Session focus" })
+    .getByRole("button", { name: "Hang" })
+    .click();
+  await scan(page, info, "session-start");
+  await page.getByRole("button", { name: "Start session" }).click();
+  await expect(page.getByRole("heading", { name: "Today I have…" })).toBeVisible();
+  await scan(page, info, "session-first-set");
+  await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
+  await expect(page.getByRole("dialog", { name: "Choose exercise" })).toBeVisible();
+  await page.getByLabel("Search").fill("push");
+  await scan(page, info, "exercise-picker");
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  await page.getByLabel("Search").fill("dead hang");
+  await page.getByRole("button", { name: /^Dead hang .*seconds$/ }).click();
+  await page.getByRole("button", { name: "Start stopwatch" }).click();
+  await scan(page, info, "session-set-stopwatch");
+  await page.getByRole("button", { name: "Stop stopwatch" }).click();
+  await page.getByLabel("Seconds", { exact: true }).fill("30");
+  await page.getByRole("button", { name: "Save set" }).click();
+  await expect(page.getByText("Set 1 saved")).toBeVisible();
+  await page.getByText(/^Focus: Hang · /).click();
+  await expect(page.getByRole("group", { name: "Session focus" })).toBeVisible();
+  await scan(page, info, "session-running");
+  await page.getByText("More · effort, note").click();
+  await page.getByRole("group", { name: "Effort" }).getByRole("button", { name: "hard" }).click();
+  await scan(page, info, "session-set-effort");
+  await page.getByRole("button", { name: "Finish session" }).click();
+  await expect(page.getByRole("button", { name: "Save set and finish" })).toBeVisible();
+  await scan(page, info, "session-finish-question");
+  await page.getByRole("button", { name: "Discard set and finish" }).click();
+  await page.getByRole("link", { name: /show sets$/ }).click();
+  await page.getByRole("button", { name: "+ Add set" }).click();
+  await scan(page, info, "session-detail");
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await page.getByRole("button", { name: /^1\. Dead hang/ }).click();
+  await page.getByRole("button", { name: "Void set…" }).click();
+  await scan(page, info, "set-sheet");
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Back" }).click();
+  await page.getByRole("button", { name: "Log past session" }).click();
+  await scan(page, info, "past-session");
+  await page.getByRole("link", { name: "Manage", exact: true }).click();
+  await page.getByRole("button", { name: "+ Add equipment" }).click();
+  await page.getByRole("combobox", { name: "Kind" }).selectOption("kettlebell");
+  await scan(page, info, "equipment-sheet");
+  await page.getByRole("dialog").getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("link", { name: "Manage", exact: true }).click();
+  await page.getByRole("button", { name: "Open sync details" }).click();
+  await scan(page, info, "sync-sheet");
 });

@@ -101,6 +101,9 @@ const applicationOptions = (id: string): ApplicationOptions => {
     db: database.connection.db,
     ...(configuration.AUTH_SECRET ? { joinSecret: configuration.AUTH_SECRET } : {}),
     resolveUser: (token) => auth?.lookup(token) ?? null,
+    ...(id === "vigla"
+      ? { renewSession: (token: string | undefined) => auth?.renew(token) ?? null }
+      : {}),
     ...(id === "kunludo"
       ? { sendMail, deliveryAddress: (userId: string) => auth?.deliveryAddress(userId) ?? null }
       : {}),

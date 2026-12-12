@@ -1,0 +1,19 @@
+{
+  "name": "@repo/vigla",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts/index.ts",
+    "./server": "./src/server/index.ts",
+    "./domain": "./src/domain/index.ts"
+  },
+  "dependencies": {
+    "@repo/shared": "workspace:*",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.5",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "solid-js": "2.0.5",
+    "zod": "4.6.7"
+  }
+}

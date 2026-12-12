@@ -1,20 +1,54 @@
-import { createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import type { User } from "@repo/shared/contracts/auth";
-import { init, update, type Message, type Transition } from "./account-model.ts";
-import { execute } from "./account-commands.ts";
-import { message } from "./api.ts";
+import type { User } from "../contracts/auth/index.ts";
+import { init, update, type Message, type Model, type Transition } from "./model.ts";
+import { execute } from "./commands.ts";
+import { onSignOutElsewhere } from "./sign-out.ts";
+
+export type AccountControls = {
+  /** Resolves true once signed out; false when the server could not sign out. */
+  signOut: () => Promise<boolean>;
+  /** Report a rejected session (HTTP 401) without another request, optionally explaining why. */
+  expire: (message?: string) => void;
+  /** Re-check an offline session when the connection returns. */
+  retry: () => void;
+  offline: () => boolean;
+};
+
+export type AccountTexts = {
+  heading: string;
+  intro: string;
+  /** Heading of the last step, after the code, when a new account picks its name. */
+  nameHeading: string;
+  nameNote: string;
+};
+
+const defaultTexts: AccountTexts = {
+  heading: "Sign in",
+  intro: "Sign in with a code. No passwords.",
+  nameHeading: "Choose a display name",
+  nameNote: "Used across apps.",
+};
+
+const signedOutElsewhere =
+  "You signed out in another app. Sign in again; changes saved on this device are kept.";
+
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : "Could not complete this request";
 
 export function Account(props: {
-  children: (user: User, signOut: () => Promise<void>) => JSX.Element;
+  children: (user: User, controls: AccountControls) => JSX.Element;
   layout: (
     user: () => User | null,
     signOut: () => Promise<void>,
     content: JSX.Element,
   ) => JSX.Element;
+  texts?: Partial<AccountTexts>;
+  /** Offline-capable apps restore and persist the last known user on this device. */
+  cachedUser?: () => User | null;
+  rememberUser?: (user: User | null) => void;
 }) {
-  const initial = init();
-  let current = initial.model;
+  let current: Model = init().model;
   const [model, setModel] = createSignal(current);
   const controller = new AbortController();
 
@@ -25,26 +59,33 @@ export function Account(props: {
   }
 
   async function apply(transition: Transition): Promise<void> {
+    const before = current.cachedUser;
     // Keep transition ordering synchronous even when Solid batches rendering.
     current = transition.model;
     setModel(current);
+
+    if (before !== current.cachedUser && current.screen.kind !== "loading")
+      props.rememberUser?.(current.cachedUser);
 
     for (const command of transition.commands) {
       try {
         await dispatch(await execute(command, controller.signal));
       } catch (error) {
-        void dispatch({ kind: "failed", id: command.id, error: message(error) });
+        void dispatch({ kind: "failed", id: command.id, error: errorText(error) });
       }
     }
   }
 
   const screen = () => model().screen;
 
-  const user = () => {
-    const value = screen();
+  const user = createMemo(
+    () => {
+      const value = screen();
 
-    return value.kind === "signed-in" ? value.user : null;
-  };
+      return value.kind === "signed-in" ? value.user : null;
+    },
+    { equals: (a, b) => a?.id === b?.id && a?.name === b?.name },
+  );
 
   const email = () => {
     const value = screen();
@@ -63,13 +104,43 @@ export function Account(props: {
     return value.kind === "code" ? value.instructions : { codeLength: 6, message: "" };
   };
 
+  const text = (key: keyof AccountTexts) => props.texts?.[key] ?? defaultTexts[key];
   const busy = () => model().pending !== null;
   const error = () => model().error;
-  const signOut = () => dispatch({ kind: "sign-out" });
-  onSettled(() => {
-    void apply(initial);
 
-    return () => controller.abort();
+  const signOut = async () => {
+    await dispatch({ kind: "sign-out" });
+
+    return current.screen.kind !== "signed-in";
+  };
+
+  const controls: AccountControls = {
+    signOut,
+    expire: (message) =>
+      void dispatch(
+        message ? { kind: "session-expired", error: message } : { kind: "session-expired" },
+      ),
+    retry: () => void dispatch({ kind: "retry-session" }),
+    offline: () => {
+      const value = screen();
+
+      return value.kind === "signed-in" && value.offline;
+    },
+  };
+
+  onSettled(() => {
+    const cachedUser = props.cachedUser;
+    void apply(init(cachedUser?.() ?? null));
+
+    // An app that keeps a user offline drops it when another app on this origin signs out.
+    const stopListening = cachedUser
+      ? onSignOutElsewhere(window, () => controls.expire(signedOutElsewhere))
+      : () => {};
+
+    return () => {
+      controller.abort();
+      stopListening();
+    };
   });
 
   const content = (
@@ -79,14 +150,16 @@ export function Account(props: {
         keyed
         fallback={
           <section aria-label="Sign in">
-            <h2>Sign in to play</h2>
-            <p>Sign in with a code. No passwords.</p>
+            <h2>{naming() ? text("nameHeading") : text("heading")}</h2>
+            <Show when={!naming()}>
+              <p>{text("intro")}</p>
+            </Show>
             <form
               onSubmit={(event) => {
                 event.preventDefault();
                 const form = new FormData(event.currentTarget);
 
-                const text = (key: string, fallback: string) => {
+                const field = (key: string, fallback: string) => {
                   const value = form.get(key);
 
                   return typeof value === "string" ? value : fallback;
@@ -94,9 +167,9 @@ export function Account(props: {
 
                 void dispatch({
                   kind: "submit",
-                  email: text("email", email()),
-                  code: text("code", ""),
-                  name: text("name", ""),
+                  email: field("email", email()),
+                  code: field("code", ""),
+                  name: field("name", ""),
                 });
               }}
             >
@@ -132,9 +205,7 @@ export function Account(props: {
                   autocomplete="nickname"
                   required
                 />
-                <small class="account-note">
-                  Used across apps. You can choose a different name for each Vortoj game.
-                </small>
+                <small class="account-note">{text("nameNote")}</small>
               </Show>
               <div class="account-actions">
                 <button disabled={busy()}>
@@ -150,6 +221,7 @@ export function Account(props: {
                   <Show when={!naming()}>
                     <button
                       type="button"
+                      class="secondary"
                       disabled={busy()}
                       onClick={() => void dispatch({ kind: "resend" })}
                     >
@@ -158,6 +230,7 @@ export function Account(props: {
                   </Show>
                   <button
                     type="button"
+                    class="secondary"
                     disabled={busy()}
                     onClick={() => void dispatch({ kind: "change-email" })}
                   >
@@ -177,12 +250,17 @@ export function Account(props: {
             <Show when={error()}>
               <p role="alert">{error()}</p>
             </Show>
-            {props.children(person, signOut)}
+            {props.children(person, controls)}
           </>
         )}
       </Show>
     </Show>
   );
 
-  return props.layout(user, signOut, content);
+  // The layout's sign-out button has no use for the result.
+  const signOutFromLayout = async () => {
+    await signOut();
+  };
+
+  return props.layout(user, signOutFromLayout, content);
 }

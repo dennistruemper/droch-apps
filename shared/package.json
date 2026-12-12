@@ -14,7 +14,8 @@
     "./contracts/auth": "./src/contracts/auth/index.ts",
     "./mail": "./src/mail/index.ts",
     "./navigation": "./src/navigation/index.tsx",
-    "./events": "./src/events/index.ts"
+    "./events": "./src/events/index.ts",
+    "./account": "./src/account/index.ts"
   },
   "dependencies": {
     "@solidjs/web": "2.0.5",

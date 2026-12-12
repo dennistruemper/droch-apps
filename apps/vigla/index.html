@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="paper" data-booting>
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      // Apply the saved theme before the first paint, so a dark theme never flashes
+      // light. The app validates and applies it again; this only reads known values.
+      (function () {
+        var root = document.documentElement;
+        try {
+          var saved = localStorage.getItem("droch:vigla:theme");
+          var known = ["paper", "antique-paper", "ink", "gamegirl", "ocean"];
+          var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (known.indexOf(saved) >= 0) root.dataset.theme = saved;
+          else if (saved === "custom") {
+            var custom = JSON.parse(localStorage.getItem("droch:vigla:custom-theme") || "null");
+            var hex = /^#[a-f0-9]{6}$/i;
+            if (custom && hex.test(custom.background) && hex.test(custom.foreground)) {
+              root.dataset.theme = "custom";
+              root.style.setProperty("--color-bg", custom.background);
+              root.style.setProperty("--color-fg", custom.foreground);
+            }
+          } else root.dataset.theme = dark ? "ink" : "paper";
+        } catch (error) {
+          // Without storage the app applies the system theme once it starts.
+        }
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Track movement and strength goals with regular test days." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="/vigla/manifest.webmanifest" />
+    <link rel="icon" href="/vigla/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/vigla/icons/apple-touch-icon.png" />
+    <title>Vigla · Droch apps</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/client/index.tsx"></script>
+  </body>
+</html>

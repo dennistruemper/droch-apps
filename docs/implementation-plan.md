@@ -17,7 +17,8 @@ Account lifecycle operations and deployment recovery work remain pending. See [a
 - Integrate Drochsign after deciding how to consume and update it.
 
 Acceptance: type checking and builds pass; forbidden import fixtures fail, including
-cross-module relative imports and client-to-server imports within an app package.
+relative paths that bypass module APIs, client-to-server imports, and imports
+into the client from domain, contracts, or server code within an app package.
 
 ## 2. Runnable shells and isolated development — implemented
 

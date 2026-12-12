@@ -1,45 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { execute as account } from "./account-commands.ts";
 import { execute as lobby } from "./lobby-commands.ts";
 import { execute as room } from "./room-commands.ts";
 import { execute as tiles } from "./tiles-commands.ts";
-import type { Command as AccountCommand } from "./account-model.ts";
 
 const set = { id: "custom", name: "Custom", tiles: [{ letter: "A", count: 28, points: 1 }] };
 const signal = () => new AbortController().signal;
 
 afterEach(() => vi.unstubAllGlobals());
-
-describe("account response validation", () => {
-  it.each<AccountCommand>([
-    { kind: "load-session", id: 8 },
-    { kind: "send-code", id: 8, email: "a@example.test" },
-    { kind: "verify", id: 8, email: "a@example.test", code: "9999", name: "A" },
-  ])("rejects malformed successful responses for $kind", async (command) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ unexpected: true })));
-    await expect(account(command, signal())).rejects.toMatchObject({ name: "ZodError" });
-  });
-
-  it("does not report verification success without a user", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ user: null })));
-    await expect(
-      account(
-        { kind: "verify", id: 8, email: "a@example.test", code: "9999", name: "A" },
-        signal(),
-      ),
-    ).rejects.toThrow("Could not sign you in");
-  });
-
-  it("does not report sign-out success when the server rejects it", async () => {
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockResolvedValue(Response.json({ error: "Unavailable" }, { status: 503 })),
-    );
-    await expect(account({ kind: "sign-out", id: 8 }, signal())).rejects.toMatchObject({
-      status: 503,
-    });
-  });
-});
 
 describe("lobby partial failures", () => {
   it.each(["/tile-sets", "/rooms"])(

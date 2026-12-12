@@ -97,6 +97,38 @@ describe("email-code accounts", () => {
     f.advance(sessionLifetime);
     expect(f.service.lookup(signed.token)).toBeNull();
   });
+  it("renews only sessions past half their lifetime and never revives expired ones", async () => {
+    const f = fixture();
+    await f.service.request("a@example.test");
+    const signed = f.service.verify("a@example.test", "012345", "A");
+
+    const expiry = () =>
+      z
+        .object({ expires_at: z.number() })
+        .parse(f.connection.db.$client.prepare("SELECT expires_at FROM sessions").get()).expires_at;
+
+    const issued = expiry();
+
+    f.advance(sessionLifetime / 2 - 1);
+    expect(f.service.renew(signed.token)).toEqual({ user: signed.user, renewed: false });
+    expect(expiry()).toBe(issued);
+
+    f.advance(2);
+    expect(f.service.renew(signed.token)).toEqual({ user: signed.user, renewed: true });
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+
+    // Plain lookups used by the other apps keep the fixed expiry.
+    f.advance(sessionLifetime / 2 + 10);
+    expect(f.service.lookup(signed.token)).toEqual(signed.user);
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+
+    f.advance(sessionLifetime);
+    expect(f.service.renew(signed.token)).toBeNull();
+    expect(f.service.lookup(signed.token)).toBeNull();
+    expect(expiry()).toBe(issued + sessionLifetime / 2 + 1);
+    expect(f.service.renew("b".repeat(64))).toBeNull();
+    expect(f.service.renew("not-a-token")).toBeNull();
+  });
   it("limits resends and hourly requests even after code consumption", async () => {
     const f = fixture();
     await f.service.request("a@example.test");
@@ -130,6 +162,21 @@ describe("email-code accounts", () => {
     await expect(f.service.request("broken@example.test")).rejects.toThrow(/wait/);
     f.advance(60001);
     await f.service.request("broken@example.test");
+  });
+  it("does not throttle local mode, which sends no mail and uses a fixed code", async () => {
+    const f = fixture();
+    const local = createAuthService({ ...f.options, testMode: true, mailDelivery: false });
+
+    for (let i = 0; i < 40; i++) await local.request(`local${i}@example.test`);
+
+    for (let i = 0; i < 6; i++) await local.request("again@example.test");
+    expect(local.verify("again@example.test", "9999", "Again").user.name).toBe("Again");
+
+    // Preview test mode delivers mail, so its throttles stay.
+    f.advance(60001);
+    const preview = createAuthService({ ...f.options, testMode: true, mailDelivery: true });
+    await preview.request("preview@example.test");
+    await expect(preview.request("preview@example.test")).rejects.toThrow(/wait/);
   });
   it("retains per-address and global throttles when every delivery fails", async () => {
     const f = fixture();

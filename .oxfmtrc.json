@@ -16,6 +16,7 @@
     ".roo/**",
     ".windsurf/**",
     "tools/oxlint/anti-slop/**",
-    "coverage/**"
+    "coverage/**",
+    "apps/vigla/docs/dummy/index.html"
   ]
 }

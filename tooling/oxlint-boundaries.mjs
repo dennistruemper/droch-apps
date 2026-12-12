@@ -27,6 +27,14 @@ function owner(filename) {
   return packages.find((pkg) => filename.startsWith(pkg.directory + sep));
 }
 
+function sourceLayer(filename, pkg) {
+  if (!pkg) return undefined;
+
+  const [directory, layer, entry] = relative(pkg.directory, filename).split(sep);
+
+  return directory === "src" && entry ? layer : undefined;
+}
+
 function sourceModule(filename, pkg) {
   if (!pkg || !filename.startsWith(join(pkg.directory, "src") + sep)) return null;
   let directory = dirname(filename);
@@ -71,16 +79,16 @@ function exportTarget(value) {
 export function checkImport(filename, specifier) {
   filename = resolve(filename);
   const sourcePackage = owner(filename);
-  const source = sourceModule(filename, sourcePackage);
-  const sourcePath = source ? relative(sourcePackage.directory, source).split(sep) : [];
+  const layer = sourceLayer(filename, sourcePackage);
 
   const browser =
-    sourcePath[1] === "client" ||
-    sourcePath[1] === "contracts" ||
-    sourcePath[1] === "domain" ||
-    sourcePath[1] === "storage" ||
-    sourcePath[1] === "settings" ||
-    sourcePath[1] === "navigation";
+    layer === "client" ||
+    layer === "contracts" ||
+    layer === "domain" ||
+    layer === "storage" ||
+    layer === "settings" ||
+    layer === "navigation" ||
+    layer === "account";
 
   if (
     browser &&
@@ -127,25 +135,42 @@ export function checkImport(filename, specifier) {
   if (sourcePackage && targetPackage !== sourcePackage && !namedPackage)
     return "Cross-package relative imports are forbidden; use public package exports.";
 
+  const appSource = sourcePackage?.directory.startsWith(join(root, "apps") + sep);
+
   if (
-    sourcePackage?.directory.includes(`${sep}apps${sep}`) &&
-    targetPackage.directory.includes(`${sep}apps${sep}`) &&
+    appSource &&
+    targetPackage.directory.startsWith(join(root, "apps") + sep) &&
     sourcePackage !== targetPackage
   )
     return "Apps cannot depend on other apps.";
-  const destination = sourceModule(target, targetPackage);
 
-  const destinationPath = destination
-    ? relative(targetPackage.directory, destination).split(sep)
-    : [];
+  const targetLayer = sourceLayer(target, targetPackage);
+
+  if (
+    appSource &&
+    sourcePackage === targetPackage &&
+    targetLayer === "client" &&
+    (layer === "domain" || layer === "contracts" || layer === "server")
+  )
+    return "App domain, contracts, and server modules cannot import their app’s client.";
 
   if (
     browser &&
-    !["client", "contracts", "domain", "storage", "styles", "settings", "navigation"].includes(
-      destinationPath[1],
-    )
+    ![
+      "client",
+      "contracts",
+      "domain",
+      "storage",
+      "styles",
+      "settings",
+      "navigation",
+      "account",
+    ].includes(targetLayer)
   )
     return "Browser-safe modules cannot import server or unclassified modules.";
+
+  const source = sourceModule(filename, sourcePackage);
+  const destination = sourceModule(target, targetPackage);
 
   if (
     source &&

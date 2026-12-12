@@ -26,7 +26,7 @@ Vortoj changes, including `migrations/vortoj/`, `e2e/vortoj.spec.ts`,
 
 ## Client reference implementations
 
-Use `src/client/account-model.ts`, `tiles-model.ts`, `room-model.ts`, `lobby-model.ts`,
+Use the shared `shared/src/account/model.ts`, `src/client/tiles-model.ts`, `room-model.ts`, `lobby-model.ts`,
 their command adapters and transition tests as references for the shared client-state
 style. Preserve request/version guards, removal states, stable editor row keys and
 adapter-owned browser operations. See the local architecture for detailed behavior.
