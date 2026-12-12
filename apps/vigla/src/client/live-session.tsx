@@ -107,14 +107,24 @@ export function LiveSession() {
     const transition = update(current, message);
     current = transition.model;
     setModel(current);
-    const kept = keepEntry(drafts.read(parseStoredEntries) ?? [], current, context());
-    drafts.write(kept.length ? kept : null);
 
     for (const command of transition.commands) execute(command);
   }
 
   function execute(command: Command) {
     switch (command.kind) {
+      case "persist-draft": {
+        // Written before the append starts, so a reload in between finds the set.
+        const kept = keepEntry(
+          drafts.read(parseStoredEntries) ?? [],
+          command.sessionId,
+          command.draft,
+        );
+
+        drafts.write(kept.length ? kept : null);
+        break;
+      }
+
       case "append":
         vigla
           .append(command.drafts)
@@ -266,6 +276,13 @@ export function LiveSession() {
     return error.at === at || (at === "end" && !entry()) ? error.text : "";
   };
 
+  /** A sent set that failed to save, waiting apart from the next entry. */
+  const failedSet = () => {
+    const sent = model().submitted;
+
+    return sent?.status.kind === "failed" ? { ...sent, error: sent.status.error } : null;
+  };
+
   const save = (kind: "save-set" | "finish-save") =>
     dispatch({
       kind,
@@ -347,6 +364,45 @@ export function LiveSession() {
               <Show when={!hasSets()}>
                 <Setup selected={running().session.focusTrackIds} />
               </Show>
+              <Show when={failedSet()}>
+                {(failed) => (
+                  <div class="stack confirm" role="alert">
+                    <p>
+                      Set {failed().number} was not saved (
+                      {exerciseName(failed().entry.input.exerciseId)},{" "}
+                      {failed().entry.input.amount.trim() || "no amount"}
+                      {unitOf(failed().entry.input.exerciseId) === "seconds"
+                        ? " s"
+                        : " reps"}).{" "}
+                      {failed().error}
+                    </p>
+                    <div class="row">
+                      <button
+                        type="button"
+                        class="grow"
+                        disabled={busy()}
+                        onClick={() =>
+                          dispatch({
+                            kind: "retry-submitted",
+                            unit: unitOf(failed().entry.input.exerciseId),
+                            session: context(),
+                          })
+                        }
+                      >
+                        Save it again
+                      </button>
+                      <button
+                        type="button"
+                        class="ghost grow"
+                        disabled={busy()}
+                        onClick={() => dispatch({ kind: "drop-submitted" })}
+                      >
+                        Discard set {failed().number}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </Show>
               <Show
                 when={entry()}
                 fallback={
@@ -363,7 +419,9 @@ export function LiveSession() {
                 {(draft) => (
                   <article class="set">
                     <div class="hd">
-                      <h2 class="sec-h">Set {running().sets.length + 1}</h2>
+                      <h2 class="sec-h">
+                        Set {running().sets.length + (model().submitted ? 2 : 1)}
+                      </h2>
                       <Show when={running().sets.length && model().confirm !== "cancel-set"}>
                         <button
                           type="button"

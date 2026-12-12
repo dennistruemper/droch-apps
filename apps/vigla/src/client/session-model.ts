@@ -65,11 +65,27 @@ export type Entry = {
 /** An inline question before something typed is lost or the session ends. */
 export type Confirm = "cancel-set" | "finish" | "discard";
 
+/**
+ * A set sent with Save set, kept apart from the next entry until its append is
+ * stored. It is kept on the device too, so a reload before the append commits
+ * neither loses it nor saves it twice (its set ID tells whether it was stored).
+ */
+export type Submitted = {
+  setId: string;
+  number: number;
+  entry: Entry;
+  /** `failed` waits for Save it again or Discard, without touching the next entry. */
+  status: { kind: "saving" } | { kind: "failed"; error: string };
+};
+
 export type Model = {
+  /** The session this screen enters sets for; null before one is started. */
+  sessionId: string | null;
   /** Focus picked before starting; a running session keeps its own in the log. */
   focus: readonly string[];
   /** The set being entered; null shows "+ Add set". */
   entry: Entry | null;
+  submitted: Submitted | null;
   confirm: Confirm | null;
   /** One append at a time, so a double tap cannot write an event twice. */
   pending: {
@@ -77,8 +93,6 @@ export type Model = {
     action: Action;
     /** Shown once the append is stored. */
     announce: string | null;
-    /** The saved entry, back in place if saving fails. */
-    restore: Entry | null;
   } | null;
   nextRequestId: number;
   /** Shown in the set entry, or next to Finish and Discard. */
@@ -115,10 +129,16 @@ export type Message =
   | { kind: "discard-confirm"; session: SessionContext }
   /** Close the open question and keep everything. */
   | { kind: "keep" }
+  /** Save a set that failed to save again, with its own set ID. */
+  | { kind: "retry-submitted"; unit: ExerciseUnit | null; session: SessionContext }
+  /** Give up a set that failed to save. */
+  | { kind: "drop-submitted" }
   | { kind: "appended"; requestId: number }
   | { kind: "append-failed"; requestId: number; error: string };
 
 export type Command =
+  /** Keep the entry and a submitted set on the device; null removes this session's. */
+  | { kind: "persist-draft"; sessionId: string; draft: StoredEntry | null }
   | { kind: "append"; requestId: number; drafts: EventDraft[] }
   | { kind: "announce"; text: string }
   /**
@@ -149,8 +169,15 @@ const nextEntry = (sets: NonNullable<SessionContext>["sets"]) => {
   return newEntry(previous?.exerciseId, loadInput(previous?.loadKg));
 };
 
-/** A set being entered, kept on the device so a reload or app switch does not lose it. */
-export type StoredEntry = { sessionId: string; entry: Entry };
+/**
+ * A set being entered and a set sent but not yet stored, kept on the device so a
+ * reload or app switch does not lose them.
+ */
+export type StoredEntry = {
+  sessionId: string;
+  entry: Entry | null;
+  submitted?: { setId: string; entry: Entry };
+};
 
 const inputSchema = z.object({
   exerciseId: z.string().max(200),
@@ -160,35 +187,51 @@ const inputSchema = z.object({
   note: z.string().max(limits.note * 2),
 });
 
+const entrySchema = z.object({
+  input: inputSchema,
+  prefillLoad: z.string().max(40),
+  stopwatch: stopwatchSchema,
+  amountTyped: z.boolean(),
+});
+
 const storedEntrySchema = z.object({
   sessionId: z.string().min(1),
-  entry: z.union([
-    z.object({
-      input: inputSchema,
-      prefillLoad: z.string().max(40),
-      stopwatch: stopwatchSchema,
-      amountTyped: z.boolean(),
-    }),
-    // Stored before the entry kept its prefill and stopwatch.
-    inputSchema.transform((input): Entry => ({
-      input,
-      prefillLoad: "",
-      stopwatch: idleStopwatch,
-      amountTyped: !!input.amount.trim(),
-    })),
-  ]),
+  entry: z
+    .union([
+      entrySchema,
+      // Stored before the entry kept its prefill and stopwatch.
+      inputSchema.transform((input): Entry => ({
+        input,
+        prefillLoad: "",
+        stopwatch: idleStopwatch,
+        amountTyped: !!input.amount.trim(),
+      })),
+    ])
+    .nullable(),
+  submitted: z.object({ setId: z.string().min(1).max(200), entry: entrySchema }).optional(),
 });
 
 /** Validate what the device stored; anything else is ignored. */
 export function parseStoredEntry(value: unknown): StoredEntry | null {
   const parsed = storedEntrySchema.safeParse(value);
 
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  const { sessionId, entry, submitted } = parsed.data;
+
+  return { sessionId, entry, ...(submitted ? { submitted } : {}) };
 }
 
-/** What to keep on the device for this session; null removes the stored entry. */
-export function storedEntry(model: Model, session: SessionContext): StoredEntry | null {
-  return session && model.entry ? { sessionId: session.id, entry: model.entry } : null;
+/** What to keep on the device for the model's session; null removes the stored entry. */
+export function storedEntry(model: Model): StoredEntry | null {
+  if (!model.sessionId || (!model.entry && !model.submitted)) return null;
+
+  return {
+    sessionId: model.sessionId,
+    entry: model.entry,
+    ...(model.submitted
+      ? { submitted: { setId: model.submitted.setId, entry: model.submitted.entry } }
+      : {}),
+  };
 }
 
 /** How many sessions keep an unsaved entry on the device; older ones are dropped. */
@@ -209,18 +252,16 @@ export function parseStoredEntries(value: unknown): StoredEntry[] {
 }
 
 /**
- * The stored entries after a change in this session: its entry first, or removed when
+ * The stored entries after a change in one session: its entry first, or removed when
  * it has none. Entries of other sessions stay, so a screen showing no session (or
  * another one) never discards them.
  */
 export function keepEntry(
   stored: StoredEntry[],
-  model: Model,
-  session: SessionContext,
+  sessionId: string,
+  own: StoredEntry | null,
 ): StoredEntry[] {
-  if (!session) return stored;
-  const others = stored.filter((item) => item.sessionId !== session.id);
-  const own = storedEntry(model, session);
+  const others = stored.filter((item) => item.sessionId !== sessionId);
 
   return (own ? [own, ...others] : others).slice(0, keptEntries);
 }
@@ -251,18 +292,49 @@ export const canSave = (entry: Entry | null, unit: ExerciseUnit | null) =>
  * A running session always has a set open: the stored one from before a reload, else
  * one with the previous set's exercise and load. A stale session keeps only a stored
  * entry, so its screen can offer to save it or say that Finish drops it.
+ *
+ * A set that was sent but whose append had not been stored before the reload is in
+ * the log if its set ID is; otherwise it comes back: into the entry when nothing
+ * was typed for the next set, else as a failed set to save again or discard.
  */
 export function init(session: SessionContext, stored: StoredEntry | null = null): Model {
-  const restored = session && stored?.sessionId === session.id ? stored.entry : null;
+  const restored = session && stored?.sessionId === session.id ? stored : null;
+  const sent = restored?.submitted;
+  const lost = sent && !session?.sets.some((set) => set.id === sent.setId) ? sent : null;
+  const entry = restored?.entry ?? (session && !session.stale ? nextEntry(session.sets) : null);
+  const number = (session?.sets.length ?? 0) + 1;
 
-  return {
+  const base: Model = {
+    sessionId: session?.id ?? null,
     focus: [],
-    entry: restored ?? (session && !session.stale ? nextEntry(session.sets) : null),
+    entry,
+    submitted: null,
     confirm: null,
     pending: null,
     nextRequestId: 1,
     error: null,
   };
+
+  if (!lost) return base;
+
+  return hasInput(restored?.entry ?? null)
+    ? {
+        ...base,
+        submitted: {
+          setId: lost.setId,
+          number,
+          entry: lost.entry,
+          status: { kind: "failed", error: "It was not saved before the app closed." },
+        },
+      }
+    : {
+        ...base,
+        entry: lost.entry,
+        error: {
+          at: "entry",
+          text: "This set was not saved before the app closed. Save it again.",
+        },
+      };
 }
 
 const toggled = (ids: readonly string[], id: string) =>
@@ -285,7 +357,32 @@ function stopped(entry: Entry, now: number): Entry {
   };
 }
 
+/**
+ * The pure transition, plus a `persist-draft` command (before any append) whenever
+ * the entry or the submitted set changed, so the device copy never lags behind.
+ */
 export function update(model: Model, message: Message): Transition {
+  const next = step(model, message);
+  const sessionId = next.model.sessionId ?? model.sessionId;
+
+  if (
+    !sessionId ||
+    (next.model.entry === model.entry &&
+      next.model.submitted === model.submitted &&
+      next.model.sessionId === model.sessionId)
+  )
+    return next;
+
+  return {
+    model: next.model,
+    commands: [
+      { kind: "persist-draft", sessionId, draft: storedEntry(next.model) },
+      ...next.commands,
+    ],
+  };
+}
+
+function step(model: Model, message: Message): Transition {
   const unchanged: Transition = { model, commands: [] };
 
   const fail = (at: "entry" | "end", text: string, patch: Partial<Model> = {}): Transition => ({
@@ -298,13 +395,12 @@ export function update(model: Model, message: Message): Transition {
     drafts: EventDraft[],
     announce: string | null = null,
     patch: Partial<Model> = {},
-    restore: Entry | null = null,
   ): Transition => ({
     model: {
       ...model,
       confirm: null,
       ...patch,
-      pending: { requestId: model.nextRequestId, action, announce, restore },
+      pending: { requestId: model.nextRequestId, action, announce },
       nextRequestId: model.nextRequestId + 1,
       error: null,
     },
@@ -370,17 +466,22 @@ export function update(model: Model, message: Message): Transition {
       // Only one session runs at a time; the projection is read at the tap.
       if (model.pending || message.session) return unchanged;
 
-      return append("start", [
-        {
-          type: "training.session-started",
-          payload: {
-            sessionId: message.sessionId,
-            ...(model.focus.length
-              ? { focusTrackIds: model.focus.slice(0, limits.plannedTracks) }
-              : {}),
+      return append(
+        "start",
+        [
+          {
+            type: "training.session-started",
+            payload: {
+              sessionId: message.sessionId,
+              ...(model.focus.length
+                ? { focusTrackIds: model.focus.slice(0, limits.plannedTracks) }
+                : {}),
+            },
           },
-        },
-      ]);
+        ],
+        null,
+        { sessionId: message.sessionId },
+      );
 
     case "add-set": {
       const session = message.session;
@@ -467,19 +568,20 @@ export function update(model: Model, message: Message): Transition {
 
       if (session.stale)
         return fail("entry", "This session was left open. Finish or discard it first.");
+
+      if (model.submitted)
+        return fail("entry", `Save set ${model.submitted.number} again or discard it first.`);
       const { entry, number, checked } = checkedSet(message, session);
 
       if (!checked.ok) return fail("entry", checked.error, { entry });
 
       // The next set opens at once with the same exercise and load, so the amount
-      // field keeps focus (and a phone its keyboard) while the set is stored.
-      const saving = append(
-        "save-set",
-        checked.value,
-        `Set ${number} saved`,
-        { entry: newEntry(entry.input.exerciseId, entry.input.load) },
-        entry,
-      );
+      // field keeps focus (and a phone its keyboard) while the set is stored. The
+      // sent set stays apart, on the device too, until its append is stored.
+      const saving = append("save-set", checked.value, `Set ${number} saved`, {
+        entry: newEntry(entry.input.exerciseId, entry.input.load),
+        submitted: { setId: message.setId, number, entry, status: { kind: "saving" } },
+      });
 
       return {
         ...saving,
@@ -487,10 +589,45 @@ export function update(model: Model, message: Message): Transition {
       };
     }
 
+    case "retry-submitted": {
+      const session = message.session;
+      const sent = model.submitted;
+
+      if (model.pending || !session || sent?.status.kind !== "failed") return unchanged;
+
+      const checked = setEvents(
+        sent.entry.input,
+        message.unit,
+        { setId: sent.setId, sessionId: session.id },
+        `Set ${sent.number}: `,
+      );
+
+      if (!checked.ok)
+        return {
+          model: {
+            ...model,
+            submitted: { ...sent, status: { kind: "failed", error: checked.error } },
+          },
+          commands: [],
+        };
+
+      return append("save-set", checked.value, `Set ${sent.number} saved`, {
+        submitted: { ...sent, status: { kind: "saving" } },
+      });
+    }
+
+    case "drop-submitted":
+      return model.submitted?.status.kind === "failed" && !model.pending
+        ? { model: { ...model, submitted: null }, commands: [] }
+        : unchanged;
+
     case "finish": {
       const session = message.session;
 
       if (model.pending || !session) return unchanged;
+
+      if (model.submitted)
+        return fail("end", `Save set ${model.submitted.number} again or discard it first.`);
 
       // A session left open ends at its last set; the set typed back then is dropped,
       // which its screen says beforehand.
@@ -512,6 +649,9 @@ export function update(model: Model, message: Message): Transition {
       const session = message.session;
 
       if (model.pending || !session || !model.entry) return unchanged;
+
+      if (model.submitted)
+        return fail("end", `Save set ${model.submitted.number} again or discard it first.`);
 
       if (!session.stale && model.confirm !== "finish") return unchanged;
       const { entry, number, checked } = checkedSet(message, session);
@@ -563,17 +703,37 @@ export function update(model: Model, message: Message): Transition {
       const pending = model.pending;
 
       if (pending?.requestId !== message.requestId) return unchanged;
+      const sent = pending.action === "save-set" ? model.submitted : null;
+
+      // Nothing typed for the next set yet: the set that failed comes back into the
+      // entry for another try. Otherwise it waits apart, so the new input stays.
+      if (sent && !hasInput(model.entry))
+        return {
+          model: {
+            ...model,
+            pending: null,
+            entry: sent.entry,
+            submitted: null,
+            error: { at: "entry", text: message.error },
+          },
+          commands: [],
+        };
+
+      if (sent)
+        return {
+          model: {
+            ...model,
+            pending: null,
+            submitted: { ...sent, status: { kind: "failed", error: message.error } },
+          },
+          commands: [],
+        };
 
       return {
         model: {
           ...model,
           pending: null,
-          // The set that failed to save comes back for another try.
-          entry: pending.restore ?? model.entry,
-          error: {
-            at: pending.action === "save-set" ? "entry" : "end",
-            text: message.error,
-          },
+          error: { at: pending.action === "save-set" ? "entry" : "end", text: message.error },
         },
         commands: [],
       };
@@ -588,7 +748,6 @@ function finishAt(
     drafts: EventDraft[],
     announce: string | null,
     patch?: Partial<Model>,
-    restore?: Entry | null,
   ) => Transition,
   session: NonNullable<SessionContext>,
   end: string | number,
@@ -622,12 +781,13 @@ function stored(model: Model, done: NonNullable<Model["pending"]>): Transition {
         commands: announce,
       };
     case "focus":
-    case "save-set":
       return { model, commands: announce };
+    case "save-set":
+      return { model: { ...model, submitted: null }, commands: announce };
     case "finish":
     case "discard":
       return {
-        model: { ...model, entry: null, confirm: null },
+        model: { ...model, entry: null, submitted: null, confirm: null },
         commands: [...announce, { kind: "leave" }],
       };
   }

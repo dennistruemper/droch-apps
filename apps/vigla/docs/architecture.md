@@ -187,8 +187,12 @@ with and an optional stopwatch), one open question (cancel the set, finish with 
 half-entered set, discard the session) and one pending append. Start, Save set, a
 focus change, Finish and Discard each append at once; a double tap or a stale
 completion changes nothing, and Finish announces the length and returns to Training.
-Save set opens the next entry (same exercise and load) at once and keeps the saved
-one to restore if the append fails; its `focus-amount` command renders with `flush()`
+Save set opens the next entry (same exercise and load) at once and keeps the sent
+set apart (`submitted`, with its set ID) until the append is stored; a failure puts
+it back into an untouched entry or keeps it for Save it again / Discard. Every change
+of the entry or the sent set emits a `persist-draft` command before any append, which
+the adapter writes to `localStorage`, and `init` drops a stored sent set whose ID the
+log already has; its `focus-amount` command renders with `flush()`
 and focuses the amount inside the tap, so iOS keeps the keyboard. Changing a chosen
 exercise clears the entry (`withExercise` in `set-events.ts`, also used by past-session
 rows). A stale session's screen can save the typed set and finish at the last set.
@@ -324,7 +328,8 @@ connection.
   focused in the same tap, clearing everything typed when the exercise changes,
   failed and stale completions, Cancel asking only after real input, the set
   stopwatch filling untyped seconds, resuming after a reload with the stored entry of
-  the same session only, a session ended elsewhere or left open, finishing with its
+  the same session only, a sent set kept on the device until stored and restored or
+  dropped after a reload by its set ID, a failed set kept apart from typed input, a session ended elsewhere or left open, finishing with its
   length, asking about a half-entered set and saving or discarding it, finishing a
   stale session at its last set with or without its typed set, discard), the
   past-session form (restore after a reload, exercise change), session paging,

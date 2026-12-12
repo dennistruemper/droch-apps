@@ -567,7 +567,14 @@ holds one entry per session (the five most recent): a screen showing no session 
 another one never removes them. Edits of a completed test day are not kept as
 drafts. They are not events
 and never sync. The set entry is removed when it is saved or cancelled, the
-past-session form when it is saved or discarded. A test-day edit of a recorded result
+past-session form when it is saved or discarded. A set sent with Save set stays in
+the slot, with its set ID and apart from the next entry, until its append is stored.
+After a reload the log decides: a set ID that is there was stored and is dropped
+from the slot (never saved twice); one that is not comes back into the next entry
+when nothing was typed there yet. When the next set was already typed (also when
+the append fails), the unsaved set waits above the entry with **Save it again**
+(same set ID) and **Discard set N**; the next set and Finish wait until it is
+resolved. A test-day edit of a recorded result
 names the result version it started from and is restored only while that version is
 still the latest, so a correction synced meanwhile wins; all test-day drafts are
 removed when the day is completed. A stopwatch stores its start time, so it runs on.

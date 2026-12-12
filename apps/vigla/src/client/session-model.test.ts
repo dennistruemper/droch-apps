@@ -7,11 +7,22 @@ import {
   parseStoredEntries,
   parseStoredEntry,
   storedEntry,
-  update,
+  update as transition,
+  type Command,
   type Message,
   type Model,
   type SessionContext,
 } from "./session-model.ts";
+
+/** The transition without its `persist-draft` commands, which have their own tests. */
+function update(model: Model, message: Message) {
+  const next = transition(model, message);
+
+  return {
+    model: next.model,
+    commands: next.commands.filter((command) => command.kind !== "persist-draft"),
+  };
+}
 
 const running = (patch: Partial<NonNullable<SessionContext>> = {}): SessionContext => ({
   id: "s1",
@@ -29,9 +40,9 @@ const saved = (id: string, exerciseId: string, loadKg: number | null, loggedAt: 
   loggedAt,
 });
 
-/** Apply messages in order and collect every command. */
+/** Apply messages in order and collect every command except `persist-draft`. */
 function run(model: Model, ...messages: Message[]) {
-  const commands = [];
+  const commands: Command[] = [];
 
   for (const message of messages) {
     const transition = update(model, message);
@@ -488,7 +499,7 @@ describe("the set being entered survives a reload", () => {
     ).model;
 
     // The adapter stores it as JSON and validates it when reading it back.
-    const stored = parseStoredEntry(JSON.parse(JSON.stringify(storedEntry(typed, session))));
+    const stored = parseStoredEntry(JSON.parse(JSON.stringify(storedEntry(typed))));
     expect(init(session, stored).entry).toEqual(typed.entry);
     expect(init(running({ id: "other" }), stored).entry?.input).toMatchObject({ rpe: "" });
     expect(init(null, stored).entry).toBeNull();
@@ -501,18 +512,22 @@ describe("the set being entered survives a reload", () => {
   it("ignores stored values of the wrong shape and clears the slot when nothing is entered", () => {
     expect(parseStoredEntry({ sessionId: "s1", entry: { amount: 8 } })).toBeNull();
     expect(parseStoredEntry("broken")).toBeNull();
-    expect(storedEntry(update(init(session), { kind: "cancel-set" }).model, session)).toBeNull();
-    expect(storedEntry(init(session), null)).toBeNull();
+    expect(storedEntry(update(init(session), { kind: "cancel-set" }).model)).toBeNull();
+    expect(storedEntry(init(null))).toBeNull();
   });
 
   it("keeps entries per session, so another session or none never drops them", () => {
     const typed = update(init(session), { kind: "input", field: "rpe", text: "8" }).model;
     const other = running({ id: "s2" });
-    const stored = keepEntry([], typed, session);
+    const stored = keepEntry([], "s1", storedEntry(typed));
 
-    // A screen with no session, or with another one and nothing typed, leaves it alone.
-    expect(keepEntry(stored, init(null), null)).toEqual(stored);
-    const both = keepEntry(stored, update(init(other), { kind: "cancel-set" }).model, other);
+    // Another session with nothing typed leaves it alone.
+    const both = keepEntry(
+      stored,
+      "s2",
+      storedEntry(update(init(other), { kind: "cancel-set" }).model),
+    );
+
     expect(both.map((item) => item.sessionId)).toEqual(["s1"]);
 
     const restored = parseStoredEntries(JSON.parse(JSON.stringify(both)));
@@ -523,12 +538,133 @@ describe("the set being entered survives a reload", () => {
       ).entry,
     ).toEqual(typed.entry);
     // Clearing this session's entry removes only its own.
-    const withOther = keepEntry(both, init(other), other);
-    const cleared = keepEntry(withOther, { ...typed, entry: null }, session);
+    const withOther = keepEntry(both, "s2", storedEntry(init(other)));
+    const cleared = keepEntry(withOther, "s1", storedEntry({ ...typed, entry: null }));
     expect(cleared.map((item) => item.sessionId)).toEqual(["s2"]);
     // A single entry from before entries were kept per session still restores.
-    expect(parseStoredEntries(storedEntry(typed, session))).toHaveLength(1);
+    expect(parseStoredEntries(storedEntry(typed))).toHaveLength(1);
     expect(parseStoredEntries([{ sessionId: "s1", entry: { amount: 8 } }])).toEqual([]);
+  });
+});
+
+describe("a sent set is kept until it is stored", () => {
+  const session = running({ sets: [saved("x", "e1", 5, "2026-12-10T18:10:00+01:00")] });
+
+  const sent = () =>
+    transition(
+      update(init(session), { kind: "input", field: "amount", text: "8" }).model,
+      save(session, "reps", "set-2"),
+    );
+
+  it("keeps the sent set on the device apart from the next entry, before the append", () => {
+    const { model, commands } = sent();
+
+    expect(commands[0]).toEqual({
+      kind: "persist-draft",
+      sessionId: "s1",
+      draft: {
+        sessionId: "s1",
+        entry: model.entry,
+        submitted: {
+          setId: "set-2",
+          entry: expect.objectContaining({ input: expect.objectContaining({ amount: "8" }) }),
+        },
+      },
+    });
+    expect(commands[1]).toMatchObject({ kind: "append" });
+
+    // Once stored, only the next entry stays on the device.
+    const done = transition(model, { kind: "appended", requestId: 1 });
+    expect(done.commands[0]).toEqual({
+      kind: "persist-draft",
+      sessionId: "s1",
+      draft: { sessionId: "s1", entry: model.entry },
+    });
+  });
+
+  it("brings a failed set back into an untouched next entry", () => {
+    const failed = update(sent().model, {
+      kind: "append-failed",
+      requestId: 1,
+      error: "Disk full",
+    });
+
+    expect(failed.model).toMatchObject({
+      submitted: null,
+      entry: { input: { amount: "8" } },
+      error: { at: "entry", text: "Disk full" },
+    });
+  });
+
+  it("keeps a failed set apart when the next set was already typed, until saved again or discarded", () => {
+    const typing = update(sent().model, { kind: "input", field: "amount", text: "6" }).model;
+
+    const failed = update(typing, {
+      kind: "append-failed",
+      requestId: 1,
+      error: "Disk full",
+    }).model;
+
+    expect(failed.entry?.input.amount).toBe("6");
+    expect(failed.submitted).toMatchObject({
+      setId: "set-2",
+      number: 2,
+      status: { kind: "failed", error: "Disk full" },
+    });
+
+    // The next set and Finish wait until the failed one is resolved.
+    expect(update(failed, save(session, "reps", "set-3")).commands).toEqual([]);
+    expect(update(failed, { kind: "finish", now: T, session }).commands).toEqual([]);
+
+    const again = update(failed, { kind: "retry-submitted", unit: "reps", session });
+    expect(again.commands).toEqual([
+      {
+        kind: "append",
+        requestId: 2,
+        drafts: [
+          {
+            type: "training.set-logged",
+            payload: { setId: "set-2", sessionId: "s1", exerciseId: "e1", reps: 8, loadKg: 5 },
+          },
+        ],
+      },
+    ]);
+    expect(update(again.model, { kind: "appended", requestId: 2 }).model).toMatchObject({
+      submitted: null,
+      entry: { input: { amount: "6" } },
+    });
+
+    const dropped = update(failed, { kind: "drop-submitted" }).model;
+    expect(dropped).toMatchObject({ submitted: null, entry: { input: { amount: "6" } } });
+  });
+
+  it("after a reload, keeps a sent set that was stored and restores one that was not", () => {
+    const stored = parseStoredEntry(JSON.parse(JSON.stringify(storedEntry(sent().model))));
+
+    // The append committed: the set is in the log, nothing is saved twice.
+    const committed = running({
+      sets: [...session!.sets, saved("set-2", "e1", 5, "2026-12-10T18:20:00+01:00")],
+    });
+
+    expect(init(committed, stored)).toMatchObject({ submitted: null, error: null });
+    expect(init(committed, stored).entry?.input.amount).toBe("");
+
+    // It did not: the set comes back into the untouched next entry.
+    expect(init(session, stored)).toMatchObject({
+      submitted: null,
+      entry: { input: { amount: "8" } },
+    });
+
+    // With the next set typed, it waits apart instead of replacing that input.
+    const typed = update(sent().model, { kind: "input", field: "amount", text: "6" }).model;
+
+    const restored = init(
+      session,
+      parseStoredEntry(JSON.parse(JSON.stringify(storedEntry(typed)))),
+    );
+
+    expect(restored.entry?.input.amount).toBe("6");
+    expect(restored.submitted).toMatchObject({ setId: "set-2", status: { kind: "failed" } });
   });
 });
 
