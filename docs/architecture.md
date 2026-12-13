@@ -35,8 +35,9 @@ this stays within the requested 05:30 cutoff. Routine updates wait
 three days, with a matching pnpm resolution cooldown for direct and transitive
 packages. Renovate requires release timestamps; vulnerability-fix PRs bypass its
 delay, while pnpm still enforces the repository installation policy. Renovate
-squash-merges stable patch/minor updates after passing checks and rebasing onto
-current `main`; major, prerelease/pre-1.0 and vulnerability updates stay manual.
+batches stable patch/minor updates (except the Node toolchain) into one PR and
+squash-merges it after passing checks and rebasing onto current `main`; major,
+prerelease/pre-1.0, Node Docker-tag and vulnerability updates stay manual.
 It does not enable GitHub-wide auto-merge.
 
 Vitest uses the matching V8 coverage provider. `pnpm check` collects unit/integration

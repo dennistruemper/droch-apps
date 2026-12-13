@@ -35,8 +35,18 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   existing exact-version exclusion for `@types/node@24.19.1` remains; do not add broad package exclusions.
   The delay gives malicious releases time to be detected; it cannot guarantee
   safety, and timestamp reliability depends on the registry/datasource.
-- At most three routine PRs are open, with at most two created per hour. The
+- At most five routine PRs are open, with at most two created per hour. The
   Dependency Dashboard shows pending updates.
+- Every automerge-eligible update except the Node toolchain shares one
+  `stable dependency updates` PR (`renovate/stable-updates`). With the strict
+  up-to-date branch rule, Renovate can merge only one branch per run, and the hosted
+  app runs about once inside the merge window. Batching lets one overnight run merge
+  every mature update after a single combined CI run. The batch is not updated from
+  01:00 through 04:59 (`schedule` with `updateNotScheduled: false`), so a release
+  maturing during the window cannot replace the merge with a rebase. It has the
+  highest PR priority so manual PRs cannot use up its slot. A failing update blocks
+  the whole batch: fix it in the branch, or ignore that version through the
+  Dependency Dashboard or a temporary package rule.
 - Renovate automatically squash-merges patch/minor updates from stable versions
   (1.0.0 and above), after passing status checks and check runs and once the branch
   is up to date with `main`. Both old and new values must be plain

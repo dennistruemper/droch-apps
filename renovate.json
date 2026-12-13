@@ -6,7 +6,7 @@
   "dependencyDashboard": {
     "enabled": true
   },
-  "prConcurrentLimit": 3,
+  "prConcurrentLimit": 5,
   "prHourlyLimit": 2,
   "automerge": false,
   "enabledManagers": ["npm", "mise", "dockerfile", "github-actions", "custom.regex"],
@@ -66,6 +66,18 @@
       "matchCurrentVersion": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/",
       "automerge": true,
       "matchNewValue": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/"
+    },
+    {
+      "description": "Batch every automerge-eligible update into one PR so a single overnight Renovate run merges all mature updates. Node stays with its manual Docker-tag group. The batch is not updated during the merge window, so late-maturing releases cannot replace a merge with a rebase.",
+      "matchPackageNames": ["!node", "!@types/node"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/",
+      "matchNewValue": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/",
+      "groupName": "stable dependency updates",
+      "groupSlug": "stable-updates",
+      "prPriority": 10,
+      "schedule": ["* 0,5-23 * * *"],
+      "updateNotScheduled": false
     }
   ],
   "minimumReleaseAge": "3 days",

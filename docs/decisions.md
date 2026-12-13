@@ -515,6 +515,24 @@ three-day release-age protection, PR limits and merge eligibility rules; actiona
 vulnerability alerts continue to bypass the routine Renovate cooldown and remain
 manual.
 
+### Nightly batched Renovate merges — 2026-12-13
+
+The user expects more than one dependency update to merge per night when several
+are waiting. With strict up-to-date checks, Renovate merges one branch per run and
+must rebase and re-test every other branch afterwards; the hosted app runs about
+once inside the merge window, so at most one update merged per night. Two manual
+PRs also held two of the three PR slots, leaving one automergeable PR at a time.
+
+Put every automerge-eligible stable patch/minor update except the Node toolchain
+into one `stable dependency updates` PR, so a single overnight run merges all mature
+updates after one combined CI run. The batch is not updated from 01:00 to 04:59
+(`schedule` with `updateNotScheduled: false`), so a release maturing during the window
+cannot turn the merge into a rebase. Node and `@types/node` stay in their own group,
+which remains manual because the Docker tag has a variant suffix. Raise the open-PR
+limit to five and prioritise the batch PR so manual PRs cannot block it. One failing
+update blocks the batch until fixed or excluded. Keep the merge window, the cooldown,
+the strict branch rule and Renovate-driven merging.
+
 ## Playwright accessibility audit — 2026-11-22
 
 Use axe as a development-only dependency within Playwright, reusing actual browser
