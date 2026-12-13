@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import * as v from "valibot";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createRoutes as pokerRoutes } from "@repo/poker/server";
 import { createRoutes as vortojRoutes } from "@repo/vortoj/server";
@@ -55,7 +55,7 @@ async function fixture(id: "poker" | "vortoj" | "kunludo") {
 
     if (response.status !== 201) throw new Error(await response.text());
     cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
-    path = `/rooms/${z.object({ id: z.string() }).parse(await response.json()).id}/events`;
+    path = `/rooms/${v.parse(v.object({ id: v.string() }), await response.json()).id}/events`;
   }
 
   return {
