@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-theme="paper" data-booting>
+  <head>
+    <meta charset="utf-8" />
+    <script>
+      // Apply the saved theme before the first paint, so a dark theme never flashes
+      // light. It repeats the shared settings (`@repo/shared/settings`): the theme list,
+      // the storage keys, the custom palette with its font and colour scheme, and the
+      // app's default themes. `apps/vigla/test/theme-script.test.ts` runs it against
+      // the shared module, so the two cannot drift apart. The app applies it again.
+      (function () {
+        var root = document.documentElement;
+        var known = ["paper", "antique-paper", "ink", "gamegirl", "ocean"];
+        var defaults = { light: "paper", dark: "ink" };
+        var fonts = {
+          sans: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+          serif: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
+          mono: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
+        };
+        function color(value) {
+          return typeof value === "string" && /^#[a-f0-9]{6}$/i.test(value);
+        }
+        function scheme(background) {
+          var luminance = 0;
+          var weights = [0.2126, 0.7152, 0.0722];
+          for (var index = 0; index < 3; index++) {
+            var value = parseInt(background.slice(1 + index * 2, 3 + index * 2), 16) / 255;
+            value = value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+            luminance += value * weights[index];
+          }
+          return luminance < 0.179 ? "dark" : "light";
+        }
+        try {
+          var dark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+          var saved = localStorage.getItem("droch:vigla:theme");
+          var custom = null;
+          if (saved === "custom") {
+            try {
+              custom = JSON.parse(localStorage.getItem("droch:vigla:custom-theme") || "null");
+            } catch (error) {
+              custom = null;
+            }
+            if (!custom || !color(custom.background) || !color(custom.foreground)) custom = null;
+          }
+          if (custom) {
+            root.dataset.theme = "custom";
+            root.style.setProperty("--color-bg", custom.background);
+            root.style.setProperty("--color-fg", custom.foreground);
+            root.style.setProperty(
+              "--font-body",
+              Object.prototype.hasOwnProperty.call(fonts, custom.font)
+                ? fonts[custom.font]
+                : fonts.sans,
+            );
+            root.style.colorScheme = scheme(custom.background);
+          } else if (known.indexOf(saved) >= 0) root.dataset.theme = saved;
+          else root.dataset.theme = dark ? defaults.dark : defaults.light;
+        } catch (error) {
+          // Without storage the app applies the system theme once it starts.
+        }
+      })();
+    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content="Track movement and strength goals with regular test days." />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111111" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="/vigla/manifest.webmanifest" />
+    <link rel="icon" href="/vigla/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/vigla/icons/apple-touch-icon.png" />
+    <title>Vigla · Droch apps</title>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/client/index.tsx"></script>
+  </body>
+</html>

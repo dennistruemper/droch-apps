@@ -42,7 +42,13 @@ describe("HTTP composition", () => {
     }
 
     expect(await (await app.request("/")).text()).not.toContain("observo");
-    expect(databaseDefinitions.map(({ id }) => id)).toEqual(["auth", "kunludo", "poker", "vortoj"]);
+    expect(databaseDefinitions.map(({ id }) => id)).toEqual([
+      "auth",
+      "kunludo",
+      "poker",
+      "vortoj",
+      "vigla",
+    ]);
   });
   it("serves Schlezaz without calling the database options provider", async () => {
     const composed = createApplication({

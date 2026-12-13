@@ -11,6 +11,7 @@ beforeAll(async () => {
   await mkdir(resolve(root, "dist/client/poker/assets"), { recursive: true });
   await writeFile(resolve(root, "dist/client/poker/index.html"), "<h1>Poker</h1>");
   await writeFile(resolve(root, "dist/client/poker/assets/app.js"), "console.log('poker')");
+  await writeFile(resolve(root, "dist/client/poker/manifest.webmanifest"), "{}");
   await writeFile(resolve(root, "secret.txt"), "private");
 });
 
@@ -26,6 +27,10 @@ describe("frontend serving", () => {
       "text/javascript; charset=utf-8",
     );
     expect(await read("poker", "/poker/assets/nope.js")).toBeNull();
+    // Browsers only install web app manifests served with their own media type.
+    expect((await read("poker", "/poker/manifest.webmanifest"))?.contentType).toBe(
+      "application/manifest+json",
+    );
   });
   it.each([
     "/poker/%2e%2e/%2e%2e/secret.txt",

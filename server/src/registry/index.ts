@@ -8,12 +8,14 @@ import { appDefinition as avantago } from "@repo/avantago/contracts";
 import { appDefinition as schlezaz } from "@repo/schlezaz/contracts";
 import { appDefinition as poker, createRoutes as createPokerRoutes } from "@repo/poker/server";
 import { appDefinition as words, createRoutes as createWordsRoutes } from "@repo/vortoj/server";
+import { appDefinition as vigla, createRoutes as createViglaRoutes } from "@repo/vigla/server";
 
 // The only application registration list. Build, development, and HTTP mounting use it.
 export const applications = [
   { ...kunludo, createRoutes: createKunludoRoutes },
   { ...poker, createRoutes: createPokerRoutes },
   { ...words, createRoutes: createWordsRoutes },
+  { ...vigla, createRoutes: createViglaRoutes },
   schlezaz,
   enigmo,
   avantago,
@@ -44,7 +46,9 @@ export const databaseDefinitions = [
 
 import type { PokerOptions } from "@repo/poker/server";
 import type { VortojOptions } from "@repo/vortoj/server";
+import type { ViglaOptions } from "@repo/vigla/server";
 
 export type ApplicationOptions = PokerOptions &
   Pick<VortojOptions, "resolveUser"> &
+  Pick<ViglaOptions, "renewSession"> &
   Pick<KunludoOptions, "joinSecret" | "sendMail" | "deliveryAddress">;

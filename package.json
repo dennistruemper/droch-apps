@@ -44,6 +44,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "drizzle-kit": "0.31.11",
     "esbuild": "0.28.2",
+    "fake-indexeddb": "6.2.8",
     "istanbul-lib-coverage": "3.2.2",
     "istanbul-lib-report": "3.0.1",
     "istanbul-lib-source-maps": "5.0.6",

@@ -91,6 +91,7 @@ add an app-local `AGENTS.md` and link it here; keep shared policy in the root do
 - Public APIs are explicit exports. An `index.ts` is an API convention, not enforcement.
 - Enforce boundaries with package exports and Oxlint, including relative-path bypasses.
 - Forbid frontend imports of server code, including inside the same app package.
+- Keep an app’s domain, contracts, and server modules independent of its client code.
 - Approved public subpaths such as an app's `server` or `contracts` are allowed;
   arbitrary internal subpaths are not.
 - Apps use the public auth API and stable user IDs; do not query the auth file

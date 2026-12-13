@@ -3,6 +3,26 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Vigla's shared changes — 2026-12-13
+
+Vigla, an offline-first PWA, needed three changes outside its package; its own
+decisions are in [Vigla's decisions](../apps/vigla/docs/decisions.md).
+
+- **Service-worker build step.** An optional `serviceWorker` field on the app
+  definition makes `tooling/build.ts` bundle the worker with esbuild after the Vite
+  build and inject the precache list and build ID. Workbox and `vite-plugin-pwa`
+  were rejected as more machinery than one small worker needs.
+- **Shared account module.** The email-code sign-in flow moved from Vortoj into the
+  browser-safe `@repo/shared/account`, covered by the boundary rules. A successful
+  sign-out in any app is recorded in `localStorage` (`droch:auth:signed-out`), so an
+  app that opens offline with a cached user drops it after a sign-out elsewhere on
+  the origin.
+- **Sliding sessions.** The shared auth service can renew a session once less than
+  half of its 30-day lifetime remains. Only Vigla's sync uses it, but the cookie is
+  shared, so a session kept alive by Vigla stays valid in every app; someone who never
+  uses Vigla still signs in every 30 days. Per-app cookies were rejected because each
+  app would need its own sign-in. Fixed sessions remain the fallback.
+
 ## Remove redundant CI setup — 2026-11-23
 
 The owner observed that PR #35 took roughly a minute longer than neighboring
@@ -150,6 +170,7 @@ Read only the app documentation relevant to the task:
 - [Schlezaz](../apps/schlezaz/AGENTS.md)
 - [Enigmo](../apps/enigmo/AGENTS.md)
 - [Kunludo](../apps/kunludo/AGENTS.md)
+- [Vigla](../apps/vigla/AGENTS.md)
 
 ## Tradeoffs accepted
 
@@ -180,6 +201,8 @@ not additional fixed product requirements.
 - Exact dependencies and lockfile are recorded with Node 24.21.0 and pnpm 11.25.0
   tool pins. Solid 2 RC, the official Vite plugin, and Router 2 are verified together.
 - Hono, Zod, strict TypeScript, Oxlint, Oxfmt, Vitest, and Playwright are implemented.
+- Oxlint enforces independence from the app UI for domain, contracts, and server
+  modules. Shared rules and server routes can then load without browser code.
 - Drochsign uses a reviewed vendored snapshot with integration overrides in a separate
   file. Updates are explicit; builds never fetch a moving branch.
 - `pnpm dev` generates an ignored Compose override and runtime settings per checkout.
@@ -213,8 +236,10 @@ editor exposes background and foreground colors to match Drochsign's two-color d
 The first Custom selection copies the active preset's colors and font family. Edits preview immediately
 and persist per app in browser storage; switching presets keeps the customization saved.
 A Use app default button restores each app's default theme. Stored colors must be six-digit
-hex values; malformed preferences fall back to white/near-black. Native controls follow
-the background's light/dark scheme.
+hex values. A Custom choice without a valid stored palette falls back to System (the
+app's light or dark default), so a broken palette never shows light colours in dark mode
+(changed with Vigla's pre-paint theme script, which must apply the same result). Native
+controls follow the background's light/dark scheme.
 
 The user requested font customization on 2026-10-04. Custom themes offer system
 sans-serif, serif, and monospace using local font stacks, with no font downloads.
