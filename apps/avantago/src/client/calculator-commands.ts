@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createAppStorage } from "@repo/shared/storage";
 import { emptyDraft, savedSchema } from "../domain/index.ts";
 import type { Command, Message } from "./calculator-model.ts";
@@ -20,11 +21,11 @@ export function execute(command: Command): Message | null {
     const raw = storage.get("calculator");
 
     if (raw === null) return { kind: "loaded", draft: emptyDraft(), warning: "" };
-    const saved = savedSchema.safeParse(JSON.parse(raw));
+    const saved = v.safeParse(savedSchema, JSON.parse(raw));
 
     if (!saved.success) throw new Error("Invalid save");
 
-    return { kind: "loaded", draft: saved.data.draft, warning: "" };
+    return { kind: "loaded", draft: saved.output.draft, warning: "" };
   } catch {
     return command.kind === "load"
       ? {

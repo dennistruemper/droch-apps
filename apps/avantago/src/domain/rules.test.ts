@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { emptyDraft, handicap, pairing, rating, savedSchema, schedule } from "./index.ts";
 
@@ -106,7 +107,7 @@ describe("Kreispokal Vorgabe", () => {
 
 /** The parsed save, or undefined when it is rejected. */
 function readSave(value: unknown) {
-  const result = savedSchema.safeParse(value);
+  const result = v.safeParse(savedSchema, value);
 
-  return result.success ? result.data : undefined;
+  return result.success ? result.output : undefined;
 }

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 
 export const slots = ["A", "B", "C", "X", "Y", "Z"] as const;
 export const teamNames = ["Heim", "Gast"] as const;
@@ -19,14 +19,24 @@ export const schedule = [
 export const pairs = ["01", "02", "12"] as const;
 export const pairIndices = { "01": [0, 1], "02": [0, 2], "12": [1, 2] } as const;
 
-export const draftSchema = z.object({
-  players: z.array(z.object({ name: z.string().max(64), rating: z.string().max(5) })).length(6),
-  doubles: z.tuple([z.enum(pairs).nullable(), z.enum(pairs).nullable()]),
+const doubleSchema = v.nullable(v.picklist(pairs));
+
+export const draftSchema = v.object({
+  players: v.pipe(
+    v.array(
+      v.object({
+        name: v.pipe(v.string(), v.maxLength(64)),
+        rating: v.pipe(v.string(), v.maxLength(5)),
+      }),
+    ),
+    v.length(6),
+  ),
+  doubles: v.strictTuple([doubleSchema, doubleSchema]),
 });
 
-export type Draft = z.infer<typeof draftSchema>;
+export type Draft = v.InferOutput<typeof draftSchema>;
 
-export const savedSchema = z.object({ version: z.literal(1), draft: draftSchema });
+export const savedSchema = v.object({ version: v.literal(1), draft: draftSchema });
 
 export type Side = 0 | 1;
 
