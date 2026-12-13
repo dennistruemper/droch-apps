@@ -10,6 +10,7 @@
     "@repo/shared": "workspace:*",
     "@solidjs/web": "2.0.5",
     "solid-js": "2.0.5",
+    "valibot": "1.6.0",
     "zod": "4.6.7"
   }
 }

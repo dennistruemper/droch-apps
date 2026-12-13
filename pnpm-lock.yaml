@@ -104,6 +104,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -119,6 +122,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -143,6 +149,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -167,6 +176,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -203,6 +215,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -227,6 +242,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -263,6 +281,9 @@ importers:
       hono:
         specifier: 4.13.24
         version: 4.13.24
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -284,6 +305,9 @@ importers:
       solid-js:
         specifier: 2.0.5
         version: 2.0.5
+      valibot:
+        specifier: 1.6.0
+        version: 1.6.0(typescript@7.0.2)
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -2217,6 +2241,14 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  valibot@1.6.0:
+    resolution: {integrity: sha512-r8Cpu38zehdfONp8KbtWDDAFR3S3sklmSm0hAn61yC5WUKJvMr4LTds+c3kQqkjw4bKliHlo29doqZk0mbiTXQ==}
+    peerDependencies:
+      typescript: '>=5'
+    peerDependenciesMeta:
+      typescript:
+        optional: true
+
   vite-plugin-istanbul@9.0.1:
     resolution: {integrity: sha512-zgcdcqa4r3urX+xqhMQG2uLR2s6IdklQW+acBEtLw6fvUWhuvXswYqxjHAZZ5HCfHEgRs7RH7qIZCklTLRsKLg==}
     peerDependencies:
@@ -3753,6 +3785,10 @@ snapshots:
       browserslist: 4.29.3
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  valibot@1.6.0(typescript@7.0.2):
+    optionalDependencies:
+      typescript: 7.0.2
 
   vite-plugin-istanbul@9.0.1(supports-color@7.2.0)(vite@8.4.1(@types/node@24.19.4)(esbuild@0.28.2)(tsx@4.23.15)):
     dependencies:

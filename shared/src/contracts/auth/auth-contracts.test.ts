@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import * as v from "valibot";
 import {
   codeInstructionsSchema,
   requestCodeSchema,
@@ -9,10 +9,10 @@ import {
 } from "./index.ts";
 
 /** The parsed value, or undefined when the schema rejects the input. */
-function parse(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function parse(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? result.data : undefined;
+  return result.success ? result.output : undefined;
 }
 
 const id = "123e4567-e89b-42d3-a456-426614174000";

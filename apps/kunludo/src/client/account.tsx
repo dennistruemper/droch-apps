@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createSignal, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { sessionSchema, codeInstructionsSchema, type User } from "@repo/shared/contracts/auth";
@@ -25,27 +26,29 @@ export function Account(props: { children: (user: User, logout: () => void) => J
         dispatch({
           kind: "session",
           id: c.id,
-          user: sessionSchema.parse(await request("/api/auth/session", controller.signal)).user,
+          user: v.parse(sessionSchema, await request("/api/auth/session", controller.signal)).user,
         });
 
       if (c.kind === "code") {
-        const v = codeInstructionsSchema.parse(
+        const instructions = v.parse(
+          codeInstructionsSchema,
           await request("/api/auth/code", controller.signal, { email: c.email }),
         );
 
         dispatch({
           kind: "code-sent",
           id: c.id,
-          length: v.codeLength,
+          length: instructions.codeLength,
           hint:
-            v.codeLength === 4
+            instructions.codeLength === 4
               ? "Zum lokalen Testen: 9999."
               : "Gib den Code aus deiner E-Mail ein.",
         });
       }
 
       if (c.kind === "verify") {
-        const v = sessionSchema.parse(
+        const session = v.parse(
+          sessionSchema,
           await request("/api/auth/verify", controller.signal, {
             email: c.email,
             code: c.code,
@@ -53,8 +56,8 @@ export function Account(props: { children: (user: User, logout: () => void) => J
           }),
         );
 
-        if (!v.user) throw new Error("Anmeldung fehlgeschlagen.");
-        dispatch({ kind: "verified", id: c.id, user: v.user });
+        if (!session.user) throw new Error("Anmeldung fehlgeschlagen.");
+        dispatch({ kind: "verified", id: c.id, user: session.user });
       }
 
       if (c.kind === "logout") {

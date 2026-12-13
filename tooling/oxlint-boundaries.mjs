@@ -89,6 +89,7 @@ export function checkImport(filename, specifier) {
     layer === "settings" ||
     layer === "navigation" ||
     layer === "account" ||
+    layer === "validation" ||
     layer === "zod-jitless";
 
   if (
@@ -166,6 +167,7 @@ export function checkImport(filename, specifier) {
       "settings",
       "navigation",
       "account",
+      "validation",
       "zod-jitless",
     ].includes(targetLayer)
   )

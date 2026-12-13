@@ -1,14 +1,18 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { lastSignOut } from "@repo/shared/account";
 import { createAppStorage } from "@repo/shared/storage";
 import { userSchema, type User } from "@repo/shared/contracts/auth";
+import { integerSchema } from "@repo/shared/validation";
 
 const key = "last-user";
 
 /** Earlier builds stored only the user; they count as remembered before any sign-out. */
-const rememberedSchema = z.union([
-  z.strictObject({ user: userSchema, at: z.number().int().nonnegative() }),
-  userSchema.transform((user) => ({ user, at: 0 })),
+const rememberedSchema = v.union([
+  v.strictObject({ user: userSchema, at: v.pipe(integerSchema, v.minValue(0)) }),
+  v.pipe(
+    userSchema,
+    v.transform((user) => ({ user, at: 0 })),
+  ),
 ]);
 
 /**
@@ -19,19 +23,19 @@ export function readLastUser(storage: Storage): User | null {
   try {
     const app = createAppStorage("vigla", storage);
     const text = app.get(key);
-    const parsed = rememberedSchema.safeParse(text ? JSON.parse(text) : null);
+    const parsed = v.safeParse(rememberedSchema, text ? JSON.parse(text) : null);
 
     if (!parsed.success) return null;
 
     const signedOut = lastSignOut(storage);
 
-    if (signedOut !== null && signedOut >= parsed.data.at) {
+    if (signedOut !== null && signedOut >= parsed.output.at) {
       app.remove(key);
 
       return null;
     }
 
-    return parsed.data.user;
+    return parsed.output.user;
   } catch {
     return null;
   }

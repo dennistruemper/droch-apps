@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { z } from "zod";
+import * as v from "valibot";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
@@ -38,9 +38,10 @@ export function connectDatabase(
     db,
     ready(migrationsFolder: string) {
       try {
-        const applied = z
-          .array(z.object({ hash: z.string() }))
-          .parse(client.prepare("SELECT hash FROM __drizzle_migrations").all());
+        const applied = v.parse(
+          v.array(v.object({ hash: v.string() })),
+          client.prepare("SELECT hash FROM __drizzle_migrations").all(),
+        );
 
         const hashes = new Set(applied.map((migration) => migration.hash));
 
