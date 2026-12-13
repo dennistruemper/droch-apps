@@ -112,5 +112,15 @@ describe("event catalogue", () => {
       InvalidEventError,
     );
     expect(stampEvents(clock, actorId, [goal]).events).toHaveLength(1);
+    // The message names the payload problem or the first envelope field, never its value.
+    expect(() => stampEvents(clock, actorId, [goal, set])).toThrow(
+      "Refusing to store an invalid training.set-logged event (payload invalid).",
+    );
+    expect(() =>
+      stampEvents({ ...clock, occurredAt: "2026-02-30T10:00Z" }, actorId, [goal]),
+    ).toThrow("Refusing to store an invalid goal.voided event (envelope occurredAt).");
+    expect(() => stampEvents({ ...clock, deviceId: "PHONE001" }, "not-a-user", [goal])).toThrow(
+      "Refusing to store an invalid goal.voided event (envelope id).",
+    );
   });
 });

@@ -101,6 +101,33 @@ describe("Enigmo content and puzzle transitions", () => {
     expect(init("missing", () => emptyProgress())).toEqual({ kind: "missing" });
     expect(init(null, () => emptyProgress())).toEqual({ kind: "entry", code: "" });
   });
+  it("bounds persisted progress before reading it", () => {
+    const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`q${i}`, "A"]));
+    expect(parseProgress({ answers: many, solution: "" }, puzzle)).toEqual(emptyProgress());
+    const hundred = Object.fromEntries(Array.from({ length: 99 }, (_, i) => [`q${i}`, "A"]));
+    expect(parseProgress({ answers: { ...hundred, trek: "E" }, solution: "" }, puzzle)).toEqual({
+      answers: { trek: "E" },
+      solution: "",
+    });
+    expect(parseProgress({ answers: { ["k".repeat(101)]: "A" }, solution: "" }, puzzle)).toEqual(
+      emptyProgress(),
+    );
+    expect(parseProgress({ answers: { trek: "e" }, solution: "" }, puzzle)).toEqual(
+      emptyProgress(),
+    );
+    expect(parseProgress({ answers: { trek: "EE" }, solution: "" }, puzzle)).toEqual(
+      emptyProgress(),
+    );
+    expect(parseProgress({ answers: {}, solution: "s".repeat(101) }, puzzle)).toEqual(
+      emptyProgress(),
+    );
+    expect(parseProgress({ answers: {}, solution: " gar " }, puzzle)).toEqual({
+      answers: {},
+      solution: " gar ",
+    });
+    expect(parseProgress({ answers: {} }, puzzle)).toEqual(emptyProgress());
+    expect(parseProgress(null, puzzle)).toEqual(emptyProgress());
+  });
   it("keeps all selections when browser storage fails", () => {
     const model = { ...active(), progress: { answers, solution: "gar" } };
     const failed = update(model, { kind: "storage-failed" });
