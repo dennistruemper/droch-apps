@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createEventStreams } from "@repo/shared/events";
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -90,11 +91,11 @@ export function createRoutes(options?: KunludoOptions) {
   routes.get("/snapshot", (c) => c.json(service!.snapshot(user(c))));
   routes.get("/teams/:id/code", (c) => c.json(service!.code(c.req.param("id"), user(c))));
   routes.post("/command", async (c) => {
-    const parsed = commandSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = v.safeParse(commandSchema, await c.req.json().catch(() => null));
 
     if (!parsed.success)
-      return c.json({ error: parsed.error.issues[0]?.message ?? "Ungültige Anfrage." }, 400);
-    const result = service!.command(user(c), parsed.data);
+      return c.json({ error: parsed.issues[0]?.message ?? "Ungültige Anfrage." }, 400);
+    const result = service!.command(user(c), parsed.output);
 
     for (const listener of listeners) listener();
 

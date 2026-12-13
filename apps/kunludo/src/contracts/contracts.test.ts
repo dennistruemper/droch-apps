@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import * as v from "valibot";
 import {
   codeSchema,
   commandSchema,
@@ -12,17 +12,17 @@ import {
 } from "./index.ts";
 
 /** The parsed value, or undefined when the schema rejects the input. */
-function parse(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function parse(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? result.data : undefined;
+  return result.success ? result.output : undefined;
 }
 
 /** The message of the first issue, which the command endpoint returns. */
-function firstMessage(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function firstMessage(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? undefined : result.error.issues[0]?.message;
+  return result.success ? undefined : result.issues[0]?.message;
 }
 
 const hour = 3_600_000;

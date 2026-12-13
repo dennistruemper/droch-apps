@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, readFileSync, cpSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
+import * as v from "valibot";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createTeamService } from "./service.ts";
 import { createRoutes } from "./index.ts";
@@ -72,7 +72,7 @@ describe("teams, privacy and transactional planning", () => {
     expect(s.teams.map((t) => t.club)).toEqual(["Club A", "Club B"]);
     expect(s.teams.every((t) => t.members.find((m) => m.id === bob.id)?.name === "Bob")).toBe(true);
     expect(
-      teamInputSchema.safeParse({
+      v.safeParse(teamInputSchema, {
         name: "X",
         club: "",
         needed: 4,
@@ -488,10 +488,10 @@ it("upgrades an existing SQLite file without accepting drafts older than the mig
   cpSync(resolve("migrations/kunludo"), oldMigrations, { recursive: true });
   const journalPath = join(oldMigrations, "meta/_journal.json");
 
-  const journal = z
-    .object({ entries: z.array(z.unknown()) })
-    .passthrough()
-    .parse(JSON.parse(readFileSync(journalPath, "utf8")));
+  const journal = v.parse(
+    v.looseObject({ entries: v.array(v.unknown()) }),
+    JSON.parse(readFileSync(journalPath, "utf8")),
+  );
 
   writeFileSync(journalPath, JSON.stringify({ ...journal, entries: journal.entries.slice(0, 2) }));
   migrateDatabase(directory, "kunludo", oldMigrations);
