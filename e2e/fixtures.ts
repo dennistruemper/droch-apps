@@ -8,6 +8,7 @@ import {
 import type { CoverageMapData } from "istanbul-lib-coverage";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
+import { contentSecurityPolicyFixtures, type CspViolations } from "./content-security-policy.ts";
 
 type CoverageWindow = Window & {
   __coverage__?: CoverageMapData;
@@ -15,7 +16,7 @@ type CoverageWindow = Window & {
 };
 
 // Wrap the worker browser so manually created multiplayer contexts participate too.
-export const test = base.extend<{}, { browser: Browser }>({
+const coverageTest = base.extend<{}, { browser: Browser }>({
   browser: [
     async ({ browser }, use) => {
       if (process.env.BROWSER_COVERAGE !== "1") {
@@ -120,5 +121,9 @@ export const test = base.extend<{}, { browser: Browser }>({
     { scope: "worker" },
   ],
 });
+
+export const test = coverageTest.extend<{ cspViolations: CspViolations }>(
+  contentSecurityPolicyFixtures,
+);
 
 export { expect };

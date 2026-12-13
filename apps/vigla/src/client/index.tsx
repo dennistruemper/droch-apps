@@ -1,3 +1,5 @@
+// Must stay the first import; see the module.
+import "@repo/shared/zod-jitless";
 import { Dynamic, render } from "@solidjs/web";
 import { Show } from "solid-js";
 import { AppAppearance } from "@repo/shared/settings";

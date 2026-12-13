@@ -22,6 +22,7 @@ describe("module boundaries", () => {
     expect(checkImport(client, "@repo/shared/settings")).toBeNull();
     expect(checkImport(client, "@repo/shared/navigation")).toBeNull();
     expect(checkImport(client, "@repo/shared/account")).toBeNull();
+    expect(checkImport(client, "@repo/shared/zod-jitless")).toBeNull();
     expect(checkImport(client, "@repo/shared/contracts/auth")).toBeNull();
     expect(checkImport(server, "@repo/poker/server")).toBeNull();
     expect(checkImport(server, "@repo/shared/events")).toBeNull();

@@ -3,6 +3,42 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Content-Security-Policy — 2026-12-13
+
+A security review found that the site sent no Content-Security-Policy. All apps
+share one origin and one `/api` session cookie, so script injected into any page
+could call every app's API as the signed-in user. No injection bug was found; the
+policy is defence in depth.
+
+- **Hashes computed per response.** The server derives the policy from each HTML
+  body it sends, hashing its inline scripts (Vigla's pre-paint theme script). A
+  build-time or hand-maintained hash list was rejected because it can drift from
+  the HTML; nonces were rejected because the static HTML and Vigla's service-worker
+  cache would need per-request rewriting. Only the server's own files are hashed,
+  never request data.
+- **No `'unsafe-inline'` or `'unsafe-eval'`.** `default-src 'self'` covers scripts,
+  styles, fonts, images, connections, manifests and workers; nothing loads from
+  another origin or a `data:`/`blob:` URL. Inline `style` attributes in HTML are
+  blocked too. Solid's style props and the custom theme write through the CSSOM,
+  which CSP does not restrict, so no app needs inline styles. A constant style
+  prop compiles to a static `style` attribute; Kunludo's toast sets its variable
+  through a ref instead.
+- **Zod runs jitless in browsers.** Zod probes `new Function` while building object
+  schemas, and browsers report the blocked probe. Client entries import
+  `@repo/shared/zod-jitless` first; it is the one intended import-time effect,
+  because the setting must precede every schema module. Validation is unchanged.
+- **Explicit non-fallback directives.** `object-src 'none'`, `base-uri 'none'`,
+  `form-action 'self'` and `frame-ancestors 'none'`. Nothing embeds the apps.
+- **No policy in development.** Vite's client injects inline code and styles; adding
+  `'unsafe-inline'` there would hide violations instead of finding them. Browser
+  suites run against the production stack and fail on violations caused by served
+  code (test-evaluated code such as axe-core is reported but not counted).
+- **No reporting endpoint.** A small single-instance project has no collector;
+  Playwright is the detection mechanism.
+- **Also on every response:** `X-Content-Type-Options: nosniff` (previously only on
+  app files) and `Referrer-Policy: same-origin`, because URLs can carry room or join
+  codes and no outbound link needs a referrer. HSTS belongs to the TLS proxy.
+
 ## Vigla's shared changes — 2026-12-13
 
 Vigla, an offline-first PWA, needed three changes outside its package; its own

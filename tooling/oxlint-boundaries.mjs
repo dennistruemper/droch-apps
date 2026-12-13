@@ -88,7 +88,8 @@ export function checkImport(filename, specifier) {
     layer === "storage" ||
     layer === "settings" ||
     layer === "navigation" ||
-    layer === "account";
+    layer === "account" ||
+    layer === "zod-jitless";
 
   if (
     browser &&
@@ -165,6 +166,7 @@ export function checkImport(filename, specifier) {
       "settings",
       "navigation",
       "account",
+      "zod-jitless",
     ].includes(targetLayer)
   )
     return "Browser-safe modules cannot import server or unclassified modules.";
