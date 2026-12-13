@@ -16,8 +16,7 @@
     "./navigation": "./src/navigation/index.tsx",
     "./events": "./src/events/index.ts",
     "./account": "./src/account/index.ts",
-    "./validation": "./src/validation/index.ts",
-    "./zod-jitless": "./src/zod-jitless/index.ts"
+    "./validation": "./src/validation/index.ts"
   },
   "dependencies": {
     "@solidjs/web": "2.0.5",
@@ -25,7 +24,6 @@
     "drizzle-orm": "0.45.4",
     "hono": "4.13.24",
     "solid-js": "2.0.5",
-    "valibot": "1.6.0",
-    "zod": "4.6.7"
+    "valibot": "1.6.0"
   }
 }

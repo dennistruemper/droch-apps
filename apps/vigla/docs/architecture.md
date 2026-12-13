@@ -352,7 +352,7 @@ projection change makes untouched drafts follow the log, and an edited draft ove
 changed result (`isStale`) blocks Save until Keep mine or Take theirs. `drafts.ts` keeps the set being entered and the test-day
 drafts in `localStorage` per user (one slot each, naming the session or test day;
 the set slot holds a list of entries per session, `keepEntry`/`parseStoredEntries`);
-the models turn their state into a stored value and validate it with zod when it is
+the models turn their state into a stored value and validate it with Valibot when it is
 read back (`storedEntry`/`parseStoredEntry`, `storedDrafts`/`parseStoredDrafts`). The
 test-day adapter scrolls to the top and focuses the heading when the test day opens
 and when the step changes.
