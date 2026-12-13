@@ -129,6 +129,7 @@ const app = createApplication({
     databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
   readFrontend,
   applicationOptions,
+  contentSecurityPolicy: !development,
 });
 
 const listener = getRequestListener(app.fetch);

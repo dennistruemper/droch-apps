@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { applications, validateApplications, type ApplicationOptions } from "../registry/index.ts";
+import { contentSecurityPolicy, securityHeaders } from "./security.ts";
 
 export type FrontendResponse = { body: Uint8Array | string; contentType: string };
 
@@ -10,9 +11,31 @@ export function createApplication(options: {
   ready: () => Promise<boolean>;
   readFrontend: FrontendReader;
   applicationOptions?: (id: string) => ApplicationOptions;
+  /** Off only for the Vite development server, whose injected client needs inline code. */
+  contentSecurityPolicy?: boolean;
 }) {
   validateApplications(applications);
   const app = new Hono();
+  app.use(async (context, next) => {
+    await next();
+
+    // Every HTML document gets a policy derived from its own body, so the hashes of
+    // inline scripts always match what is served. The document is rebuilt because
+    // the Node adapter's lightweight responses ignore header writes after a body read.
+    if (
+      options.contentSecurityPolicy !== false &&
+      context.res.headers.get("Content-Type")?.startsWith("text/html")
+    ) {
+      const html = await context.res.text();
+      const headers = new Headers(context.res.headers);
+
+      headers.set("Content-Security-Policy", contentSecurityPolicy(html));
+      context.res = new Response(html, { status: context.res.status, headers });
+    }
+
+    for (const [name, value] of Object.entries(securityHeaders))
+      context.res.headers.set(name, value);
+  });
   app.onError((error, context) => {
     console.error("Request failed", error.name);
 
@@ -47,7 +70,6 @@ export function createApplication(options: {
 
       if (!frontend) return context.notFound();
       context.header("Content-Type", frontend.contentType);
-      context.header("X-Content-Type-Options", "nosniff");
       context.header(
         "Cache-Control",
         /\/assets\//.test(context.req.path) ? "public, max-age=31536000, immutable" : "no-cache",
