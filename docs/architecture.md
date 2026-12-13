@@ -316,6 +316,7 @@ HTTP responses. Cleanup failures do not change delivery status or expose provide
   even if a token is present. Development and disposable test stacks select this mode.
 - `AUTH_MODE=test` uses `9999`; a configured token enables Mailtrap delivery even in test mode.
 - Public production mode sends random six-digit codes and requires Mailtrap credentials.
+- Test mode never mails test accounts at `@droch.dev`; see [test accounts](#test-accounts).
 - Missing tokens on localhost select test mode without sending. Sandbox delivery is optional
   using a numeric inbox ID. `NODE_ENV` controls runtime/cookie behavior, not auth mode.
 
@@ -346,6 +347,20 @@ The auth cookie is scoped to `/api`; sessions expire after 30 days and logout re
 the digest. Auth APIs requiring an account check active sessions. Account-based apps also
 authorize reads and streams and recheck sessions before sending. Emails never
 appear in game snapshots.
+
+## Test accounts
+
+On test stages (`AUTH_MODE=test` or `local`, with auth configured) the server
+composes `server/src/test-accounts/` from each app's scenarios. An app exports
+scenario titles and descriptions plus a seeder that writes one scenario for a user
+ID; Vigla's are in `apps/vigla/src/server/seed.ts`. At start the server creates
+`<app>.<scenario>@droch.dev` for every scenario without an account, once
+migrations are complete; a failure is logged and never stops the start.
+`GET /test-accounts/` lists the scenarios and their accounts (`<app>.<scenario>.<n>@…`
+for copies). `POST /test-accounts/<app>/<scenario>` checks the origin, creates the
+next copy and redirects back. In other modes neither route nor the app-list link
+exists. The test-mode mail sender skips `@droch.dev`. See the
+[decision](decisions.md#test-accounts-on-test-stages--2026-12-13).
 
 ## Styles and browser storage
 

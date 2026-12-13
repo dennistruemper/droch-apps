@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectDatabase, migrateDatabase } from "../database/index.ts";
 import { createTestMailSender } from "../mail/index.ts";
-import { createAuthService, createAuthRoutes, sessionLifetime } from "./index.ts";
+import {
+  createAuthService,
+  createAuthRoutes,
+  sessionLifetime,
+  testAccountDomain,
+} from "./index.ts";
 
 const cleanup: (() => void)[] = [];
 
@@ -392,4 +397,57 @@ it("asks legacy accounts to set their shared name once after a valid code", asyn
   f.advance(60001);
   await f.service.request("legacy@example.test");
   expect(f.service.verify("legacy@example.test", "012345").user).toEqual(confirmed.user);
+});
+
+describe("test accounts", () => {
+  it("numbers copies from 2, signs them in with the test code and lists them newest first", async () => {
+    const f = fixture();
+    const service = createAuthService({ ...f.options, testMode: true });
+
+    const first = service.createTestAccount("vigla.test-week", "Test week");
+    f.advance(1000);
+    const second = service.createTestAccount("vigla.test-week", "Test week");
+    f.advance(1000);
+    // A longer base that starts with the same text is a different scenario.
+    const other = service.createTestAccount("vigla.test-week-long", "Long");
+
+    expect([first.email, second.email, other.email]).toEqual([
+      `vigla.test-week@${testAccountDomain}`,
+      `vigla.test-week.2@${testAccountDomain}`,
+      `vigla.test-week-long@${testAccountDomain}`,
+    ]);
+    expect(second.name).toBe("Test week 2");
+    expect(service.testAccounts().map((account) => account.email)).toEqual([
+      other.email,
+      second.email,
+      first.email,
+    ]);
+
+    await service.request(second.email);
+    // The name is confirmed, so signing in needs no display name.
+    expect(service.verify(second.email, "9999").user).toEqual({
+      id: second.id,
+      name: "Test week 2",
+    });
+  });
+
+  it("does not list accounts outside the test domain", async () => {
+    const f = fixture();
+    const service = createAuthService({ ...f.options, testMode: true });
+    await service.request("real@example.test");
+    service.verify("real@example.test", "9999", "Real");
+
+    expect(service.testAccounts()).toEqual([]);
+  });
+
+  it("refuses outside test mode and rejects invalid names", () => {
+    const f = fixture();
+
+    expect(() => f.service.createTestAccount("vigla.overdue", "Overdue")).toThrow(/test mode/);
+    expect(() => f.service.testAccounts()).toThrow(/test mode/);
+
+    const service = createAuthService({ ...f.options, testMode: true });
+
+    expect(() => service.createTestAccount("vigla%", "Bad")).toThrow(/Invalid/);
+  });
 });

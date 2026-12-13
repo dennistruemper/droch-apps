@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 afterEach(() => vi.restoreAllMocks());
 
-import { createMailSender } from "./index.ts";
+import { createMailSender, skipDomains } from "./index.ts";
 
 describe("Mailtrap transport", () => {
   it("sends to the fixed Mailtrap endpoint with an injected transport", async () => {
@@ -176,3 +176,23 @@ it.each([200, 403])(
     expect(JSON.stringify(log.mock.calls)).not.toContain("private provider details");
   },
 );
+
+describe("skipped domains", () => {
+  it("delivers other addresses and skips the listed domains in any letter case", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const delivered: string[] = [];
+
+    const send = skipDomains(
+      async (mail) => {
+        delivered.push(mail.to);
+      },
+      ["droch.dev"],
+    );
+
+    await send({ to: "vigla.overdue@droch.dev", subject: "Code", text: "9999" });
+    await send({ to: "Someone@DROCH.DEV", subject: "Code", text: "9999" });
+    await send({ to: "person@droch.dev.example", subject: "Code", text: "9999" });
+
+    expect(delivered).toEqual(["person@droch.dev.example"]);
+  });
+});

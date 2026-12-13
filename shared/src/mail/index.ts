@@ -56,3 +56,18 @@ export function createMailSender(options: {
 export function createTestMailSender(): SendMail {
   return async () => {};
 }
+
+/** Skip delivery to the given domains, such as test accounts that sign in with a fixed code. */
+export function skipDomains(send: SendMail, domains: readonly string[]): SendMail {
+  return async (mail, signal) => {
+    const domain = mail.to.slice(mail.to.lastIndexOf("@") + 1).toLowerCase();
+
+    if (domains.includes(domain)) {
+      console.info("Email skipped for a test account domain", { domain });
+
+      return;
+    }
+
+    await send(mail, signal);
+  };
+}
