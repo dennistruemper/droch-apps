@@ -22,7 +22,7 @@
     "@solidjs/web": "2.0.5",
     "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
-    "hono": "4.13.24",
+    "hono": "5.0.1",
     "solid-js": "2.0.5",
     "valibot": "1.6.0"
   }
