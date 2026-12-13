@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import {
   letterSchema,
   type Snapshot,
@@ -284,13 +285,13 @@ export function update(model: Model, message: Message, userId: string): Transiti
 
       if (!tile)
         return change({ error: "Select a tile from your rack, then choose a board square." });
-      const parsed = letterSchema.safeParse(move.joker);
+      const parsed = v.safeParse(letterSchema, move.joker);
 
       if (
         tile.letter === "*" &&
         (!parsed.success ||
-          parsed.data === "*" ||
-          !room.tileSet.tiles.some((tile) => tile.letter === parsed.data))
+          parsed.output === "*" ||
+          !room.tileSet.tiles.some((tile) => tile.letter === parsed.output))
       )
         return change({ error: "Choose a letter from this set for your joker." });
 
@@ -298,7 +299,7 @@ export function update(model: Model, message: Message, userId: string): Transiti
         tileId: tile.id,
         row: message.row,
         col: message.col,
-        ...(tile.letter === "*" && parsed.success ? { letter: parsed.data } : {}),
+        ...(tile.letter === "*" && parsed.success ? { letter: parsed.output } : {}),
       };
 
       return change({
@@ -323,12 +324,12 @@ export function update(model: Model, message: Message, userId: string): Transiti
         : unchanged;
     case "joker-confirmed": {
       if (!room || model.move.kind !== "placement") return unchanged;
-      const parsed = letterSchema.safeParse(model.move.joker);
+      const parsed = v.safeParse(letterSchema, model.move.joker);
 
       return parsed.success &&
-        parsed.data !== "*" &&
-        room.tileSet.tiles.some((tile) => tile.letter === parsed.data)
-        ? change({ move: { ...model.move, joker: parsed.data, jokerError: "" } }, [
+        parsed.output !== "*" &&
+        room.tileSet.tiles.some((tile) => tile.letter === parsed.output)
+        ? change({ move: { ...model.move, joker: parsed.output, jokerError: "" } }, [
             { kind: "joker-dialog", open: false },
           ])
         : change({

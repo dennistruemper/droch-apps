@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -424,14 +425,16 @@ describe("Vortoj durable rooms", () => {
       ).status,
     ).toBe(403);
     const created = await call("/rooms", "alice", { title: "Room", tileSetId: "english" });
-    const room = snapshotSchema.parse(await created.json());
+    const room = v.parse(snapshotSchema, await created.json());
     expect((await call(`/rooms/${room.id}/events`, "bob")).status).toBe(403);
 
-    const joined = snapshotSchema.parse(
+    const joined = v.parse(
+      snapshotSchema,
       await (await call(`/rooms/${room.id}/join`, "bob", {})).json(),
     );
 
-    const started = snapshotSchema.parse(
+    const started = v.parse(
+      snapshotSchema,
       await (
         await call(`/rooms/${room.id}/command`, "alice", {
           kind: "start",

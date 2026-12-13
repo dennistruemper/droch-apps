@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 
 const randomUUID = () => crypto.randomUUID();
@@ -60,7 +61,7 @@ function move(game: Game, ownerId: string) {
 describe("Vortoj board rules", () => {
   it("validates the presets and their tile counts", () => {
     expect(
-      presets.map((set) => tileSetSchema.parse(set).tiles.reduce((sum, t) => sum + t.count, 0)),
+      presets.map((set) => v.parse(tileSetSchema, set).tiles.reduce((sum, t) => sum + t.count, 0)),
     ).toEqual([100, 100]);
   });
   it("normalizes Unicode letters and rejects symbols, duplicates and scored jokers", () => {
@@ -72,14 +73,14 @@ describe("Vortoj board rules", () => {
       ],
     };
 
-    expect(tileSetSchema.parse(set).tiles[0]!.letter).toBe("É");
+    expect(v.parse(tileSetSchema, set).tiles[0]!.letter).toBe("É");
 
     for (const letter of ["th", "3", "😀", "!"])
       expect(
-        tileSetSchema.safeParse({ ...set, tiles: [{ letter, count: 28, points: 1 }] }).success,
+        v.safeParse(tileSetSchema, { ...set, tiles: [{ letter, count: 28, points: 1 }] }).success,
       ).toBe(false);
     expect(
-      tileSetSchema.safeParse({
+      v.safeParse(tileSetSchema, {
         ...set,
         tiles: [
           { letter: "a", count: 14, points: 1 },
@@ -88,10 +89,11 @@ describe("Vortoj board rules", () => {
       }).success,
     ).toBe(false);
     expect(
-      tileSetSchema.safeParse({ ...set, tiles: [{ letter: "*", count: 28, points: 1 }] }).success,
+      v.safeParse(tileSetSchema, { ...set, tiles: [{ letter: "*", count: 28, points: 1 }] })
+        .success,
     ).toBe(false);
     expect(
-      tileSetSchema.parse({ ...set, tiles: [{ letter: "ß", count: 28, points: 1 }] }).tiles[0]!
+      v.parse(tileSetSchema, { ...set, tiles: [{ letter: "ß", count: 28, points: 1 }] }).tiles[0]!
         .letter,
     ).toBe("ẞ");
   });

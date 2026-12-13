@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import * as v from "valibot";
 import {
   commandSchema,
   createRoomSchema,
@@ -13,17 +13,17 @@ import {
 } from "./index.ts";
 
 /** The parsed value, or undefined when the schema rejects the input. */
-function parse(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function parse(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? result.data : undefined;
+  return result.success ? result.output : undefined;
 }
 
 /** The message of the first issue, as the tile editor and the API report it. */
-function firstMessage(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function firstMessage(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? undefined : result.error.issues[0]?.message;
+  return result.success ? undefined : result.issues[0]?.message;
 }
 
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;

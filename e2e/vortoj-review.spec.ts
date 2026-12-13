@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { test, expect } from "./fixtures.ts";
 
 import { randomUUID } from "node:crypto";
@@ -228,7 +229,7 @@ test("word approval reports a failed vote inside the modal and allows retry", as
         game,
         f.author.id,
         f.reviewer.id,
-        commandSchema.parse(route.request().postDataJSON()),
+        v.parse(commandSchema, route.request().postDataJSON()),
         f.set,
         f.effects,
       );

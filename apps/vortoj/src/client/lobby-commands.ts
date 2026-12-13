@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { snapshotSchema, roomListSchema, savedTileSetSchema } from "../contracts/index.ts";
 import { api } from "./api.ts";
 import type { Command, Message } from "./lobby-model.ts";
@@ -16,12 +17,16 @@ export async function execute(
       return {
         kind: "loaded",
         id: command.id,
-        data: { sets: savedTileSetSchema.array().parse(sets), rooms: roomListSchema.parse(rooms) },
+        data: {
+          sets: v.parse(v.array(savedTileSetSchema), sets),
+          rooms: v.parse(roomListSchema, rooms),
+        },
       };
     }
 
     case "create": {
-      const room = snapshotSchema.parse(
+      const room = v.parse(
+        snapshotSchema,
         await api(
           "/rooms",
           { title: command.title, tileSetId: command.tileSetId, playerName: command.playerName },

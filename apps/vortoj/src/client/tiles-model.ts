@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { tileSetSchema, type TileSet } from "../contracts/index.ts";
 
 export type SavedSet = TileSet & { id: string };
@@ -144,7 +145,7 @@ export function update(model: Model, message: Message): Transition {
         case "remove":
           return start({ kind: "remove", requestId: model.nextId, set: message.set });
         case "save": {
-          const parsed = tileSetSchema.safeParse({
+          const parsed = v.safeParse(tileSetSchema, {
             name: model.name,
             tiles: model.rows.map((row) => ({
               letter: row.letter,
@@ -158,9 +159,9 @@ export function update(model: Model, message: Message): Transition {
                 kind: "save",
                 requestId: model.nextId,
                 setId: model.setId,
-                value: parsed.data,
+                value: parsed.output,
               })
-            : change({ error: parsed.error.issues[0]?.message ?? "Check your tiles", notice: "" });
+            : change({ error: parsed.issues[0]?.message ?? "Check your tiles", notice: "" });
         }
       }
   }

@@ -3,11 +3,11 @@ import {
   type roomListSchema,
   type savedTileSetSchema,
 } from "../contracts/index.ts";
-import type { z } from "zod";
+import * as v from "valibot";
 
 export type Collection = {
-  rooms: z.infer<typeof roomListSchema>;
-  sets: z.infer<typeof savedTileSetSchema>[];
+  rooms: v.InferOutput<typeof roomListSchema>;
+  sets: v.InferOutput<typeof savedTileSetSchema>[];
 };
 
 export type Loading =
@@ -67,7 +67,7 @@ export function update(model: Model, message: Message): Transition {
     case "create": {
       if (model.creating.kind === "pending" || model.creating.kind === "navigating")
         return unchanged;
-      const parsed = createRoomSchema.safeParse(message);
+      const parsed = v.safeParse(createRoomSchema, message);
 
       if (!parsed.success)
         return {
@@ -75,13 +75,13 @@ export function update(model: Model, message: Message): Transition {
             ...model,
             creating: {
               kind: "failed",
-              error: parsed.error.issues[0]?.message ?? "Check the room name and tile set.",
+              error: parsed.issues[0]?.message ?? "Check the room name and tile set.",
             },
           },
           commands: [],
         };
 
-      if (!model.collection.data?.sets.some((set) => set.id === parsed.data.tileSetId))
+      if (!model.collection.data?.sets.some((set) => set.id === parsed.output.tileSetId))
         return {
           model: {
             ...model,
@@ -92,7 +92,7 @@ export function update(model: Model, message: Message): Transition {
           },
           commands: [],
         };
-      const command: Command = { kind: "create", id: model.nextId, ...parsed.data };
+      const command: Command = { kind: "create", id: model.nextId, ...parsed.output };
 
       return {
         model: {
