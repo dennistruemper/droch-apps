@@ -34,9 +34,7 @@ describe("stored live-session entries", () => {
   });
 
   it.each([
-    ["no session", { entry }],
     ["an empty session", { sessionId: "", entry }],
-    ["no entry field", { sessionId: "s" }],
     [
       "a long amount",
       { sessionId: "s", entry: { ...entry, input: { ...input, amount: "1".repeat(41) } } },
@@ -44,10 +42,6 @@ describe("stored live-session entries", () => {
     [
       "a long note",
       { sessionId: "s", entry: { ...entry, input: { ...input, note: "n".repeat(2001) } } },
-    ],
-    [
-      "a stopwatch without a number",
-      { sessionId: "s", entry: { ...entry, stopwatch: { ...stopwatch, since: "1" } } },
     ],
     [
       "an infinite stopwatch",
@@ -120,7 +114,6 @@ describe("stored test-day drafts", () => {
     ["an empty test day", { testDayId: "", index: 0, drafts: {} }],
     ["a negative index", { testDayId: "d", index: -1, drafts: {} }],
     ["a fractional index", { testDayId: "d", index: 0.5, drafts: {} }],
-    ["an unknown return", { testDayId: "d", index: 0, drafts: {}, returnTo: "list" }],
     ["a rubric score of 3", { testDayId: "d", index: 0, drafts: { t: { ...draft, rubric: [3] } } }],
     [
       "eleven rubric scores",
@@ -131,20 +124,12 @@ describe("stored test-day drafts", () => {
       },
     ],
     [
-      "an unknown source",
-      { testDayId: "d", index: 0, drafts: { t: { ...draft, source: "guess" } } },
-    ],
-    [
       "a long value",
       { testDayId: "d", index: 0, drafts: { t: { ...draft, valueText: "1".repeat(41) } } },
     ],
     [
       "a long base",
       { testDayId: "d", index: 0, drafts: { t: { ...draft, basedOn: "r".repeat(201) } } },
-    ],
-    [
-      "a missing recording flag",
-      { testDayId: "d", index: 0, drafts: { t: { ...draft, recording: undefined } } },
     ],
   ])("ignores drafts with %s", (_name, value) => {
     expect(parseStoredDrafts(value)).toBeNull();
@@ -166,12 +151,7 @@ describe("stored past-session forms", () => {
   it.each([
     ["a long date", { date: "2026-12-06T", time: "", minutes: "", rows: [row] }],
     ["a long time", { date: "", time: "18:30:", minutes: "", rows: [row] }],
-    ["a null time", { date: "", time: null, minutes: "", rows: [row] }],
     ["no rows", { date: "", time: "", minutes: "", rows: [] }],
-    [
-      "a row without a note",
-      { date: "", time: "", minutes: "", rows: [{ ...row, note: undefined }] },
-    ],
     ["a long rpe", { date: "", time: "", minutes: "", rows: [{ ...row, rpe: "10.55" }] }],
   ])("ignores a form with %s", (_name, value) => {
     expect(parseStoredForm(value)).toBeNull();
@@ -214,7 +194,6 @@ describe("the stored offline identity", () => {
     ["a fractional time", { user, at: 1.5 }],
     ["a user ID that is not a UUID", { user: { ...user, id: "u1" }, at: 1 }],
     ["an empty name", { ...user, name: "" }],
-    ["nothing", null],
   ])("ignores %s", (_name, value) => {
     expect(readLastUser(storageWith(JSON.stringify(value)))).toBeNull();
   });

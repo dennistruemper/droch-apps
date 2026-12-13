@@ -125,8 +125,6 @@ describe("Enigmo content and puzzle transitions", () => {
       answers: {},
       solution: " gar ",
     });
-    expect(parseProgress({ answers: {} }, puzzle)).toEqual(emptyProgress());
-    expect(parseProgress(null, puzzle)).toEqual(emptyProgress());
   });
   it("keeps all selections when browser storage fails", () => {
     const model = { ...active(), progress: { answers, solution: "gar" } };

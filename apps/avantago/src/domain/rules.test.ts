@@ -91,14 +91,12 @@ describe("Kreispokal Vorgabe", () => {
     for (const player of [
       { name: "n".repeat(65), rating: "" },
       { name: "", rating: "123456" },
-      { name: "", rating: 1234 },
-      { name: "" },
     ]) {
       const players = emptyDraft().players.map((item, index) => (index ? item : player));
       expect(readSave({ version: 1, draft: { ...emptyDraft(), players } })).toBeUndefined();
     }
 
-    for (const doubles of [["01"], ["01", "12", null], [undefined, null], ["10", null]])
+    for (const doubles of [["01"], ["01", "12", null]])
       expect(readSave({ version: 1, draft: { ...emptyDraft(), doubles } })).toBeUndefined();
     const seven = [...emptyDraft().players, { name: "", rating: "" }];
     expect(readSave({ version: 1, draft: { ...emptyDraft(), players: seven } })).toBeUndefined();

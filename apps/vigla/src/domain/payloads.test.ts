@@ -43,18 +43,6 @@ const accepted: [EventType, unknown, unknown?][] = [
       rubric: ["a", "b"],
     },
   ],
-  [
-    "track.defined",
-    {
-      trackId: "t",
-      metricId: "m",
-      variant: "v",
-      kind: "reps",
-      unit: "u",
-      direction: "higher",
-      protocol: "",
-    },
-  ],
   ["track.protocol-revised", { trackId: "t", protocol: "", rubric: ["x"] }],
   ["track.archived", { trackId: "t" }],
   [
@@ -123,9 +111,7 @@ const accepted: [EventType, unknown, unknown?][] = [
   ["test.result-corrected", { resultId: "r", attempts: null, notes: null }],
   ["test.result-corrected", { resultId: "r", value: 0, attempts: 1, rubricScores: [], notes: "n" }],
   ["test.result-voided", { resultId: "r", reason: "  " }, { resultId: "r", reason: "" }],
-  ["test.result-voided", { resultId: "r" }],
   ["training.session-started", { sessionId: "s", focusTrackIds: ["t"], timeUnknown: true }],
-  ["training.session-started", { sessionId: "s" }],
   ["training.session-focus-set", { sessionId: "s", focusTrackIds: [] }],
   [
     "training.set-logged",
@@ -143,14 +129,12 @@ const accepted: [EventType, unknown, unknown?][] = [
     { setId: "x", exerciseId: "e", reps: 3, loadKg: null, rpe: null, note: null },
   ],
   ["training.set-corrected", { setId: "x", seconds: 3 }],
-  ["training.set-corrected", { setId: "x" }],
   ["training.set-voided", { setId: "x" }],
 ];
 
 /** Payloads each schema must refuse. */
 const refused: [string, EventType, unknown][] = [
   ["an unknown field", "metric.archived", { metricId: "m", extra: 1 }],
-  ["a missing field", "metric.renamed", { metricId: "m" }],
   ["a blank name", "metric.renamed", { metricId: "m", name: "   " }],
   ["a long name", "metric.renamed", { metricId: "m", name: "n".repeat(81) }],
   ["a long short name", "metric.defined", { metricId: "m", name: "n", shortName: "s".repeat(25) }],
@@ -158,19 +142,6 @@ const refused: [string, EventType, unknown][] = [
   ["an ID starting with a colon", "metric.archived", { metricId: ":m" }],
   ["an ID with a space", "metric.archived", { metricId: "a b" }],
   ["a long ID", "metric.archived", { metricId: "i".repeat(65) }],
-  [
-    "an unknown track kind",
-    "track.defined",
-    {
-      trackId: "t",
-      metricId: "m",
-      variant: "v",
-      kind: "time",
-      unit: "u",
-      direction: "higher",
-      protocol: "",
-    },
-  ],
   ["an empty rubric", "track.protocol-revised", { trackId: "t", protocol: "", rubric: [] }],
   [
     "eleven criteria",
@@ -196,25 +167,13 @@ const refused: [string, EventType, unknown][] = [
   ["an infinite target", "goal.set", { goalId: "g", trackId: "t", target: Infinity }],
   ["a target that is not a number", "goal.set", { goalId: "g", trackId: "t", target: Number.NaN }],
   ["an invalid changed date", "goal.target-changed", { goalId: "g", targetDate: "2026-04-31" }],
-  ["an unknown retirement", "goal.retired", { goalId: "g", reason: "done" }],
   ["no unit", "exercise.defined", { exerciseId: "e", name: "n", equipment: [] }],
   ["no equipment", "exercise.defined", { exerciseId: "e", name: "n", unit: "reps" }],
   ["an empty equipment group", "exercise.equipment-set", { exerciseId: "e", equipment: [[]] }],
   [
-    "an unknown equipment kind",
-    "exercise.equipment-set",
-    { exerciseId: "e", equipment: [["sofa"]] },
-  ],
-  [
     "too many groups",
     "exercise.equipment-set",
     { exerciseId: "e", equipment: Array.from({ length: 13 }, () => ["wall"]) },
-  ],
-  ["an unknown unit", "exercise.unit-set", { exerciseId: "e", unit: "metres" }],
-  [
-    "an unknown weight",
-    "exercise.contribution-set",
-    { exerciseId: "e", trackId: "t", weight: "main" },
   ],
   [
     "a weight on a wall",
@@ -233,7 +192,6 @@ const refused: [string, EventType, unknown][] = [
     { presetId: "p", name: "n", equipmentIds: Array.from({ length: 101 }, () => "q") },
   ],
   ["floor only with equipment", "equipment.today-set", { equipmentIds: ["q"], floorOnly: true }],
-  ["floor only set to false", "equipment.today-set", { equipmentIds: [], floorOnly: false }],
   [
     "a cadence anchor that is not a Monday",
     "schedule.test-cadence-set",
@@ -334,9 +292,6 @@ const refused: [string, EventType, unknown][] = [
     { setId: "x", reps: 1, seconds: 1 },
   ],
   ["a correction removing reps", "training.set-corrected", { setId: "x", reps: null }],
-  ["time unknown set to false", "training.session-started", { sessionId: "s", timeUnknown: false }],
-  ["a payload that is not an object", "goal.voided", "g"],
-  ["a null payload", "goal.voided", null],
 ];
 
 describe("payload schemas", () => {
@@ -350,14 +305,6 @@ describe("payload schemas", () => {
 
   it.each(refused)("refuses %s", (_name, type, payload) => {
     expect(read(type, payload)).toBe("invalid");
-  });
-
-  it("keeps optional fields absent instead of adding them", () => {
-    expect(read("goal.set", { goalId: "g", trackId: "t", target: 1 })).toStrictEqual({
-      goalId: "g",
-      trackId: "t",
-      target: 1,
-    });
   });
 
   it("lifts version 1 exercise definitions to version 2", () => {

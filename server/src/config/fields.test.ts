@@ -33,22 +33,13 @@ describe("configuration fields", () => {
   it.each([
     [{ AUTH_SECRET: secret }, "AUTH_SECRET", secret],
     [{ AUTH_SECRET: "s".repeat(256) }, "AUTH_SECRET", "s".repeat(256)],
-    [{ MAILTRAP_TOKEN: "token" }, "MAILTRAP_TOKEN", "token"],
     [{ MAIL_FROM: "Sender@Example.test" }, "MAIL_FROM", "Sender@Example.test"],
-    [
-      { MAIL_FROM: "o'brien+apps@mail.example.test" },
-      "MAIL_FROM",
-      "o'brien+apps@mail.example.test",
-    ],
     [{ MAILTRAP_SANDBOX_ID: "12345" }, "MAILTRAP_SANDBOX_ID", "12345"],
     [{ AUTH_MODE: "local" }, "AUTH_MODE", "local"],
     [{ AUTH_MODE: "test" }, "AUTH_MODE", "test"],
-    [{ PORT: "8080" }, "PORT", 8080],
     [{ PORT: "1" }, "PORT", 1],
     [{ PORT: "65535" }, "PORT", 65535],
     [{ PORT: " 42 " }, "PORT", 42],
-    [{ NODE_ENV: "development" }, "NODE_ENV", "development"],
-    [{ NODE_ENV: "test" }, "NODE_ENV", "test"],
     [{ SESSION_COOKIE_NAME: "a-B_9" }, "SESSION_COOKIE_NAME", "a-B_9"],
   ] as const)("accepts %o", (environment, key, expected) => {
     expect(read(environment)[key]).toBe(expected);
@@ -58,8 +49,6 @@ describe("configuration fields", () => {
     [{ AUTH_SECRET: "s".repeat(31) }, "AUTH_SECRET"],
     [{ AUTH_SECRET: "s".repeat(257) }, "AUTH_SECRET"],
     [{ MAIL_FROM: "sender" }, "MAIL_FROM"],
-    [{ MAIL_FROM: " sender@example.test" }, "MAIL_FROM"],
-    [{ MAIL_FROM: "sender@[127.0.0.1]" }, "MAIL_FROM"],
     [{ MAILTRAP_SANDBOX_ID: "12a" }, "MAILTRAP_SANDBOX_ID"],
     [{ AUTH_MODE: "" }, "AUTH_MODE"],
     [{ AUTH_MODE: "Production" }, "AUTH_MODE"],

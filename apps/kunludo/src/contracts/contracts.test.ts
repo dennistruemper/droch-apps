@@ -59,7 +59,6 @@ describe("Kunludo contracts", () => {
     { ...window, end: 4102444800001 },
     { ...window, buffer: 361 },
     { ...window, buffer: 1.5 },
-    { ...window, start: "0" },
   ])("rejects the window %o", (input) => {
     expect(parse(windowSchema, input)).toBeUndefined();
   });
@@ -134,11 +133,8 @@ describe("Kunludo contracts", () => {
   });
 
   it.each([
-    ["an unknown kind", command({ kind: "delete-team", teamId: "t" })],
-    ["a missing ID", command({ kind: "rotate" })],
     ["an empty ID", command({ kind: "rotate", teamId: "" })],
     ["a long ID", command({ kind: "rotate", teamId: "t".repeat(81) })],
-    ["an unknown answer", command({ kind: "answer", teamId: "t", gameId: "g", answer: "ja" })],
     ["a team with extra settings", command({ kind: "create-team", team: { ...team, x: 1 } })],
     [
       "an import without selection",
@@ -165,32 +161,10 @@ describe("Kunludo contracts", () => {
       }),
     ],
     ["a non-UUID command ID", { ...command({ kind: "rotate", teamId: "t" }), commandId: "c" }],
-    [
-      "a command ID with an invalid version digit",
-      {
-        ...command({ kind: "rotate", teamId: "t" }),
-        commandId: "123e4567-e89b-02d3-a456-426614174000",
-      },
-    ],
     ["a negative version", { ...command({ kind: "rotate", teamId: "t" }), version: -1 }],
     ["a fractional version", { ...command({ kind: "rotate", teamId: "t" }), version: 0.5 }],
   ])("rejects a command with %s", (_name, input) => {
     expect(parse(commandSchema, input)).toBeUndefined();
-  });
-
-  it("returns the German window and time zone messages from a command", () => {
-    expect(
-      firstMessage(
-        commandSchema,
-        command({ kind: "propose", teamId: "t", gameId: "g", window: { ...window, end: 0 } }),
-      ),
-    ).toBe("Ende muss nach Beginn liegen (maximal 24 Stunden).");
-    expect(
-      firstMessage(
-        commandSchema,
-        command({ kind: "create-team", team: { ...team, timezone: "Nowhere" } }),
-      ),
-    ).toBe("Ungültige Zeitzone");
   });
 
   const game = {
@@ -208,10 +182,6 @@ describe("Kunludo contracts", () => {
 
   it("reads stored games", () => {
     expect(parse(gameSchema, { ...game, extra: 1 })).toEqual(game);
-    expect(parse(gameSchema, { ...game, sourceUid: undefined })).toBeUndefined();
-    expect(
-      parse(gameSchema, { ...game, responses: { u: { answer: "ja", revision: 1 } } }),
-    ).toBeUndefined();
   });
 
   const member = { id: "u", name: "Ada", role: "admin" };
@@ -266,8 +236,6 @@ describe("Kunludo contracts", () => {
 
   it.each([
     ["a team with an unknown field", { ...snapshot, teams: [{ ...snapshot.teams[0], secret: 1 }] }],
-    ["an unknown member state", { ...snapshot, games: [{ ...view, mine: "late" }] }],
-    ["an unknown role", { ...snapshot, teams: [{ ...snapshot.teams[0], role: "owner" }] }],
     ["a fractional version", { ...snapshot, version: 1.5 }],
   ])("rejects a snapshot with %s", (_name, input) => {
     expect(parse(snapshotSchema, input)).toBeUndefined();

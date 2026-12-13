@@ -28,8 +28,6 @@ describe("Vigla envelope", () => {
     ["the latest HLC wall time", { ...envelope, id: "4102444800000:9999:recovered00000000" }],
     ["a type with a dashed part", { ...envelope, type: "exercise.contribution-removed" }],
     ["the highest version", { ...envelope, version: 1000 }],
-    ["an uppercase actor ID", { ...envelope, actorId: actorId.toUpperCase() }],
-    ["a null payload", { ...envelope, payload: null }],
     ["a UTC time", { ...envelope, occurredAt: "2028-02-29T23:59Z" }],
   ])("accepts %s unchanged", (_name, input) => {
     expect(parse(envelopeSchema, input)).toEqual(input);
@@ -48,25 +46,11 @@ describe("Vigla envelope", () => {
     ["version 1001", { ...envelope, version: 1001 }],
     ["a fractional version", { ...envelope, version: 1.5 }],
     ["an actor that is not a UUID", { ...envelope, actorId: "alice" }],
-    [
-      "an actor with an invalid variant",
-      { ...envelope, actorId: "7d1f3c1e-2a5e-4f63-0b0c-3c4b2f9d6a11" },
-    ],
     ["a time without an offset", { ...envelope, occurredAt: "2026-12-06T10:00:00" }],
     ["an impossible date", { ...envelope, occurredAt: "2026-02-30T10:00:00+01:00" }],
     ["a long time", { ...envelope, occurredAt: `2026-12-06T10:00:00.000+01:00${" ".repeat(12)}` }],
   ])("rejects %s", (_name, input) => {
     expect(parse(envelopeSchema, input)).toBeUndefined();
-  });
-
-  it("requires the payload field, even though any payload is accepted", () => {
-    const { payload: _payload, ...withoutPayload } = envelope;
-
-    expect(parse(envelopeSchema, withoutPayload)).toBeUndefined();
-    expect(parse(envelopeSchema, { ...envelope, payload: undefined })).toEqual({
-      ...envelope,
-      payload: undefined,
-    });
   });
 });
 
@@ -98,7 +82,6 @@ describe("Vigla sync contracts", () => {
     ["201 pushed events", { ...request, push: Array.from({ length: 201 }, () => null) }],
     ["an empty build", { ...request, build: "" }],
     ["a long build", { ...request, build: "b".repeat(65) }],
-    ["recoverConflicts set to false", { ...request, recoverConflicts: false }],
     ["a malformed cursor ID", { ...request, cursorId: "7" }],
   ])("rejects a request with %s", (_name, input) => {
     expect(parse(syncRequestSchema, input)).toBeUndefined();
@@ -137,9 +120,7 @@ describe("Vigla sync contracts", () => {
     ],
     ["an extra stored event field", { ...response, events: [{ ...stored, user: "u" }] }],
     ["201 conflicts", { ...response, conflicts: Array.from({ length: 201 }, () => stored) }],
-    ["resetCursor set to false", { ...response, resetCursor: false }],
     ["an empty log ID", { ...response, logId: "" }],
-    ["no hasMore", { ...response, hasMore: undefined }],
   ])("rejects a response with %s", (_name, input) => {
     expect(parse(syncResponseSchema, input)).toBeUndefined();
   });

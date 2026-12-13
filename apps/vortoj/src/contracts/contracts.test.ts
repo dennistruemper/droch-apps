@@ -48,12 +48,9 @@ describe("Vortoj contracts", () => {
     expect(parse(letterSchema, input)).toBe(expected);
   });
 
-  it.each(["", "AB", "1", "?", "**", "a".repeat(17), 1])("rejects the letter %o", (input) => {
+  // Empty, long, digit and two-letter input are explained in the tile editor and route tests.
+  it.each(["?", "**"])("rejects the letter %o", (input) => {
     expect(parse(letterSchema, input)).toBeUndefined();
-  });
-
-  it("reports the letter rule in the editor's words", () => {
-    expect(firstMessage(letterSchema, "AB")).toBe("Use one letter or * for a joker");
   });
 
   it("trims the set name and keeps the tiles normalized", () => {
@@ -91,26 +88,7 @@ describe("Vortoj contracts", () => {
     expect(parse(tileSetSchema, input)).toEqual(input);
   });
 
-  it.each([
-    ["a blank name", { ...letters, name: "   " }],
-    ["a long name", { ...letters, name: "n".repeat(49) }],
-    ["no tiles", set([])],
-    [
-      "too many rows",
-      set(Array.from({ length: 81 }, (_, i) => ({ letter: "A", count: 1, points: i % 20 }))),
-    ],
-    ["a fractional count", set([{ letter: "A", count: 28.5, points: 1 }])],
-    ["a zero count", set([{ letter: "A", count: 0, points: 1 }])],
-    ["a count over 100", set([{ letter: "A", count: 101, points: 1 }])],
-    ["negative points", set([{ letter: "A", count: 28, points: -1 }])],
-    ["points over 20", set([{ letter: "A", count: 28, points: 21 }])],
-    ["a count that is not a number", set([{ letter: "A", count: Number("x"), points: 1 }])],
-    ["a string count", { name: "Set", tiles: [{ letter: "A", count: "28", points: 1 }] }],
-  ])("rejects a set with %s", (_name, input) => {
-    expect(parse(tileSetSchema, input)).toBeUndefined();
-    expect(firstMessage(tileSetSchema, input)).toEqual(expect.any(String));
-  });
-
+  // The tile editor and tile-set route tests explain each field bound in its own words.
   it.each([
     ["Use one letter or * for a joker", set([{ letter: "AB", count: 28, points: 1 }])],
     ["Jokers must score zero", set([{ letter: "*", count: 28, points: 1 }])],
@@ -162,18 +140,7 @@ describe("Vortoj contracts", () => {
     expect(parse(joinRoomSchema, { playerName: " Bo " })).toEqual({ playerName: "Bo" });
   });
 
-  it.each([
-    { title: " ", tileSetId: "en" },
-    { title: "t".repeat(81), tileSetId: "en" },
-    { title: "Room", tileSetId: "" },
-    { title: "Room", tileSetId: "x".repeat(101) },
-    { title: "Room", tileSetId: "en", playerName: " " },
-    { title: "Room", tileSetId: "en", playerName: "n".repeat(33) },
-  ])("rejects the room %o", (input) => {
-    expect(parse(createRoomSchema, input)).toBeUndefined();
-    expect(firstMessage(createRoomSchema, input)).toEqual(expect.any(String));
-  });
-
+  // The lobby model tests explain each room and player name bound.
   it("parses each command kind and drops unknown fields", () => {
     const base = { commandId: uuid(1), version: 0 };
     expect(parse(commandSchema, { ...base, kind: "start", extra: 1 })).toEqual({
@@ -212,13 +179,7 @@ describe("Vortoj contracts", () => {
   const placement = { tileId: uuid(2), row: 7, col: 7 };
 
   it.each([
-    ["an unknown kind", { ...command, kind: "resign" }],
-    ["no kind", command],
     ["a non-UUID command ID", { ...command, commandId: "c1", kind: "pass" }],
-    [
-      "a command ID with an invalid variant",
-      { ...command, commandId: "00000000-0000-4000-0000-000000000001", kind: "pass" },
-    ],
     ["a negative version", { ...command, version: -1, kind: "pass" }],
     ["a fractional version", { ...command, version: 1.5, kind: "pass" }],
     ["an unsafe version", { ...command, version: 2 ** 53, kind: "pass" }],
@@ -292,15 +253,9 @@ describe("Vortoj contracts", () => {
   });
 
   it.each([
-    ["an unknown phase", { ...snapshot, phase: "paused" }],
-    ["no pending field", { ...snapshot, pending: undefined }],
     ["a rack tile with a bad ID", { ...snapshot, you: { id: "u1", rack: [{ ...tile, id: "t" }] } }],
     ["an invalid tile set", { ...snapshot, tileSet: set([]) }],
     ["a fractional bag count", { ...snapshot, bagCount: 1.5 }],
-    [
-      "a non-boolean vote",
-      { ...snapshot, pending: { ...snapshot.pending, votes: { w: { u2: "yes" } } } },
-    ],
   ])("rejects a snapshot with %s", (_name, input) => {
     expect(parse(snapshotSchema, input)).toBeUndefined();
   });

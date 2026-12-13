@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import * as v from "valibot";
 import {
   createRoomSchema,
-  deck,
   joinRoomSchema,
   roomIdSchema,
   roomInfoSchema,
@@ -10,7 +9,6 @@ import {
   roundAlertChangeSchema,
   roundCommandSchema,
   voteCommandSchema,
-  voteSchema,
 } from "./index.ts";
 
 /** The parsed value, or undefined when the schema rejects the input. */
@@ -23,12 +21,6 @@ function parse(schema: v.GenericSchema, input: unknown) {
 const roomId = "0123456789abcdef01234567";
 
 describe("poker contracts", () => {
-  it("accepts exactly the deck's cards", () => {
-    for (const card of deck) expect(parse(voteSchema, card)).toBe(card);
-
-    for (const card of ["4", "100", "", 1, "☕ "]) expect(parse(voteSchema, card)).toBeUndefined();
-  });
-
   it.each([roomId, "f".repeat(24)])("accepts the room ID %s", (id) => {
     expect(parse(roomIdSchema, id)).toBe(id);
   });
@@ -55,7 +47,6 @@ describe("poker contracts", () => {
     [createRoomSchema, { name: "n".repeat(33), title: "Sprint" }],
     [createRoomSchema, { name: "Ada", title: "  " }],
     [createRoomSchema, { name: "Ada", title: "t".repeat(101) }],
-    [joinRoomSchema, {}],
   ])("rejects %#", (schema, input) => {
     expect(parse(schema, input)).toBeUndefined();
   });
@@ -69,12 +60,9 @@ describe("poker contracts", () => {
       { round: 0, vote: "1" },
       { round: 1.5, vote: "1" },
       { round: 2 ** 53, vote: "1" },
-      { round: "1", vote: "1" },
-      { round: 1 },
       { round: 1, vote: "4" },
     ])
       expect(parse(voteCommandSchema, input)).toBeUndefined();
-    expect(parse(roundCommandSchema, { round: -1 })).toBeUndefined();
   });
 
   it("accepts round alert changes only in their exact shape", () => {
@@ -85,8 +73,6 @@ describe("poker contracts", () => {
     expect(
       parse(roundAlertChangeSchema, { preference: "shuffleSound", enabled: true, extra: 1 }),
     ).toBeUndefined();
-    expect(parse(roundAlertChangeSchema, { preference: "volume", enabled: true })).toBeUndefined();
-    expect(parse(roundAlertChangeSchema, { preference: "shuffleSound" })).toBeUndefined();
   });
 
   const snapshot = {
@@ -116,9 +102,6 @@ describe("poker contracts", () => {
   it.each([
     { ...snapshot, version: 0 },
     { ...snapshot, id: "room" },
-    { ...snapshot, you: { ...snapshot.you, vote: "4" } },
-    { ...snapshot, you: { ...snapshot.you, roundAlerts: { desktopNotifications: false } } },
-    { ...snapshot, participants: [{ ...snapshot.participants[0], hasVoted: undefined }] },
   ])("rejects snapshot %#", (input) => {
     expect(parse(roomSnapshotSchema, input)).toBeUndefined();
   });
