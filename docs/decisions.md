@@ -515,6 +515,21 @@ three-day release-age protection, PR limits and merge eligibility rules; actiona
 vulnerability alerts continue to bypass the routine Renovate cooldown and remain
 manual.
 
+### Hourly Renovate merge workflow — 2026-12-13
+
+Renovate merged at most one update per night: `main` requires up-to-date branches,
+each merge puts the other Renovate branches behind, and the hosted app runs about once
+inside the merge window. The user rejected batching updates into one PR; each update
+keeps its own squash commit. Add an hourly scheduled workflow (`Renovate merge`) that
+acts only from 01:00 to 04:59 Europe/Berlin. It merges green, up-to-date PRs from
+Renovate's `renovate/*` branches one at a time, and asks Renovate to rebase the next
+behind branch by ticking its rebase checkbox so Renovate, not the workflow, pushes
+the update and CI runs on it. Only PRs Renovate marks as automerge-enabled qualify;
+majors, pre-1.0, Docker-variant and vulnerability PRs stay manual. Failing or
+conflicting PRs are skipped. Renovate's own automerge stays enabled. Merges use the
+workflow token, so they do not start the `push` Check run on `main`; each PR was
+tested on an up-to-date branch before merging.
+
 ## Playwright accessibility audit — 2026-11-22
 
 Use axe as a development-only dependency within Playwright, reusing actual browser

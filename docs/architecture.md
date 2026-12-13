@@ -37,7 +37,9 @@ packages. Renovate requires release timestamps; vulnerability-fix PRs bypass its
 delay, while pnpm still enforces the repository installation policy. Renovate
 squash-merges stable patch/minor updates after passing checks and rebasing onto
 current `main`; major, prerelease/pre-1.0 and vulnerability updates stay manual.
-It does not enable GitHub-wide auto-merge.
+It does not enable GitHub-wide auto-merge. An hourly `Renovate merge` workflow merges further
+green Renovate PRs one at a time inside the same window, asking Renovate to rebase
+the next behind branch after each merge.
 
 Vitest uses the matching V8 coverage provider. `pnpm check` collects unit/integration
 coverage for all app, server, shared and tooling sources, including unimported

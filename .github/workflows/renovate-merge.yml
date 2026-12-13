@@ -1,0 +1,29 @@
+name: Renovate merge
+# Hourly; the script only acts inside the 01:00–04:59 Europe/Berlin window.
+on:
+  schedule:
+    - cron: "7 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: renovate-merge
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install project tools
+        uses: jdx/mise-action@v5
+      - name: Merge green Renovate PRs
+        run: node tooling/renovate-merge-run.ts
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

@@ -52,6 +52,17 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   This controls merge times, not deployment completion; a queued or slow deployment
   can finish later. Manual merges are unrestricted by this setting. Required
   reviews and branch rules still apply.
+- Because `main` requires up-to-date branches, Renovate alone merges about one
+  update per night. The hourly `Renovate merge` workflow
+  ([`.github/workflows/renovate-merge.yml`](../.github/workflows/renovate-merge.yml),
+  logic in `tooling/renovate-merge.ts`) acts only from 01:00 through 04:59
+  `Europe/Berlin`. It loops for up to 50 minutes per run: merge the oldest green,
+  up-to-date PR (squash, pinned to the checked head commit); wait while checks run;
+  otherwise tick the rebase checkbox of the oldest behind PR so Renovate rebases it.
+  It only considers open, non-draft PRs by Renovate on `renovate/*` branches into
+  `main` whose body says `Automerge: Enabled`. Failing, conflicting and manual PRs
+  are left alone. Start it manually with **Run workflow**; outside the window it
+  exits immediately.
 - Renovate's recommended presets supply standard monorepo grouping and supported
   dependency handling. Native managers cover workspace npm dependencies and the
   pnpm lockfile, mise tools, Docker images and GitHub Actions. A custom regex
