@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
@@ -33,7 +34,7 @@ export type ViglaOptions = {
 
 export function createRoutes(options?: ViglaOptions) {
   const routes = new Hono();
-  routes.get("/status", (c) => c.json(statusSchema.parse({ app: "vigla", stage: "ready" })));
+  routes.get("/status", (c) => c.json(v.parse(statusSchema, { app: "vigla", stage: "ready" })));
 
   if (!options) return routes;
 
@@ -99,22 +100,22 @@ export function createRoutes(options?: ViglaOptions) {
       return c.json({ error: "Too many sync requests. Vigla retries automatically." }, 429);
     }
 
-    const request = syncRequestSchema.safeParse(await c.req.json().catch(() => null));
+    const request = v.safeParse(syncRequestSchema, await c.req.json().catch(() => null));
 
     if (!request.success) return c.json({ error: "Invalid sync request" }, 400);
 
     // A tab of one user syncing with another user's cookie (shared browser) must
     // neither push into nor pull from the other account.
-    if (request.data.expectedUserId !== session.user.id)
+    if (request.output.expectedUserId !== session.user.id)
       return c.json({ error: "This browser is signed in to another account." }, 409);
 
-    const { cursor, cursorId } = request.data;
+    const { cursor, cursorId } = request.output;
 
     // A file restored from an older copy keeps its log ID but lacks this device's
     // later events: push nothing and let the device start over from cursor 0.
     if (cursor > 0 && cursorId && !store.knowsCursor(session.user.id, cursor, cursorId))
       return c.json(
-        syncResponseSchema.parse({
+        v.parse(syncResponseSchema, {
           logId: store.logId(),
           acknowledged: [],
           rejected: [],
@@ -128,14 +129,14 @@ export function createRoutes(options?: ViglaOptions) {
 
     const pushed = store.push(
       session.user.id,
-      request.data.push,
-      request.data.recoverConflicts,
+      request.output.push,
+      request.output.recoverConflicts,
       options.eventsPerUser,
     );
 
     // Each log line names the client build that sent the request, so a refusal or an
     // unreadable row can be traced to the app version involved.
-    const { build } = request.data;
+    const { build } = request.output;
 
     if (pushed.skewed)
       console.warn("Vigla events with a skewed device clock", { build, count: pushed.skewed });
@@ -152,7 +153,7 @@ export function createRoutes(options?: ViglaOptions) {
       console.warn("Vigla skipped a stored event that no longer parses", { build, ...row });
 
     return c.json(
-      syncResponseSchema.parse({
+      v.parse(syncResponseSchema, {
         logId: store.logId(),
         acknowledged: pushed.acknowledged,
         rejected: pushed.rejected,

@@ -1,7 +1,8 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { occurredAtSchema } from "./envelope.ts";
 
-const valid = (value: string) => occurredAtSchema.safeParse(value).success;
+const valid = (value: string) => v.safeParse(occurredAtSchema, value).success;
 
 describe("domain time", () => {
   it("accepts local times with an offset, also on leap days", () => {

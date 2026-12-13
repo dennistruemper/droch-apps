@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
-import type { z } from "zod";
+import * as v from "valibot";
 import { envelopeSchema } from "../domain/index.ts";
 import { storedEventSchema, syncRequestSchema, syncResponseSchema } from "./index.ts";
 
 /** The parsed value, or undefined when the schema rejects the input. */
-function parse(schema: z.ZodType, input: unknown) {
-  const result = schema.safeParse(input);
+function parse(schema: v.GenericSchema, input: unknown) {
+  const result = v.safeParse(schema, input);
 
-  return result.success ? result.data : undefined;
+  return result.success ? result.output : undefined;
 }
 
 const actorId = "7d1f3c1e-2a5e-4f63-8b0c-3c4b2f9d6a11";

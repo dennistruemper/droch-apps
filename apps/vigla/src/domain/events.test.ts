@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as v from "valibot";
 import {
   catalogue,
   InvalidEventError,
@@ -43,19 +43,21 @@ describe("event catalogue", () => {
 
   it("upcasts stored payloads through every version without rewriting them", () => {
     const test: Catalogue = {
-      latest: { ...catalogue.latest, "sample.recorded": z.strictObject({ kg: z.number() }) },
+      latest: { ...catalogue.latest, "sample.recorded": v.strictObject({ kg: v.number() }) },
       history: {
         "sample.recorded": {
           latest: 3,
           schemas: {
-            1: z.strictObject({ pounds: z.number() }),
-            2: z.strictObject({ grams: z.number() }),
+            1: v.strictObject({ pounds: v.number() }),
+            2: v.strictObject({ grams: v.number() }),
           },
           upcasters: {
             1: (payload) => ({
-              grams: z.object({ pounds: z.number() }).parse(payload).pounds * 453.6,
+              grams: v.parse(v.object({ pounds: v.number() }), payload).pounds * 453.6,
             }),
-            2: (payload) => ({ kg: z.object({ grams: z.number() }).parse(payload).grams / 1000 }),
+            2: (payload) => ({
+              kg: v.parse(v.object({ grams: v.number() }), payload).grams / 1000,
+            }),
           },
         },
       },

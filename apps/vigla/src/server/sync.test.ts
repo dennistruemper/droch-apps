@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -119,7 +120,7 @@ function fixture(limits: Limits = {}) {
 
     expect(response.status).toBe(200);
 
-    return syncResponseSchema.parse(await response.json());
+    return v.parse(syncResponseSchema, await response.json());
   }
 
   return {
@@ -441,7 +442,7 @@ describe("Vigla sync endpoint", () => {
       build: "test",
     });
 
-    const reset = syncResponseSchema.parse(await response.json());
+    const reset = v.parse(syncResponseSchema, await response.json());
     expect(reset).toMatchObject({ logId: before.logId, resetCursor: true, cursor: 0, events: [] });
 
     // Starting over re-sends everything; the server deduplicates what it kept.
@@ -458,7 +459,7 @@ describe("Vigla sync endpoint", () => {
       build: "test",
     });
 
-    expect(syncResponseSchema.parse(await kept.json())).not.toHaveProperty("resetCursor");
+    expect(v.parse(syncResponseSchema, await kept.json())).not.toHaveProperty("resetCursor");
   });
 
   it("holds back events more than a day ahead of server time", async () => {

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import {
   limits,
   minutesBetween,
@@ -179,44 +179,51 @@ export type StoredEntry = {
   submitted?: { setId: string; entry: Entry };
 };
 
-const inputSchema = z.object({
-  exerciseId: z.string().max(200),
-  amount: z.string().max(40),
-  load: z.string().max(40),
-  rpe: z.string().max(4),
-  note: z.string().max(limits.note * 2),
+const upTo = (max: number) => v.pipe(v.string(), v.maxLength(max));
+
+const inputSchema = v.object({
+  exerciseId: upTo(200),
+  amount: upTo(40),
+  load: upTo(40),
+  rpe: upTo(4),
+  note: upTo(limits.note * 2),
 });
 
-const entrySchema = z.object({
+const entrySchema = v.object({
   input: inputSchema,
-  prefillLoad: z.string().max(40),
+  prefillLoad: upTo(40),
   stopwatch: stopwatchSchema,
-  amountTyped: z.boolean(),
+  amountTyped: v.boolean(),
 });
 
-const storedEntrySchema = z.object({
-  sessionId: z.string().min(1),
-  entry: z
-    .union([
+const storedEntrySchema = v.object({
+  sessionId: v.pipe(v.string(), v.minLength(1)),
+  entry: v.nullable(
+    v.union([
       entrySchema,
       // Stored before the entry kept its prefill and stopwatch.
-      inputSchema.transform((input): Entry => ({
-        input,
-        prefillLoad: "",
-        stopwatch: idleStopwatch,
-        amountTyped: !!input.amount.trim(),
-      })),
-    ])
-    .nullable(),
-  submitted: z.object({ setId: z.string().min(1).max(200), entry: entrySchema }).optional(),
+      v.pipe(
+        inputSchema,
+        v.transform((input): Entry => ({
+          input,
+          prefillLoad: "",
+          stopwatch: idleStopwatch,
+          amountTyped: !!input.amount.trim(),
+        })),
+      ),
+    ]),
+  ),
+  submitted: v.optional(
+    v.object({ setId: v.pipe(v.string(), v.minLength(1), v.maxLength(200)), entry: entrySchema }),
+  ),
 });
 
 /** Validate what the device stored; anything else is ignored. */
 export function parseStoredEntry(value: unknown): StoredEntry | null {
-  const parsed = storedEntrySchema.safeParse(value);
+  const parsed = v.safeParse(storedEntrySchema, value);
 
   if (!parsed.success) return null;
-  const { sessionId, entry, submitted } = parsed.data;
+  const { sessionId, entry, submitted } = parsed.output;
 
   return { sessionId, entry, ...(submitted ? { submitted } : {}) };
 }

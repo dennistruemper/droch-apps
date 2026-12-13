@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { finiteNumberSchema, integerSchema, uuidSchema } from "@repo/shared/validation";
 import { envelopeSchema, hlcSchema } from "../domain/index.ts";
 
 export const appDefinition = {
@@ -10,7 +11,7 @@ export const appDefinition = {
   serviceWorker: "src/client/sw.ts",
 } as const;
 
-export const statusSchema = z.object({ app: z.literal("vigla"), stage: z.literal("ready") });
+export const statusSchema = v.object({ app: v.literal("vigla"), stage: v.literal("ready") });
 
 export const syncLimits = {
   bodyBytes: 512 * 1024,
@@ -50,46 +51,45 @@ export function isFinalRejection(reason: RejectionReason | undefined): reason is
 }
 
 /** Envelope fields are checked per event on the server so one bad event cannot fail a push. */
-export const syncRequestSchema = z.strictObject({
+const sequence = (min: number) => v.pipe(integerSchema, v.minValue(min));
+
+export const syncRequestSchema = v.strictObject({
   /** The user whose device log this is; a different session user gets 409. */
-  expectedUserId: z.uuid(),
-  cursor: z.number().int().min(0),
-  push: z.array(z.unknown()).max(syncLimits.pushEvents),
-  build: z.string().min(1).max(64),
-  recoverConflicts: z.literal(true).optional(),
+  expectedUserId: uuidSchema,
+  cursor: sequence(0),
+  push: v.pipe(v.array(v.unknown()), v.maxLength(syncLimits.pushEvents)),
+  build: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  recoverConflicts: v.optional(v.literal(true)),
   /**
    * The ID of the device's event at `cursor`. When the server has another event or
    * none there, its file was restored from an older copy: it answers `resetCursor`.
    */
-  cursorId: hlcSchema.optional(),
+  cursorId: v.optional(hlcSchema),
 });
 
-export type SyncRequest = z.infer<typeof syncRequestSchema>;
+export type SyncRequest = v.InferOutput<typeof syncRequestSchema>;
 
-export const storedEventSchema = z.strictObject({
-  event: envelopeSchema,
-  serverSeq: z.number().int().min(1),
-});
+export const storedEventSchema = v.strictObject({ event: envelopeSchema, serverSeq: sequence(1) });
 
-export type StoredEvent = z.infer<typeof storedEventSchema>;
+export type StoredEvent = v.InferOutput<typeof storedEventSchema>;
 
-export const syncResponseSchema = z.strictObject({
+export const syncResponseSchema = v.strictObject({
   /** Identity of the server's log; a new value means it was reset or restored. */
-  logId: z.string().min(1).max(64),
-  acknowledged: z.array(z.strictObject({ id: z.string(), serverSeq: z.number().int().min(1) })),
-  rejected: z.array(z.strictObject({ id: z.string(), reason: z.enum(rejectionReasons) })),
-  events: z.array(storedEventSchema),
+  logId: v.pipe(v.string(), v.minLength(1), v.maxLength(64)),
+  acknowledged: v.array(v.strictObject({ id: v.string(), serverSeq: sequence(1) })),
+  rejected: v.array(v.strictObject({ id: v.string(), reason: v.picklist(rejectionReasons) })),
+  events: v.array(storedEventSchema),
   /** Accepted events requested for ID conflicts, independent of the pull cursor. */
-  conflicts: z.array(storedEventSchema).max(syncLimits.pushEvents).optional(),
-  cursor: z.number().int().min(0),
-  hasMore: z.boolean(),
-  serverTime: z.number(),
+  conflicts: v.optional(v.pipe(v.array(storedEventSchema), v.maxLength(syncLimits.pushEvents))),
+  cursor: sequence(0),
+  hasMore: v.boolean(),
+  serverTime: finiteNumberSchema,
   /**
    * The server lacks the event at the request's cursor (restored from an older copy).
    * Nothing was pushed or pulled; the device forgets its acknowledgements and cursor
    * and pushes and pulls everything again, as for a new `logId`.
    */
-  resetCursor: z.literal(true).optional(),
+  resetCursor: v.optional(v.literal(true)),
 });
 
-export type SyncResponse = z.infer<typeof syncResponseSchema>;
+export type SyncResponse = v.InferOutput<typeof syncResponseSchema>;

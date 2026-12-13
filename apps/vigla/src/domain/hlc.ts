@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 
 /** "<13-digit wall ms>:<4-digit counter>:<deviceId>", sorts as a string. */
 export type Hlc = `${string}:${string}:${string}`;
@@ -10,7 +10,7 @@ const maxCounter = 9999;
 /** The suffix namespace for recovered events, which did not come from a new device. */
 export const recoveryDevicePrefix = "recovered";
 
-export const deviceIdSchema = z.string().regex(/^[a-z0-9]{8,32}$/);
+export const deviceIdSchema = v.pipe(v.string(), v.regex(/^[a-z0-9]{8,32}$/u));
 
 /**
  * The latest wall time an HLC may carry (2100-01-01). Far below the 13-digit
@@ -24,14 +24,15 @@ export const maxHlcWall = 4_102_444_800_000;
  */
 export const maxClockAheadMs = 24 * 60 * 60 * 1000;
 
-export const hlcSchema = z
-  .string()
-  .regex(/^\d{13}:\d{4}:[a-z0-9]{8,32}$/)
-  .refine((value) => Number(value.slice(0, 13)) <= maxHlcWall, "HLC wall time too far ahead")
-  .transform((value): Hlc => {
+export const hlcSchema = v.pipe(
+  v.string(),
+  v.regex(/^\d{13}:\d{4}:[a-z0-9]{8,32}$/u),
+  v.check((value) => Number(value.slice(0, 13)) <= maxHlcWall, "HLC wall time too far ahead"),
+  v.transform((value): Hlc => {
     // SAFETY: The regular expression above guarantees the three-part template shape.
     return value as Hlc;
-  });
+  }),
+);
 
 export function formatHlc(wall: number, counter: number, deviceId: string): Hlc {
   return `${String(wall).padStart(13, "0")}:${String(counter).padStart(4, "0")}:${deviceId}`;

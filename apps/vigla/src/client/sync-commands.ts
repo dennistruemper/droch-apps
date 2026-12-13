@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { isFinalRejection, syncLimits, syncResponseSchema } from "../contracts/index.ts";
 import type { EventStore } from "./event-store.ts";
 import type { SyncOutcome, WaitReason } from "./sync-model.ts";
@@ -121,11 +122,11 @@ export async function runSync(
       return { kind: "failed", message: "The connection dropped during sync." };
     }
 
-    const parsed = syncResponseSchema.safeParse(json);
+    const parsed = v.safeParse(syncResponseSchema, json);
 
     // A response this build cannot read means the server speaks a newer protocol.
     if (!parsed.success) return { kind: "outdated" };
-    const body = parsed.data;
+    const body = parsed.output;
 
     // The first sync only remembers the server's log.
     if (logId === null) {

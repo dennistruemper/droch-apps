@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import {
   compareHlc,
@@ -72,9 +73,9 @@ describe("hybrid logical clock", () => {
   });
 
   it("refuses HLC wall times beyond 2100, far below the 13-digit ceiling", () => {
-    expect(hlcSchema.safeParse(formatHlc(maxHlcWall, 0, device)).success).toBe(true);
-    expect(hlcSchema.safeParse(formatHlc(maxHlcWall + 1, 0, device)).success).toBe(false);
-    expect(hlcSchema.safeParse("9999999999999:9999:device01").success).toBe(false);
+    expect(v.safeParse(hlcSchema, formatHlc(maxHlcWall, 0, device)).success).toBe(true);
+    expect(v.safeParse(hlcSchema, formatHlc(maxHlcWall + 1, 0, device)).success).toBe(false);
+    expect(v.safeParse(hlcSchema, "9999999999999:9999:device01").success).toBe(false);
   });
 
   it("rejects malformed identifiers", () => {
