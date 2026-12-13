@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
-import { z } from "zod";
+import * as v from "valibot";
 import { roomSnapshotSchema } from "../contracts/index.ts";
 import { createRoutes } from "./index.ts";
 
@@ -53,7 +53,7 @@ function fixture() {
     const response = await request("/rooms", "", { title: "Planning", name: "Host" });
     expect(response.status).toBe(201);
     const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
-    const snapshot = roomSnapshotSchema.parse(await response.json());
+    const snapshot = v.parse(roomSnapshotSchema, await response.json());
 
     return { cookie, snapshot, path: `/rooms/${snapshot.id}` };
   }
@@ -92,7 +92,7 @@ async function event(reader: ReadableStreamDefaultReader<Uint8Array>) {
   const text = new TextDecoder().decode(chunk.value);
   expect(text).toContain("event: snapshot");
 
-  return roomSnapshotSchema.parse(JSON.parse(text.split("data: ")[1]!.trim()));
+  return v.parse(roomSnapshotSchema, JSON.parse(text.split("data: ")[1]!.trim()));
 }
 
 describe("poker HTTP and persistence", () => {
@@ -111,7 +111,7 @@ describe("poker HTTP and persistence", () => {
       vote: null,
     });
     expect(update.you.vote).toBeNull();
-    const own = roomSnapshotSchema.parse(await (await f.request(host.path, host.cookie)).json());
+    const own = v.parse(roomSnapshotSchema, await (await f.request(host.path, host.cookie)).json());
     expect(own.you.vote).toBe("0.5");
     expect(own.participants.every((p) => p.vote === null)).toBe(true);
     await f.request(`${host.path}/vote`, guest, { round: 1, vote: "☕" });
@@ -145,12 +145,13 @@ describe("poker HTTP and persistence", () => {
       guest = await f.joinRoom(host.path);
 
     await f.request(`${host.path}/vote`, guest, { round: 1, vote: "☕" });
-    const before = roomSnapshotSchema.parse(await (await f.request(host.path, guest)).json());
+    const before = v.parse(roomSnapshotSchema, await (await f.request(host.path, guest)).json());
     f.restart();
-    const after = roomSnapshotSchema.parse(await (await f.request(host.path, guest)).json());
+    const after = v.parse(roomSnapshotSchema, await (await f.request(host.path, guest)).json());
     expect(after).toEqual(before);
 
-    const rejoin = roomSnapshotSchema.parse(
+    const rejoin = v.parse(
+      roomSnapshotSchema,
       await (await f.request(`${host.path}/join`, guest, { name: "Duplicate" })).json(),
     );
 
@@ -170,7 +171,8 @@ describe("poker HTTP and persistence", () => {
     const host = await f.create();
     const guest = await f.joinRoom(host.path);
 
-    const second = roomSnapshotSchema.parse(
+    const second = v.parse(
+      roomSnapshotSchema,
       await (await f.request("/rooms", guest, { title: "Another sprint", name: "Guest" })).json(),
     );
 
@@ -186,7 +188,7 @@ describe("poker HTTP and persistence", () => {
     ).toBe(400);
 
     const read = async (room: string, cookie: string) =>
-      roomSnapshotSchema.parse(await (await f.request(room, cookie)).json());
+      v.parse(roomSnapshotSchema, await (await f.request(room, cookie)).json());
 
     const reader = (await f.request(`${host.path}/events`, guest)).body!.getReader();
     const initial = await event(reader);
@@ -195,12 +197,12 @@ describe("poker HTTP and persistence", () => {
     expect(changed.status).toBe(200);
     const body = await changed.json();
     expect(body.participants).toEqual(initial.participants);
-    expect(roomSnapshotSchema.parse(body)).toMatchObject({
+    expect(v.parse(roomSnapshotSchema, body)).toMatchObject({
       round: initial.round,
       version: initial.version + 1,
       you: { roundAlerts: { desktopNotifications: true, shuffleSound: false } },
     });
-    expect(await event(reader)).toEqual(roomSnapshotSchema.parse(body));
+    expect(await event(reader)).toEqual(v.parse(roomSnapshotSchema, body));
     await reader.cancel();
 
     f.restart();
@@ -241,9 +243,10 @@ describe("poker HTTP and persistence", () => {
     expect(response.headers.get("set-cookie")).toMatch(/Path=\/api\/poker/);
     expect(response.headers.get("set-cookie")).toMatch(/SameSite=Lax/);
 
-    const rows = z
-      .array(z.object({ token_hash: z.string() }))
-      .parse(f.client().prepare("SELECT token_hash FROM participants").all());
+    const rows = v.parse(
+      v.array(v.object({ token_hash: v.string() })),
+      f.client().prepare("SELECT token_hash FROM participants").all(),
+    );
 
     expect(rows.every((row) => !host.cookie.includes(row.token_hash))).toBe(true);
     const publicInfo = await (await f.request(`${host.path}/info`)).json();

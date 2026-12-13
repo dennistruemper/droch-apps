@@ -1,5 +1,4 @@
-// Must stay the first import; see the module.
-import "@repo/shared/zod-jitless";
+import * as v from "valibot";
 import { render } from "@solidjs/web";
 import { createRouter, useParams } from "@solidjs/router";
 import { createSignal, onCleanup, onSettled, Show, For, type Element } from "solid-js";
@@ -110,7 +109,8 @@ function Home() {
     setError("");
 
     try {
-      const room = roomSnapshotSchema.parse(
+      const room = v.parse(
+        roomSnapshotSchema,
         await request(
           "/rooms",
           { title: typeof title === "string" ? title : "", name: saveName(form) },
@@ -199,7 +199,7 @@ function Room(props: { id: string }) {
   let events: EventSource | undefined;
 
   const apply = (data: unknown) => {
-    if (!controller.signal.aborted) alerts.snapshot(roomSnapshotSchema.parse(data));
+    if (!controller.signal.aborted) alerts.snapshot(v.parse(roomSnapshotSchema, data));
   };
 
   const connect = () => {
@@ -251,7 +251,7 @@ function Room(props: { id: string }) {
   void (async () => {
     try {
       setInfo(
-        roomInfoSchema.parse(await request(`/rooms/${id}/info`, undefined, controller.signal)),
+        v.parse(roomInfoSchema, await request(`/rooms/${id}/info`, undefined, controller.signal)),
       );
 
       try {

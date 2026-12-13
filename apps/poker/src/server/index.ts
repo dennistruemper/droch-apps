@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createEventStreams } from "@repo/shared/events";
 import { Hono } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
@@ -31,7 +32,7 @@ export type PokerOptions = {
 
 export function createRoutes(options?: PokerOptions) {
   const routes = new Hono();
-  const status = () => statusSchema.parse({ app: "poker", stage: "foundation" });
+  const status = () => v.parse(statusSchema, { app: "poker", stage: "foundation" });
 
   if (!options) return routes.get("/status", (c) => c.json(status()));
   const service = createPokerService(options.db, options.now);
@@ -110,22 +111,22 @@ export function createRoutes(options?: PokerOptions) {
     bodyLimit({ maxSize: 4096, onError: (c) => c.json({ error: "Request too large" }, 413) }),
   );
   routes.use("/rooms/:id/*", async (c, next) => {
-    if (!roomIdSchema.safeParse(c.req.param("id")).success)
+    if (!v.safeParse(roomIdSchema, c.req.param("id")).success)
       return c.json({ error: "Room not found" }, 404);
     await next();
   });
   routes.use("/rooms/:id", async (c, next) => {
-    if (!roomIdSchema.safeParse(c.req.param("id")).success)
+    if (!v.safeParse(roomIdSchema, c.req.param("id")).success)
       return c.json({ error: "Room not found" }, 404);
     await next();
   });
   routes.get("/status", (c) => c.json(status()));
   routes.post("/rooms", async (c) => {
-    const parsed = createRoomSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = v.safeParse(createRoomSchema, await c.req.json().catch(() => null));
 
     if (!parsed.success) return c.json({ error: "Enter a room title and your name" }, 400);
     const value = token(c) ?? randomBytes(32).toString("hex");
-    const snapshot = service.create(parsed.data.title, parsed.data.name, hash(value));
+    const snapshot = service.create(parsed.output.title, parsed.output.name, hash(value));
     remember(c, value);
 
     return c.json(snapshot, 201);
@@ -133,21 +134,21 @@ export function createRoutes(options?: PokerOptions) {
   routes.get("/rooms/:id/info", (c) => c.json(service.info(c.req.param("id"))));
   routes.get("/rooms/:id", (c) => c.json(service.snapshot(c.req.param("id"), credential(c))));
   routes.post("/rooms/:id/join", async (c) => {
-    const parsed = joinRoomSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = v.safeParse(joinRoomSchema, await c.req.json().catch(() => null));
 
     if (!parsed.success) return c.json({ error: "Enter your name" }, 400);
     const value = token(c) ?? randomBytes(32).toString("hex");
-    const snapshot = service.join(c.req.param("id"), parsed.data.name, hash(value));
+    const snapshot = service.join(c.req.param("id"), parsed.output.name, hash(value));
     remember(c, value);
     publish(snapshot.id);
 
     return c.json(snapshot);
   });
   routes.post("/rooms/:id/round-alerts", async (c) => {
-    const change = roundAlertChangeSchema.safeParse(await c.req.json().catch(() => null));
+    const change = v.safeParse(roundAlertChangeSchema, await c.req.json().catch(() => null));
 
     if (!change.success) return c.json({ error: "Invalid round alert setting" }, 400);
-    const snapshot = service.changeRoundAlert(c.req.param("id"), credential(c), change.data);
+    const snapshot = service.changeRoundAlert(c.req.param("id"), credential(c), change.output);
     publish(snapshot.id);
 
     return c.json(snapshot);
@@ -159,14 +160,16 @@ export function createRoutes(options?: PokerOptions) {
     const body: unknown = await c.req.json().catch(() => null);
 
     const parsed =
-      kind === "vote" ? voteCommandSchema.safeParse(body) : roundCommandSchema.safeParse(body);
+      kind === "vote"
+        ? v.safeParse(voteCommandSchema, body)
+        : v.safeParse(roundCommandSchema, body);
 
     if (!parsed.success) return c.json({ error: "Invalid round or vote" }, 400);
 
     const command: Command =
       kind === "vote"
-        ? { kind, ...voteCommandSchema.parse(body) }
-        : { kind, round: parsed.data.round };
+        ? { kind, ...v.parse(voteCommandSchema, body) }
+        : { kind, round: parsed.output.round };
 
     const snapshot = service.command(c.req.param("id"), credential(c), command);
     const value = token(c);
