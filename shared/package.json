@@ -15,7 +15,8 @@
     "./mail": "./src/mail/index.ts",
     "./navigation": "./src/navigation/index.tsx",
     "./events": "./src/events/index.ts",
-    "./account": "./src/account/index.ts"
+    "./account": "./src/account/index.ts",
+    "./zod-jitless": "./src/zod-jitless/index.ts"
   },
   "dependencies": {
     "@solidjs/web": "2.0.5",

@@ -721,6 +721,8 @@ without a valid palette falls back to the default theme for the system's colour
 scheme, here and in the shared settings. `apps/vigla/test/theme-script.test.ts` runs
 the script against the shared module for every stored theme, several palettes and
 both colour schemes, so a change on either side fails the test until both agree.
+The server's Content-Security-Policy allows this script by its SHA-256 hash, computed
+from the served `index.html`, so editing the script needs no policy change.
 
 **Why:** a bundled module cannot run before the first paint, and a test catches
 drift more reliably than a comment.

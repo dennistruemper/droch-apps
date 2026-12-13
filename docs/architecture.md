@@ -226,6 +226,34 @@ precache. The worker's scope is the app's prefix; it never intercepts `/api/*` o
 sibling apps. Workers register only in production builds, so offline behaviour is
 tested against `pnpm test:stack`.
 
+## Response security headers
+
+The shared HTTP layer (`server/src/http/`) adds `X-Content-Type-Options: nosniff`
+and `Referrer-Policy: same-origin` to every response. Every `text/html` response
+outside the Vite development server also gets a Content-Security-Policy derived
+from its own body:
+
+```text
+default-src 'self'; script-src 'self' 'sha256-…'; object-src 'none';
+base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+```
+
+`script-src` lists a hash per inline script in that document (only Vigla has one),
+so the policy cannot drift from the HTML or Vigla's cached shell. There is no
+`'unsafe-inline'` or `'unsafe-eval'`; styles, fonts, images, connections, manifests
+and workers fall back to same-origin. Runtime styling goes through the CSSOM
+(Solid style props, the custom theme, Vigla's theme script), which the policy
+does not restrict; static `style` attributes and `<style>` elements are blocked.
+Browser entries that bundle Zod import `@repo/shared/zod-jitless` first so Zod
+never probes `new Function`. API and SSE responses carry no policy; they are not
+documents.
+
+The development server sends no policy because Vite injects inline code. Every
+functional and accessibility browser test fails on violations reported by served
+code (`e2e/content-security-policy.ts`); `e2e/content-security-policy.spec.ts`
+checks the header on each entry page and that injected scripts and framing are
+refused. See the [decision](decisions.md#content-security-policy--2026-12-13).
+
 ## Live state and persistence
 
 Clients submit commands over HTTP. The server authorizes and validates them, commits

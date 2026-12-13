@@ -485,7 +485,11 @@ export function Planner(props: { user: User; logout: () => void }) {
                         <div
                           aria-hidden="true"
                           class="zs-toast-countdown"
-                          style={{ "--toast-duration": `${noticeDuration}ms` }}
+                          // A constant style prop compiles to a static `style` attribute,
+                          // which the Content-Security-Policy blocks; CSSOM writes are allowed.
+                          ref={(element) =>
+                            element.style.setProperty("--toast-duration", `${noticeDuration}ms`)
+                          }
                         />
                       )}
                     </For>

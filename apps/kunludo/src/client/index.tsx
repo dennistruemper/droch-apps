@@ -1,3 +1,5 @@
+// Must stay the first import; see the module.
+import "@repo/shared/zod-jitless";
 import { appDefinition } from "../contracts/index.ts";
 import { AppAppearance } from "@repo/shared/settings";
 import { render } from "@solidjs/web";

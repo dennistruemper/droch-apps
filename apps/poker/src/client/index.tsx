@@ -1,3 +1,5 @@
+// Must stay the first import; see the module.
+import "@repo/shared/zod-jitless";
 import { render } from "@solidjs/web";
 import { createRouter, useParams } from "@solidjs/router";
 import { createSignal, onCleanup, onSettled, Show, For, type Element } from "solid-js";

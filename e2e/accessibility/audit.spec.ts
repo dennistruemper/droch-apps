@@ -1,8 +1,11 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page, type TestInfo } from "@playwright/test";
+import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { contentSecurityPolicyFixtures, type CspViolations } from "../content-security-policy.ts";
+
+const test = base.extend<{ cspViolations: CspViolations }>(contentSecurityPolicyFixtures);
 
 async function scan(page: Page, info: TestInfo, state: string) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
