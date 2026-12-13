@@ -2,14 +2,12 @@ import { createServer } from "node:http";
 import type { ViteDevServer } from "vite";
 import { getRequestListener } from "@hono/node-server";
 import { createAuthService, createAuthRoutes, testAccountDomain } from "@repo/shared/auth";
-import { createTestSeeder, testScenarios as viglaScenarios } from "@repo/vigla/server";
-import { randomBytes } from "node:crypto";
 import { createMailSender, createTestMailSender, skipDomains } from "@repo/shared/mail";
 import { connectDatabase } from "@repo/shared/database";
 import { createApplication } from "./http/index.ts";
 import { readConfiguration, accountPolicy } from "./config/index.ts";
 import { createFrontendReader } from "./frontend/index.ts";
-import { createTestAccounts } from "./test-accounts/index.ts";
+import { startTestAccounts } from "./test-accounts/index.ts";
 import { applications, databaseDefinitions, type ApplicationOptions } from "./registry/index.ts";
 
 const configuration = readConfiguration(process.env);
@@ -98,42 +96,17 @@ const auth =
       })
     : null;
 
-const databaseFor = (id: string) => {
-  const database = databases.find((entry) => entry.id === id);
-
-  if (!database) throw new Error(`Missing database for ${id}`);
-
-  return database;
-};
-
-const testAccounts =
+// Test stages: scenario accounts, seeded on first start. Never blocks the start.
+const testAccountRoutes =
   auth && policy.testMode
-    ? createTestAccounts({
+    ? startTestAccounts({
         auth,
         origin: configuration.APP_ORIGIN,
-        sources: [
-          {
-            appId: "vigla",
-            appTitle: "Vigla",
-            scenarios: viglaScenarios,
-            seed: createTestSeeder(databaseFor("vigla").connection.db, {
-              deviceId: () => `seed${randomBytes(6).toString("hex")}`,
-            }),
-          },
-        ],
+        viglaDb: databases.find((database) => database.id === "vigla")!.connection.db,
+        ready: () =>
+          databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
       })
     : null;
-
-// First start of a test stage: one account per scenario. Never blocks the start.
-if (testAccounts) {
-  if (databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)))
-    try {
-      testAccounts.seedMissing();
-    } catch (error) {
-      console.error("Test account seeding failed", error instanceof Error ? error.message : error);
-    }
-  else console.warn("Test accounts not seeded: migrations are incomplete");
-}
 
 const applicationOptions = (id: string): ApplicationOptions => {
   const database = databases.find((entry) => entry.id === id);
@@ -172,7 +145,7 @@ const app = createApplication({
     databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
   readFrontend,
   applicationOptions,
-  ...(testAccounts ? { testAccountRoutes: testAccounts.routes() } : {}),
+  ...(testAccountRoutes ? { testAccountRoutes } : {}),
   contentSecurityPolicy: !development,
 });
 

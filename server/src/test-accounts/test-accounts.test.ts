@@ -7,7 +7,12 @@ import { createAuthService, testAccountDomain } from "@repo/shared/auth";
 import { createTestMailSender } from "@repo/shared/mail";
 import { createTestSeeder, testScenarios } from "@repo/vigla/server";
 import { createApplication } from "../http/index.ts";
-import { copiesPerScenario, createTestAccounts, type TestScenarioSource } from "./index.ts";
+import {
+  copiesPerScenario,
+  createTestAccounts,
+  startTestAccounts,
+  type TestScenarioSource,
+} from "./index.ts";
 
 const origin = "http://localhost:4000";
 const cleanup: (() => void)[] = [];
@@ -132,6 +137,36 @@ describe("test accounts", () => {
     expect((await f.create("/test-accounts/vigla/overdue")).status).toBe(303);
   });
 
+  it("escapes scenario text in the page", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const auth = createAuthService({
+      db: database("auth").db,
+      secret: "a".repeat(64),
+      send: createTestMailSender(),
+      testMode: true,
+    });
+
+    const routes = createTestAccounts({
+      auth,
+      origin,
+      sources: [
+        {
+          appId: "vigla",
+          appTitle: "Vigla",
+          scenarios: [{ id: "edge", title: `<script>"x"</script>`, description: "Tom & Jerry's" }],
+          seed: () => 0,
+        },
+      ],
+    }).routes();
+
+    const html = await (await routes.request("/test-accounts/")).text();
+
+    expect(html).toContain("&lt;script&gt;&quot;x&quot;&lt;/script&gt;");
+    expect(html).toContain("Tom &amp; Jerry&#39;s");
+    expect(html).not.toContain("<script>");
+  });
+
   it("removes the account when its seed fails", () => {
     const f = fixture(() => {
       throw new Error("refused");
@@ -148,4 +183,53 @@ it("has no test accounts page or link without test accounts", async () => {
   expect((await app.request("/test-accounts/")).status).toBe(404);
   expect((await app.request("/test-accounts/vigla/overdue", { method: "POST" })).status).toBe(404);
   expect(await (await app.request("/")).text()).not.toContain("test-accounts");
+});
+
+describe("test stage start", () => {
+  function stage(ready: boolean, viglaDb = database("vigla").db) {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+
+    const auth = createAuthService({
+      db: database("auth").db,
+      secret: "a".repeat(64),
+      send: createTestMailSender(),
+      testMode: true,
+    });
+
+    const routes = startTestAccounts({ auth, origin, viglaDb, ready: () => ready });
+
+    return { auth, routes };
+  }
+
+  it("seeds every scenario once migrations are complete and serves the page", async () => {
+    const { auth, routes } = stage(true);
+
+    expect(
+      auth
+        .testAccounts()
+        .map((account) => account.email)
+        .sort(),
+    ).toEqual([`vigla.overdue@${testAccountDomain}`, `vigla.test-week@${testAccountDomain}`]);
+    expect((await routes.request("/test-accounts/")).status).toBe(200);
+  });
+
+  it("skips seeding while migrations are incomplete", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { auth } = stage(false);
+
+    expect(auth.testAccounts()).toEqual([]);
+    expect(warn).toHaveBeenCalledWith("Test accounts not seeded: migrations are incomplete");
+  });
+
+  it("logs a failed seed and still serves the page", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    const vigla = database("vigla");
+    // A closed Vigla database makes every seed fail.
+    vigla.close();
+    const { auth, routes } = stage(true, vigla.db);
+
+    expect(error).toHaveBeenCalledWith("Test account seeding failed", expect.any(String));
+    expect(auth.testAccounts()).toEqual([]);
+    expect((await routes.request("/test-accounts/")).status).toBe(200);
+  });
 });

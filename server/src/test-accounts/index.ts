@@ -1,5 +1,8 @@
 import * as v from "valibot";
 import { Hono } from "hono";
+import { randomBytes } from "node:crypto";
+import type { connectDatabase } from "@repo/shared/database";
+import { createTestSeeder, testScenarios as viglaScenarios } from "@repo/vigla/server";
 import type { AuthService, TestAccount } from "@repo/shared/auth";
 
 export type TestScenario = { id: string; title: string; description: string };
@@ -189,4 +192,40 @@ function page(
 <html lang="en" data-theme="paper"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test accounts · Droch apps</title><link rel="icon" type="image/svg+xml" href="/styles/favicon.svg"><link rel="stylesheet" href="/styles/index.css"></head>
 <body><header><strong><a href="/">Droch apps</a></strong></header>
 <main><h1>Test accounts</h1><p>Sign in with code <code>9999</code>. These accounts receive no email.</p>${createdAccount ? `<p role="status">Created <code>${escape(createdAccount.email)}</code>.</p>` : ""}${sections}</main></body></html>`;
+}
+
+/**
+ * The test stage's scenario accounts: every app's scenarios, seeded once when all
+ * migrations are complete. A seeding failure is logged and never stops the start.
+ */
+export function startTestAccounts(options: {
+  auth: Auth;
+  origin: string;
+  viglaDb: ReturnType<typeof connectDatabase>["db"];
+  ready: () => boolean;
+}) {
+  const accounts = createTestAccounts({
+    auth: options.auth,
+    origin: options.origin,
+    sources: [
+      {
+        appId: "vigla",
+        appTitle: "Vigla",
+        scenarios: viglaScenarios,
+        seed: createTestSeeder(options.viglaDb, {
+          deviceId: () => `seed${randomBytes(6).toString("hex")}`,
+        }),
+      },
+    ],
+  });
+
+  if (!options.ready()) console.warn("Test accounts not seeded: migrations are incomplete");
+  else
+    try {
+      accounts.seedMissing();
+    } catch (error) {
+      console.error("Test account seeding failed", error instanceof Error ? error.message : error);
+    }
+
+  return accounts.routes();
 }
