@@ -1,24 +1,6 @@
-import { test, expect } from "./fixtures.ts";
+import { test, expect, localStackMode } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
-import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
-
-/** Only the isolated local stacks accept the fixed code 9999. */
-function localAuth(origin: string) {
-  if (process.env.TEST_AUTH_MODE === "local") return true;
-
-  return ["test", "dev"].some((mode) => {
-    const file = resolve(`.local/${mode}/.env`);
-
-    if (!existsSync(file)) return false;
-    const environment = readFileSync(file, "utf8");
-
-    return (
-      environment.includes(`APP_ORIGIN=${origin}\n`) && environment.includes("AUTH_MODE=local\n")
-    );
-  });
-}
 
 async function signIn(page: Page, email: string, name?: string) {
   await page.goto("/vigla/");
@@ -78,7 +60,10 @@ test("Vigla skips a history read on idle sync and shows a page committed before 
   page,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
 
   const firstSync = page.waitForRequest((entry) => entry.url().endsWith("/api/vigla/sync"));
   await signIn(page, `vigla-${randomUUID()}@example.test`, "Vera");
@@ -161,7 +146,10 @@ test("Vigla reloads changed history after another tab has already synced it", as
   context,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
 
   // This tab has to discover the change through IndexedDB on its next sync.
   await page.addInitScript(() => {
@@ -205,7 +193,10 @@ test("Vigla recovers an ID collision and keeps both independent sets", async ({
   page,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
 
   const firstSync = page.waitForRequest((entry) => entry.url().endsWith("/api/vigla/sync"));
   await signIn(page, `vigla-${randomUUID()}@example.test`, "Vera");
@@ -364,7 +355,10 @@ test("Vigla records a test day, works offline and syncs a correction to another 
   browser,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
   test.setTimeout(90_000);
 
   const email = `vigla-${randomUUID()}@example.test`;
@@ -480,7 +474,10 @@ test("Vigla keeps a discarded session out of history after an offline set syncs"
   browser,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
 
   const email = `vigla-${randomUUID()}@example.test`;
   await signIn(page, email, "Vera");
@@ -539,7 +536,10 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   context,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
   test.setTimeout(90_000);
 
   const email = `vigla-${randomUUID()}@example.test`;
@@ -892,7 +892,10 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
   browser,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
   test.setTimeout(90_000);
 
   const context = await browser.newContext({ viewport: { width: 320, height: 640 } });
@@ -1099,7 +1102,10 @@ test("Vigla drops its offline user after a sign-out elsewhere and removes device
   browser,
   baseURL,
 }) => {
-  test.skip(!localAuth(baseURL ?? ""), "Vigla checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Vigla checks require the isolated local test auth mode",
+  );
   test.setTimeout(90_000);
 
   const context = await browser.newContext();

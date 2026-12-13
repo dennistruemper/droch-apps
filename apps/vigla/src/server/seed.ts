@@ -173,11 +173,8 @@ export function scenarioEvents(
   for (const [key, progression] of Object.entries(progressions))
     setGoal(goalsAt, key, progression.target);
 
-  const testDates = new Set<string>();
-
   testWeeks.forEach((week, testIndex) => {
     const date = addDays(monday(week), 1);
-    testDates.add(date);
     let at = instantAt(date, 18);
     const testDayId = `seed-test-day-${testIndex + 1}`;
 
@@ -225,7 +222,6 @@ export function scenarioEvents(
     for (const day of sessionDays) {
       const date = addDays(monday(week), day.weekday);
 
-      if (testDates.has(date)) continue;
       const template = sessionTemplates[sessionIndex % sessionTemplates.length]!;
       const sessionId = `seed-session-${sessionIndex + 1}`;
       const growth = week - trainingWeeks[0];
@@ -307,3 +303,6 @@ export function createTestSeeder(
     return events.length;
   };
 }
+
+/** Vigla's entry for the test accounts page, registered with the app. */
+export const testAccounts = { scenarios: testScenarios, createSeeder: createTestSeeder };

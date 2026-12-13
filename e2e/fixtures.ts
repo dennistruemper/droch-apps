@@ -7,7 +7,9 @@ import {
 } from "@playwright/test";
 import type { CoverageMapData } from "istanbul-lib-coverage";
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
+import { resolve } from "node:path";
 import { contentSecurityPolicyFixtures, type CspViolations } from "./content-security-policy.ts";
 
 type CoverageWindow = Window & {
@@ -127,3 +129,23 @@ export const test = coverageTest.extend<{ cspViolations: CspViolations }>(
 );
 
 export { expect };
+
+/**
+ * The isolated local stack (`test` or `dev`) serving `origin` with the fixed code
+ * 9999, or null for any other target such as a hosted preview.
+ */
+export function localStackMode(origin: string): "local" | "test" | "dev" | null {
+  if (process.env.TEST_AUTH_MODE === "local") return "local";
+
+  for (const mode of ["test", "dev"] as const) {
+    const file = resolve(`.local/${mode}/.env`);
+
+    if (!existsSync(file)) continue;
+    const environment = readFileSync(file, "utf8");
+
+    if (environment.includes(`APP_ORIGIN=${origin}\n`) && environment.includes("AUTH_MODE=local\n"))
+      return mode;
+  }
+
+  return null;
+}

@@ -351,11 +351,13 @@ appear in game snapshots.
 ## Test accounts
 
 On test stages (`AUTH_MODE=test` or `local`, with auth configured) the server
-composes `server/src/test-accounts/` from each app's scenarios. An app exports
-scenario titles and descriptions plus a seeder that writes one scenario for a user
-ID; Vigla's are in `apps/vigla/src/server/seed.ts`. At start the server creates
-`<app>.<scenario>@droch.dev` for every scenario without an account, once
-migrations are complete; a failure is logged and never stops the start.
+builds `server/src/test-accounts/` from the application registry: an app's entry may
+carry `testAccounts`, with scenario titles and descriptions and `createSeeder(db)`,
+which writes one scenario for a user ID into the app's own database. Vigla's are in
+`apps/vigla/src/server/seed.ts`. At start, if migrations are complete, the server
+creates `<app>.<scenario>@droch.dev` for every scenario without an account;
+otherwise it logs a warning and tries again at the next start. A failure is logged
+and never stops the start.
 `GET /test-accounts/` lists the scenarios and their accounts (`<app>.<scenario>.<n>@…`
 for copies). `POST /test-accounts/<app>/<scenario>` checks the origin, creates the
 next copy and redirects back. In other modes neither route nor the app-list link

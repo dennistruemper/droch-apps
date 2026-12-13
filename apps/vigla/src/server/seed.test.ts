@@ -68,6 +68,28 @@ describe("Vigla test scenarios", () => {
     expect(testDayStart(projection, today)).toEqual({ ok: true });
   });
 
+  // Instants where the UTC date differs from the Berlin date, or the offset changes.
+  it.each([
+    ["Sunday 23:30, winter", "2026-12-13T22:30:00Z", "2026-12-13"],
+    ["Monday 00:30, winter", "2026-12-13T23:30:00Z", "2026-12-14"],
+    ["Sunday 23:30, summer", "2027-06-06T21:30:00Z", "2027-06-06"],
+    ["Monday 00:30, summer", "2027-06-06T22:30:00Z", "2027-06-07"],
+    ["the night clocks go forward", "2027-03-28T01:30:00Z", "2027-03-28"],
+    ["the night clocks go back", "2026-10-25T01:30:00Z", "2026-10-25"],
+  ])("anchors to the Berlin week on %s", (_, instant, today) => {
+    const now = Date.parse(instant);
+    const events = scenarioEvents("test-week", { userId, deviceId: "seedtest01", now });
+    const firstTestDay = events.find((event) => event.type === "test.day-started")!;
+    const monday = new Date(Date.parse(`${today}T00:00:00Z`));
+
+    monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7) - 8 * 7 + 1);
+
+    // Eight weeks before the Berlin week, on Tuesday.
+    expect(firstTestDay.occurredAt.slice(0, 10)).toBe(monday.toISOString().slice(0, 10));
+    expect(schedule(project(events), today).status.kind).toBe("due");
+    expect(events.every((event) => Number(event.id.slice(0, 13)) < now)).toBe(true);
+  });
+
   it("keeps every event in the past and in HLC order", () => {
     const now = noon("2026-12-14");
     const events = scenarioEvents("test-week", { userId, deviceId: "seedtest01", now });

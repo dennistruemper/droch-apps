@@ -115,6 +115,20 @@ describe("test accounts", () => {
     );
   });
 
+  it("confirms only scenario accounts, not other test-domain accounts", async () => {
+    const f = fixture();
+    const other = f.auth.createTestAccount("someone", "Someone");
+    const seeded = f.auth.createTestAccount("vigla.overdue", "Overdue");
+
+    const confirmation = async (email: string) =>
+      (
+        await (await f.app.request(`/test-accounts/?created=${encodeURIComponent(email)}`)).text()
+      ).includes('role="status"');
+
+    expect(await confirmation(other.email)).toBe(false);
+    expect(await confirmation(seeded.email)).toBe(true);
+  });
+
   it("refuses cross-origin and unknown requests", async () => {
     const f = fixture();
 
@@ -196,7 +210,12 @@ describe("test stage start", () => {
       testMode: true,
     });
 
-    const routes = startTestAccounts({ auth, origin, viglaDb, ready: () => ready });
+    const routes = startTestAccounts({
+      auth,
+      origin,
+      databaseFor: () => viglaDb,
+      ready: () => ready,
+    });
 
     return { auth, routes };
   }
@@ -218,7 +237,9 @@ describe("test stage start", () => {
     const { auth } = stage(false);
 
     expect(auth.testAccounts()).toEqual([]);
-    expect(warn).toHaveBeenCalledWith("Test accounts not seeded: migrations are incomplete");
+    expect(warn).toHaveBeenCalledWith(
+      "Test accounts not seeded: migrations are incomplete; retried at the next start",
+    );
   });
 
   it("logs a failed seed and still serves the page", async () => {

@@ -16,7 +16,7 @@ import { createRateLimit } from "./rate-limit.ts";
 
 export { appDefinition };
 
-export { testScenarios, createTestSeeder, type TestScenarioId } from "./seed.ts";
+export { testAccounts, testScenarios, createTestSeeder, type TestScenarioId } from "./seed.ts";
 
 export type ViglaOptions = {
   db: ReturnType<typeof connectDatabase>["db"];

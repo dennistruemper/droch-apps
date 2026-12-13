@@ -2,8 +2,8 @@ import * as v from "valibot";
 import { Hono } from "hono";
 import { randomBytes } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
-import { createTestSeeder, testScenarios as viglaScenarios } from "@repo/vigla/server";
 import type { AuthService, TestAccount } from "@repo/shared/auth";
+import { applications } from "../registry/index.ts";
 
 export type TestScenario = { id: string; title: string; description: string };
 
@@ -15,6 +15,20 @@ export type TestScenarioSource = {
   /** Writes the scenario's data for the user and returns how many records it wrote. */
   seed: (scenarioId: string, userId: string) => number;
 };
+
+type Database = ReturnType<typeof connectDatabase>["db"];
+
+/** What an app registers as `testAccounts` in the application registry. */
+export type AppTestAccounts = {
+  scenarios: readonly TestScenario[];
+  createSeeder: (
+    db: Database,
+    options: { deviceId: () => string },
+  ) => (scenarioId: string, userId: string) => number;
+};
+
+/** Checks a registry entry's shape where it is used. */
+const registered = (entry: AppTestAccounts) => entry;
 
 type Auth = Pick<AuthService, "testAccounts" | "createTestAccount" | "deleteTestAccount">;
 
@@ -166,7 +180,12 @@ function page(
   copies: (accounts: readonly TestAccount[], base: string) => TestAccount[],
   created: string | null,
 ) {
-  const createdAccount = accounts.find((account) => account.email === created);
+  // Only scenario accounts are confirmed, so other test-domain accounts stay unlisted.
+  const createdAccount = sources
+    .flatMap((source) =>
+      source.scenarios.flatMap((scenario) => copies(accounts, `${source.appId}.${scenario.id}`)),
+    )
+    .find((account) => account.email === created);
 
   const sections = sources
     .map(
@@ -195,31 +214,35 @@ function page(
 }
 
 /**
- * The test stage's scenario accounts: every app's scenarios, seeded once when all
- * migrations are complete. A seeding failure is logged and never stops the start.
+ * The test stage's scenario accounts from every registered app's `testAccounts`,
+ * seeded when migrations are complete at start. A seeding failure is logged and
+ * never stops the start.
  */
 export function startTestAccounts(options: {
   auth: Auth;
   origin: string;
-  viglaDb: ReturnType<typeof connectDatabase>["db"];
+  databaseFor: (appId: string) => Database;
   ready: () => boolean;
 }) {
-  const accounts = createTestAccounts({
-    auth: options.auth,
-    origin: options.origin,
-    sources: [
-      {
-        appId: "vigla",
-        appTitle: "Vigla",
-        scenarios: viglaScenarios,
-        seed: createTestSeeder(options.viglaDb, {
-          deviceId: () => `seed${randomBytes(6).toString("hex")}`,
-        }),
-      },
-    ],
-  });
+  const sources = applications.flatMap((app): TestScenarioSource[] =>
+    "testAccounts" in app
+      ? [
+          {
+            appId: app.id,
+            appTitle: app.title,
+            scenarios: registered(app.testAccounts).scenarios,
+            seed: registered(app.testAccounts).createSeeder(options.databaseFor(app.id), {
+              deviceId: () => `seed${randomBytes(6).toString("hex")}`,
+            }),
+          },
+        ]
+      : [],
+  );
 
-  if (!options.ready()) console.warn("Test accounts not seeded: migrations are incomplete");
+  const accounts = createTestAccounts({ auth: options.auth, origin: options.origin, sources });
+
+  if (!options.ready())
+    console.warn("Test accounts not seeded: migrations are incomplete; retried at the next start");
   else
     try {
       accounts.seedMissing();

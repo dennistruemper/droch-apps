@@ -8,14 +8,19 @@ import { appDefinition as avantago } from "@repo/avantago/contracts";
 import { appDefinition as schlezaz } from "@repo/schlezaz/contracts";
 import { appDefinition as poker, createRoutes as createPokerRoutes } from "@repo/poker/server";
 import { appDefinition as words, createRoutes as createWordsRoutes } from "@repo/vortoj/server";
-import { appDefinition as vigla, createRoutes as createViglaRoutes } from "@repo/vigla/server";
+import {
+  appDefinition as vigla,
+  createRoutes as createViglaRoutes,
+  testAccounts as viglaTestAccounts,
+} from "@repo/vigla/server";
 
-// The only application registration list. Build, development, and HTTP mounting use it.
+// The only application registration list. Build, development, HTTP mounting and the
+// test accounts page (an app's optional `testAccounts`) use it.
 export const applications = [
   { ...kunludo, createRoutes: createKunludoRoutes },
   { ...poker, createRoutes: createPokerRoutes },
   { ...words, createRoutes: createWordsRoutes },
-  { ...vigla, createRoutes: createViglaRoutes },
+  { ...vigla, createRoutes: createViglaRoutes, testAccounts: viglaTestAccounts },
   schlezaz,
   enigmo,
   avantago,

@@ -431,13 +431,18 @@ describe("test accounts", () => {
     });
   });
 
-  it("does not list accounts outside the test domain", async () => {
+  it("neither lists nor deletes accounts outside the test domain", async () => {
     const f = fixture();
     const service = createAuthService({ ...f.options, testMode: true });
     await service.request("real@example.test");
-    service.verify("real@example.test", "9999", "Real");
+    const real = service.verify("real@example.test", "9999", "Real");
+    const seeded = service.createTestAccount("vigla.overdue", "Overdue");
+
+    service.deleteTestAccount(real.user.id);
+    service.deleteTestAccount(seeded.id);
 
     expect(service.testAccounts()).toEqual([]);
+    expect(service.lookup(real.token)).toEqual(real.user);
   });
 
   it("refuses outside test mode and rejects invalid names", () => {
@@ -445,6 +450,7 @@ describe("test accounts", () => {
 
     expect(() => f.service.createTestAccount("vigla.overdue", "Overdue")).toThrow(/test mode/);
     expect(() => f.service.testAccounts()).toThrow(/test mode/);
+    expect(() => f.service.deleteTestAccount("any")).toThrow(/test mode/);
 
     const service = createAuthService({ ...f.options, testMode: true });
 
