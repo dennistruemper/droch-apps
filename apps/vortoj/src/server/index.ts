@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import type { User } from "@repo/shared/auth";
+import { validate } from "@repo/shared/validation";
 import {
   appDefinition,
   statusSchema,
@@ -91,18 +92,16 @@ export function createRoutes(options?: VortojOptions) {
   );
   routes.get("/tile-sets", (c) => c.json(service.sets(user(c))));
   routes.post("/tile-sets", async (c) => {
-    const value = v.safeParse(tileSetSchema, await c.req.json().catch(() => null));
+    const value = validate(tileSetSchema, await c.req.json().catch(() => null), "Check your tiles");
 
-    if (!value.success)
-      return c.json({ error: value.issues[0]?.message ?? "Invalid tile set" }, 400);
+    if (!value.success) return c.json({ error: value.message }, 400);
 
     return c.json(service.saveSet(user(c), value.output), 201);
   });
   routes.post("/tile-sets/:id", async (c) => {
-    const value = v.safeParse(tileSetSchema, await c.req.json().catch(() => null));
+    const value = validate(tileSetSchema, await c.req.json().catch(() => null), "Check your tiles");
 
-    if (!value.success)
-      return c.json({ error: value.issues[0]?.message ?? "Invalid tile set" }, 400);
+    if (!value.success) return c.json({ error: value.message }, 400);
 
     return c.json(service.saveSet(user(c), value.output, c.req.param("id")));
   });

@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { errorMessage } from "@repo/shared/validation";
 
 export class ApiError extends Error {
   constructor(
@@ -32,5 +33,4 @@ export async function request(path: string, signal: AbortSignal, body?: unknown)
   return data;
 }
 
-export const errorText = (e: unknown) =>
-  e instanceof Error ? e.message : "Anfrage fehlgeschlagen.";
+export const errorText = (e: unknown) => errorMessage(e, "Anfrage fehlgeschlagen.");

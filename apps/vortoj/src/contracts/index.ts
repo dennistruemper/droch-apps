@@ -1,5 +1,10 @@
 import * as v from "valibot";
-import { finiteNumberSchema, integerSchema, uuidSchema } from "@repo/shared/validation";
+import {
+  finiteNumberSchema,
+  integerBetween,
+  integerSchema,
+  uuidSchema,
+} from "@repo/shared/validation";
 
 export const appDefinition = {
   id: "vortoj",
@@ -19,27 +24,39 @@ export function normalizeLetter(letter: string) {
   return value === "ß" ? "ẞ" : value.toUpperCase();
 }
 
+const letterMessage = "Use one letter or * for a joker";
+
 export const letterSchema = v.pipe(
-  v.string(),
-  v.maxLength(16),
+  v.string(letterMessage),
+  v.maxLength(16, letterMessage),
   v.transform(normalizeLetter),
-  v.check(
-    (value) => value === "*" || /^\p{L}\p{M}*$/u.test(value),
-    "Use one letter or * for a joker",
-  ),
+  v.check((value) => value === "*" || /^\p{L}\p{M}*$/u.test(value), letterMessage),
 );
 
 const bounded = (min: number, max: number) =>
   v.pipe(integerSchema, v.minValue(min), v.maxValue(max));
 
 export const tileDefinitionSchema = v.pipe(
-  v.object({ letter: letterSchema, count: bounded(1, 100), points: bounded(0, 20) }),
+  v.object({
+    letter: letterSchema,
+    count: integerBetween(1, 100, "Tile counts must be whole numbers from 1 to 100"),
+    points: integerBetween(0, 20, "Tile points must be whole numbers from 0 to 20"),
+  }),
   v.check((tile) => tile.letter !== "*" || tile.points === 0, "Jokers must score zero"),
 );
 
 const tileSetEntries = {
-  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(48)),
-  tiles: v.pipe(v.array(tileDefinitionSchema), v.minLength(1), v.maxLength(80)),
+  name: v.pipe(
+    v.string("Enter a name for the tile set"),
+    v.trim(),
+    v.minLength(1, "Enter a name for the tile set"),
+    v.maxLength(48, "Tile set names can have at most 48 characters"),
+  ),
+  tiles: v.pipe(
+    v.array(tileDefinitionSchema),
+    v.minLength(1, "Add at least one tile"),
+    v.maxLength(80, "A set can have at most 80 rows of tiles"),
+  ),
 };
 
 type TileSetFields = v.InferOutput<v.ObjectSchema<typeof tileSetEntries, undefined>>;
@@ -71,13 +88,30 @@ export const savedTileSetSchema = v.pipe(
   ...tileSetRules<TileSetFields & { id: string }>(),
 );
 
-export const playerNameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(32));
+const playerNameMessage = "Enter your name for this game (1–32 characters).";
+
+export const playerNameSchema = v.pipe(
+  v.string(playerNameMessage),
+  v.trim(),
+  v.minLength(1, playerNameMessage),
+  v.maxLength(32, playerNameMessage),
+);
+
 export const joinRoomSchema = v.object({ playerName: v.optional(playerNameSchema) });
 
 export const createRoomSchema = v.object({
   playerName: v.optional(playerNameSchema),
-  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(80)),
-  tileSetId: v.pipe(v.string(), v.minLength(1), v.maxLength(100)),
+  title: v.pipe(
+    v.string("Enter a room name"),
+    v.trim(),
+    v.minLength(1, "Enter a room name"),
+    v.maxLength(80, "Room names can have at most 80 characters"),
+  ),
+  tileSetId: v.pipe(
+    v.string("Select a tile set"),
+    v.minLength(1, "Select a tile set"),
+    v.maxLength(100, "Select a tile set"),
+  ),
 });
 
 export const placementSchema = v.object({

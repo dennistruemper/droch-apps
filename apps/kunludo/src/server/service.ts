@@ -12,6 +12,7 @@ import {
 } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import type { User } from "@repo/shared/auth";
+import { validate } from "@repo/shared/validation";
 import {
   snapshotSchema,
   gameSchema,
@@ -616,7 +617,9 @@ export function createTeamService(
               );
             }
 
-            v.parse(matchInputSchema, imported);
+            const checked = validate(matchInputSchema, imported, "Ungültige Spielauswahl.");
+
+            if (!checked.success) throw new TeamError(checked.message);
             const old = t.games.find((g) => g.sourceUid === e.uid);
 
             if (old) {

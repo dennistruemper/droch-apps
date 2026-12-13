@@ -677,3 +677,292 @@ it("does not decode an unrelated team's game JSON when building a snapshot", () 
   expect(f.service.snapshot(alice).teams.map((team) => team.id)).toEqual([visible]);
   expect(f.service.snapshot(bob).teams).toEqual([]);
 });
+
+describe("command validation messages", () => {
+  /** Valibot's built-in texts, such as "Invalid length: Expected >=1 but received 0". */
+  const valibotDefault = /Invalid \w+:|Expected|[Rr]eceived/u;
+  const fallback = "Ungültige Anfrage.";
+  const teamName = "Bitte gib einen Teamnamen ein.";
+  const needed = "Bitte gib 1 bis 100 benötigte Spieler an.";
+  const pin = "Die Team-PIN besteht aus 6 Buchstaben oder Ziffern.";
+  const opponent = "Bitte gib einen Gegner ein.";
+  const times = "Bitte gib gültige Zeiten für Beginn und Ende an.";
+  const order = "Ende muss nach Beginn liegen (maximal 24 Stunden).";
+  const buffer = "Der Puffer muss zwischen 0 und 360 Minuten liegen.";
+  const answer = "Bitte antworte mit Ja, Vielleicht oder Nein.";
+  const team = { name: "Team", club: "", needed: 4, timezone: "Europe/Berlin" };
+  const start = Date.parse("2026-11-20T18:00Z");
+  const window = { start, end: start + 7200000, buffer: 30 };
+  const game = { opponent: "Gäste", venue: "Halle", home: true, window };
+  const ids = { teamId: "t", gameId: "g" };
+
+  const importing = {
+    kind: "import",
+    teamId: "t",
+    calendar: "BEGIN:VCALENDAR",
+    ownName: "Team",
+    selected: ["uid"],
+  };
+
+  /** Every user-editable field of each command kind, plus internal ones as a spot check. */
+  const cases: [string, unknown, string][] = [
+    ["create-team: blank name", { kind: "create-team", team: { ...team, name: " " } }, teamName],
+    [
+      "create-team: long name",
+      { kind: "create-team", team: { ...team, name: "n".repeat(101) } },
+      "Der Teamname darf höchstens 100 Zeichen lang sein.",
+    ],
+    [
+      "create-team: long club",
+      { kind: "create-team", team: { ...team, club: "c".repeat(101) } },
+      "Verein / Kategorie darf höchstens 100 Zeichen lang sein.",
+    ],
+    ["create-team: no players", { kind: "create-team", team: { ...team, needed: 0 } }, needed],
+    ["create-team: 101 players", { kind: "create-team", team: { ...team, needed: 101 } }, needed],
+    ["create-team: 2.5 players", { kind: "create-team", team: { ...team, needed: 2.5 } }, needed],
+    [
+      "create-team: empty players",
+      { kind: "create-team", team: { ...team, needed: null } },
+      needed,
+    ],
+    [
+      "create-team: unknown time zone",
+      { kind: "create-team", team: { ...team, timezone: "Mars/Base" } },
+      "Ungültige Zeitzone",
+    ],
+    [
+      "create-team: extra field",
+      { kind: "create-team", team: { ...team, creatorName: "x" } },
+      fallback,
+    ],
+    [
+      "join: empty team ID",
+      { kind: "join", teamId: "", pin: "ABC123" },
+      "Bitte gib die Team-ID ein.",
+    ],
+    [
+      "join: long team ID",
+      { kind: "join", teamId: "t".repeat(81), pin: "ABC123" },
+      "Team-ID oder PIN ungültig.",
+    ],
+    ["join: short PIN", { kind: "join", teamId: "t", pin: "abc" }, pin],
+    ["join: PIN with symbols", { kind: "join", teamId: "t", pin: "abc-12" }, pin],
+    ["join: empty PIN", { kind: "join", teamId: "t", pin: "" }, pin],
+    [
+      "settings: blank name",
+      { kind: "settings", teamId: "t", team: { ...team, name: "" } },
+      teamName,
+    ],
+    ["settings: players", { kind: "settings", teamId: "t", team: { ...team, needed: -1 } }, needed],
+    ["settings: no team ID", { kind: "settings", team }, fallback],
+    ["promote: empty user ID", { kind: "promote", teamId: "t", userId: "" }, fallback],
+    ["remove: no user ID", { kind: "remove", teamId: "t" }, fallback],
+    ["rotate: long team ID", { kind: "rotate", teamId: "t".repeat(81) }, fallback],
+    [
+      "create-game: blank opponent",
+      { kind: "create-game", teamId: "t", game: { ...game, opponent: "  " } },
+      opponent,
+    ],
+    [
+      "create-game: long opponent",
+      { kind: "create-game", teamId: "t", game: { ...game, opponent: "o".repeat(101) } },
+      "Der Gegner darf höchstens 100 Zeichen lang sein.",
+    ],
+    [
+      "create-game: long venue",
+      { kind: "create-game", teamId: "t", game: { ...game, venue: "v".repeat(201) } },
+      "Der Spielort darf höchstens 200 Zeichen lang sein.",
+    ],
+    [
+      "create-game: home as text",
+      { kind: "create-game", teamId: "t", game: { ...game, home: "yes" } },
+      fallback,
+    ],
+    [
+      "create-game: missing start",
+      { kind: "create-game", teamId: "t", game: { ...game, window: { ...window, start: null } } },
+      times,
+    ],
+    [
+      "create-game: end before start",
+      {
+        kind: "create-game",
+        teamId: "t",
+        game: { ...game, window: { ...window, end: start - 1 } },
+      },
+      order,
+    ],
+    [
+      "create-game: longer than a day",
+      {
+        kind: "create-game",
+        teamId: "t",
+        game: { ...game, window: { ...window, end: start + 86400001 } },
+      },
+      order,
+    ],
+    [
+      "create-game: negative buffer",
+      { kind: "create-game", teamId: "t", game: { ...game, window: { ...window, buffer: -1 } } },
+      buffer,
+    ],
+    [
+      "create-game: long buffer",
+      { kind: "create-game", teamId: "t", game: { ...game, window: { ...window, buffer: 361 } } },
+      buffer,
+    ],
+    [
+      "edit-game: blank opponent",
+      { kind: "edit-game", ...ids, game: { ...game, opponent: "" } },
+      opponent,
+    ],
+    [
+      "edit-game: year 2200",
+      { kind: "edit-game", ...ids, game: { ...game, window: { ...window, end: 7258118400000 } } },
+      times,
+    ],
+    ["edit-game: no game ID", { kind: "edit-game", teamId: "t", game }, fallback],
+    ["cancel: empty game ID", { kind: "cancel", teamId: "t", gameId: "" }, fallback],
+    ["answer: unknown answer", { kind: "answer", ...ids, answer: "perhaps" }, answer],
+    ["answer: no game ID", { kind: "answer", teamId: "t", answer: "yes" }, fallback],
+    ["set-answer: unknown answer", { kind: "set-answer", ...ids, userId: "u", answer: "" }, answer],
+    ["set-answer: no user ID", { kind: "set-answer", ...ids, answer: "yes" }, fallback],
+    ["commit: no team ID", { kind: "commit", gameId: "g" }, fallback],
+    ["release: no game ID", { kind: "release", teamId: "t" }, fallback],
+    [
+      "propose: missing end",
+      { kind: "propose", ...ids, window: { ...window, end: "18:00" } },
+      times,
+    ],
+    [
+      "propose: end before start",
+      { kind: "propose", ...ids, window: { ...window, end: start } },
+      order,
+    ],
+    ["propose: buffer", { kind: "propose", ...ids, window: { ...window, buffer: 400 } }, buffer],
+    ["vote: unknown answer", { kind: "vote", ...ids, proposalId: "p", answer: "ja" }, answer],
+    ["vote: no proposal ID", { kind: "vote", ...ids, answer: "yes" }, fallback],
+    ["adopt: empty proposal ID", { kind: "adopt", ...ids, proposalId: "" }, fallback],
+    ["reserve: add as text", { kind: "reserve", ...ids, userId: "u", add: "true" }, fallback],
+    [
+      "import: no calendar",
+      { ...importing, calendar: null },
+      "Bitte wähle eine Kalenderdatei aus.",
+    ],
+    [
+      "import: large calendar",
+      { ...importing, calendar: "x".repeat(500001) },
+      "Datei zu groß (maximal 500 KB).",
+    ],
+    [
+      "import: no recognised team",
+      { ...importing, ownName: "" },
+      "Kein eindeutiges Team erkannt. Bitte importiere einen Spielplan, in dem dein Team in jedem Spiel vorkommt.",
+    ],
+    [
+      "import: long team name",
+      { ...importing, ownName: "n".repeat(101) },
+      "Der Teamname im Kalender darf höchstens 100 Zeichen lang sein.",
+    ],
+    [
+      "import: nothing selected",
+      { ...importing, selected: [] },
+      "Bitte wähle mindestens ein Spiel aus.",
+    ],
+    [
+      "import: too many selected",
+      { ...importing, selected: Array.from({ length: 501 }, (_, i) => `uid-${i}`) },
+      "Bitte wähle höchstens 500 Spiele auf einmal aus.",
+    ],
+    [
+      "import: long calendar ID",
+      { ...importing, selected: ["u".repeat(301)] },
+      "Ungültige Spielauswahl.",
+    ],
+    ["import: no team ID", { ...importing, teamId: undefined }, fallback],
+    ["unknown kind", { kind: "resign", teamId: "t" }, fallback],
+  ];
+
+  it.each(cases)("answers %s", async (_case, action, message) => {
+    const f = fixture();
+
+    const routes = createRoutes({
+      db: f.connection.db,
+      joinSecret: f.secret,
+      origin: "https://local.test",
+      cookieName: "test",
+      resolveUser: (token) => (token === "alice" ? alice : null),
+    });
+
+    const response = await routes.request("/command", {
+      method: "POST",
+      headers: {
+        Cookie: "test_auth=alice",
+        Origin: "https://local.test",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ commandId: randomUUID(), version: 0, action }),
+    });
+
+    expect(response.status).toBe(400);
+    const { error } = v.parse(v.object({ error: v.string() }), await response.json());
+    expect(error).toBe(message);
+    expect(error).not.toMatch(valibotDefault);
+  });
+
+  it.each([
+    ["no body", null],
+    [
+      "a malformed command ID",
+      { commandId: "c1", version: 0, action: { kind: "rotate", teamId: "t" } },
+    ],
+    [
+      "a negative version",
+      { commandId: randomUUID(), version: -1, action: { kind: "rotate", teamId: "t" } },
+    ],
+  ])("answers the generic text for %s", async (_case, body) => {
+    const f = fixture();
+
+    const routes = createRoutes({
+      db: f.connection.db,
+      joinSecret: f.secret,
+      origin: "https://local.test",
+      cookieName: "test",
+      resolveUser: () => alice,
+    });
+
+    const response = await routes.request("/command", {
+      method: "POST",
+      headers: { Cookie: "test_auth=alice", Origin: "https://local.test" },
+      body: JSON.stringify(body),
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: fallback });
+  });
+
+  it("explains an imported game whose opponent is too long", () => {
+    const f = fixture(),
+      teamId = f.create();
+
+    const calendar = [
+      "BEGIN:VCALENDAR",
+      "BEGIN:VEVENT",
+      "UID:long-match",
+      "DTSTART:20261120T180000Z",
+      `SUMMARY:Our team - ${"V".repeat(101)}`,
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\n");
+
+    expect(() =>
+      f.send(alice, {
+        kind: "import",
+        teamId,
+        calendar,
+        ownName: "Our team",
+        selected: ["long-match"],
+      }),
+    ).toThrow("Der Gegner darf höchstens 100 Zeichen lang sein.");
+  });
+});

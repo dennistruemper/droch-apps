@@ -479,3 +479,67 @@ it("keeps per-game names separate from the shared account and other games", () =
   expect(f.service.snapshot(first.id, f.a).players[0]!.name).toBe("Office Alice");
   expect(f.a.name).toBe("Alice");
 });
+
+describe("Vortoj tile-set routes", () => {
+  /** Valibot's built-in texts, such as "Invalid length: Expected >=1 but received 0". */
+  const valibotDefault = /Invalid \w+:|Expected|[Rr]eceived/u;
+  const tile = { letter: "A", count: 28, points: 1 };
+  const set = (patch: Record<string, unknown>) => ({ name: "Set", tiles: [tile], ...patch });
+
+  it.each<[string, unknown]>([
+    ["Enter a name for the tile set", set({ name: "  " })],
+    ["Tile set names can have at most 48 characters", set({ name: "n".repeat(49) })],
+    ["Add at least one tile", set({ tiles: [] })],
+    [
+      "A set can have at most 80 rows of tiles",
+      set({
+        tiles: Array.from({ length: 81 }, (_, i) => ({
+          letter: String.fromCodePoint(0x4e00 + i),
+          count: 1,
+          points: 1,
+        })),
+      }),
+    ],
+    ["Use one letter or * for a joker", set({ tiles: [{ ...tile, letter: "" }] })],
+    ["Use one letter or * for a joker", set({ tiles: [{ ...tile, letter: "1" }] })],
+    ["Use one letter or * for a joker", set({ tiles: [{ ...tile, letter: 1 }] })],
+    ["Tile counts must be whole numbers from 1 to 100", set({ tiles: [{ ...tile, count: 0 }] })],
+    ["Tile counts must be whole numbers from 1 to 100", set({ tiles: [{ ...tile, count: null }] })],
+    ["Tile counts must be whole numbers from 1 to 100", set({ tiles: [{ ...tile, count: "28" }] })],
+    ["Tile points must be whole numbers from 0 to 20", set({ tiles: [{ ...tile, points: 21 }] })],
+    ["Tile points must be whole numbers from 0 to 20", set({ tiles: [{ ...tile, points: 1.5 }] })],
+    ["Jokers must score zero", set({ tiles: [{ ...tile, letter: "*" }] })],
+    ["A set must contain 28–500 tiles", set({ tiles: [{ ...tile, count: 27 }] })],
+    [
+      "Each letter may appear only once in the editor",
+      set({ tiles: [tile, { ...tile, letter: "a" }] }),
+    ],
+    ["Add at least one letter", set({ tiles: [{ ...tile, letter: "*", points: 0 }] })],
+    ["Check your tiles", set({ tiles: [{ letter: "A", count: 28 }] })],
+    ["Check your tiles", { name: "Set" }],
+    ["Check your tiles", null],
+  ])("answers %o when creating or updating a set", async (message, body) => {
+    const f = fixture();
+
+    const routes = createRoutes({
+      db: f.db.db,
+      origin: "https://apps.example.test",
+      cookieName: "test",
+      secureCookies: true,
+      resolveUser: (token) => (token === "alice" ? f.a : null),
+    });
+
+    for (const path of ["/tile-sets", "/tile-sets/some-set"]) {
+      const response = await routes.request(path, {
+        method: "POST",
+        headers: { Origin: "https://apps.example.test", Cookie: "test_auth=alice" },
+        body: JSON.stringify(body),
+      });
+
+      expect(response.status).toBe(400);
+      const { error } = v.parse(v.object({ error: v.string() }), await response.json());
+      expect(error).toBe(message);
+      expect(error).not.toMatch(valibotDefault);
+    }
+  });
+});

@@ -4,6 +4,7 @@ import type { User } from "../contracts/auth/index.ts";
 import { init, update, type Message, type Model, type Transition } from "./model.ts";
 import { execute } from "./commands.ts";
 import { onSignOutElsewhere } from "./sign-out.ts";
+import { errorMessage } from "../validation/index.ts";
 
 export type AccountControls = {
   /** Resolves true once signed out; false when the server could not sign out. */
@@ -33,8 +34,7 @@ const defaultTexts: AccountTexts = {
 const signedOutElsewhere =
   "You signed out in another app. Sign in again; changes saved on this device are kept.";
 
-const errorText = (error: unknown) =>
-  error instanceof Error ? error.message : "Could not complete this request";
+const errorText = (error: unknown) => errorMessage(error, "Could not complete this request");
 
 export function Account(props: {
   children: (user: User, controls: AccountControls) => JSX.Element;

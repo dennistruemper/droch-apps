@@ -246,7 +246,9 @@ and workers fall back to same-origin. Runtime styling goes through the CSSOM
 (Solid style props, the custom theme, Vigla's theme script), which the policy
 does not restrict; static `style` attributes and `<style>` elements are blocked.
 Validation uses Valibot, which never generates code, so no bundle needs `eval` or
-`new Function`. API and SSE responses carry no policy; they are not documents.
+`new Function`. Input whose issue is shown to a person goes through `validate` from
+`@repo/shared/validation`, so users see only the app's own messages, never Valibot's
+defaults. API and SSE responses carry no policy; they are not documents.
 
 The development server sends no policy because Vite injects inline code. Every
 functional and accessibility browser test fails on violations reported by served

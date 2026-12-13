@@ -6,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import type { User } from "@repo/shared/auth";
+import { validate } from "@repo/shared/validation";
 import { appDefinition, commandSchema } from "../contracts/index.ts";
 import { createTeamService, TeamError } from "./service.ts";
 import { createNotificationWorker } from "./notifications.ts";
@@ -63,8 +64,7 @@ export function createRoutes(options?: KunludoOptions) {
   routes.onError((error, c) => {
     if (error instanceof TeamError) return c.json({ error: error.message }, error.status);
 
-    if (error instanceof Error && error.name === "ZodError")
-      return c.json({ error: "Bitte prüfe deine Eingaben." }, 400);
+    if (v.isValiError(error)) return c.json({ error: "Bitte prüfe deine Eingaben." }, 400);
     const reference = randomUUID();
     console.error("Kunludo request failed", { reference, error: error.name });
 
@@ -91,10 +91,13 @@ export function createRoutes(options?: KunludoOptions) {
   routes.get("/snapshot", (c) => c.json(service!.snapshot(user(c))));
   routes.get("/teams/:id/code", (c) => c.json(service!.code(c.req.param("id"), user(c))));
   routes.post("/command", async (c) => {
-    const parsed = v.safeParse(commandSchema, await c.req.json().catch(() => null));
+    const parsed = validate(
+      commandSchema,
+      await c.req.json().catch(() => null),
+      "Ungültige Anfrage.",
+    );
 
-    if (!parsed.success)
-      return c.json({ error: parsed.issues[0]?.message ?? "Ungültige Anfrage." }, 400);
+    if (!parsed.success) return c.json({ error: parsed.message }, 400);
     const result = service!.command(user(c), parsed.output);
 
     for (const listener of listeners) listener();

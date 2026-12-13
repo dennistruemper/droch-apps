@@ -3,7 +3,8 @@ import {
   type roomListSchema,
   type savedTileSetSchema,
 } from "../contracts/index.ts";
-import * as v from "valibot";
+import type * as v from "valibot";
+import { validate } from "@repo/shared/validation";
 
 export type Collection = {
   rooms: v.InferOutput<typeof roomListSchema>;
@@ -67,7 +68,7 @@ export function update(model: Model, message: Message): Transition {
     case "create": {
       if (model.creating.kind === "pending" || model.creating.kind === "navigating")
         return unchanged;
-      const parsed = v.safeParse(createRoomSchema, message);
+      const parsed = validate(createRoomSchema, message, "Check the room name and tile set.");
 
       if (!parsed.success)
         return {
@@ -75,7 +76,7 @@ export function update(model: Model, message: Message): Transition {
             ...model,
             creating: {
               kind: "failed",
-              error: parsed.issues[0]?.message ?? "Check the room name and tile set.",
+              error: parsed.message,
             },
           },
           commands: [],

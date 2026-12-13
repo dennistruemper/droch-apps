@@ -60,10 +60,16 @@ have no import-time effects, and made validation about 1.5 times slower.
   keeps the stricter patterns and names finite-number and safe-integer schemas,
   so stored data and API requests are judged exactly as before. Tests pinned each
   schema boundary's behaviour against Zod before the switch and pass unchanged.
-- **Library messages differ.** Custom messages are kept. Where a library's
-  default message reaches a user (an empty name in Vortoj's tile editor, or a Kunludo
-  command field without its own message), it now reads in Valibot's words, such as
-  "Invalid length: Expected >=1 but received 0", instead of Zod's.
+- **Plain messages only.** Valibot's default texts, such as "Invalid length:
+  Expected >=1 but received 0", first reached users where Zod's had (an empty name
+  in Vortoj's tile editor, a Kunludo command field). The owner decided that every
+  validation message a user can see is a plain, app-specific sentence in the app's
+  language. Each check a user can trigger carries its own message, and
+  `validate(schema, input, fallback)` from `@repo/shared/validation` passes the
+  fallback as Valibot's configured message, so any other issue reports the app's
+  generic text ("Check your tiles", "Ungültige Anfrage."). The shared UUID, email
+  and date schemas therefore carry no message, and `errorMessage` keeps a
+  ValiError thrown while reading a response from being shown.
 
 ## Vigla's shared changes — 2026-12-13
 

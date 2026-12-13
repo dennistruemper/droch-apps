@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { init, update, type Model, type SavedSet } from "./tiles-model.ts";
 
+/** Valibot's built-in texts, such as "Invalid length: Expected >=1 but received 0". */
+const valibotDefault = /Invalid \w+:|Expected|[Rr]eceived/u;
+
 const a: SavedSet = { id: "a", name: "Set A", tiles: [{ letter: "A", count: 28, points: 1 }] };
 const b: SavedSet = { id: "b", name: "Set B", tiles: [{ letter: "B", count: 28, points: 2 }] };
 
@@ -73,6 +76,77 @@ describe("tile editor transitions", () => {
     });
     expect(valid.rows[0]?.letter).toBe("A");
   });
+
+  type Edit = { name?: string; rows?: { letter?: string; count?: string; points?: string }[] };
+
+  /** Types into the editor like a person would, then presses Save. */
+  function saveWith({ name, rows = [] }: Edit) {
+    let model = editing();
+
+    if (name !== undefined) model = update(model, { kind: "name-changed", name }).model;
+    rows.forEach((row, index) => {
+      const id = index === 0 ? "row" : `row-${index}`;
+
+      if (index > 0) model = update(model, { kind: "add-row", id }).model;
+
+      for (const field of ["letter", "count", "points"] as const) {
+        const value = row[field];
+
+        if (value !== undefined)
+          model = update(model, { kind: "row-changed", id, field, value }).model;
+      }
+    });
+
+    return update(model, { kind: "save" });
+  }
+
+  const letters = (count: number, letter = (i: number) => String.fromCodePoint(0x4e00 + i)) =>
+    Array.from({ length: count }, (_, i) => ({ letter: letter(i), count: "1", points: "1" }));
+
+  it.each<[string, Edit]>([
+    ["Enter a name for the tile set", { name: "" }],
+    ["Enter a name for the tile set", { name: "   " }],
+    ["Tile set names can have at most 48 characters", { name: "n".repeat(49) }],
+    ["Use one letter or * for a joker", { rows: [{ letter: "" }] }],
+    ["Use one letter or * for a joker", { rows: [{ letter: "AB" }] }],
+    ["Use one letter or * for a joker", { rows: [{ letter: "7" }] }],
+    ["Use one letter or * for a joker", { rows: [{ letter: "a".repeat(17) }] }],
+    ["Tile counts must be whole numbers from 1 to 100", { rows: [{ count: "" }] }],
+    ["Tile counts must be whole numbers from 1 to 100", { rows: [{ count: "0" }] }],
+    ["Tile counts must be whole numbers from 1 to 100", { rows: [{ count: "101" }] }],
+    ["Tile counts must be whole numbers from 1 to 100", { rows: [{ count: "2.5" }] }],
+    ["Tile counts must be whole numbers from 1 to 100", { rows: [{ count: "e" }] }],
+    ["Tile points must be whole numbers from 0 to 20", { rows: [{ points: "-1" }] }],
+    ["Tile points must be whole numbers from 0 to 20", { rows: [{ points: "21" }] }],
+    ["Tile points must be whole numbers from 0 to 20", { rows: [{ points: "0.5" }] }],
+    ["Jokers must score zero", { rows: [{ letter: "*", points: "1" }] }],
+    ["A set must contain 28–500 tiles", { rows: [{ count: "27" }] }],
+    ["A set can have at most 80 rows of tiles", { rows: letters(81) }],
+    [
+      "Each letter may appear only once in the editor",
+      {
+        rows: [
+          { letter: "a", count: "14" },
+          { letter: "A", count: "14" },
+        ],
+      },
+    ],
+    ["Add at least one letter", { rows: [{ letter: "*", points: "0" }] }],
+  ])("explains %o without sending anything", (message, edit) => {
+    const { model, commands } = saveWith(edit);
+
+    expect(commands).toEqual([]);
+    expect(model.error).toBe(message);
+    expect(model.error).not.toMatch(valibotDefault);
+  });
+
+  it("asks for a tile when every row is removed", () => {
+    const empty = update(editing(), { kind: "remove-row", id: "row" }).model;
+    const { model } = update(empty, { kind: "save" });
+
+    expect(model.error).toBe("Add at least one tile");
+  });
+
   it("retains a newly saved identity if refreshing the collection fails", () => {
     const copy = update(editing(), { kind: "edit", set: a, copy: true, rowIds: ["copy"] }).model;
     const saving = update(copy, { kind: "save" }).model;

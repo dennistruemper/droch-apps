@@ -1,5 +1,10 @@
 import * as v from "valibot";
-import { finiteNumberSchema, integerSchema, uuidSchema } from "@repo/shared/validation";
+import {
+  finiteNumberSchema,
+  integerBetween,
+  integerSchema,
+  uuidSchema,
+} from "@repo/shared/validation";
 
 export const appDefinition = {
   id: "kunludo",
@@ -10,17 +15,27 @@ export const appDefinition = {
 
 const id = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
 const name = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100));
-export const answerSchema = v.picklist(["yes", "maybe", "no"]);
+
+/** Trimmed text a person types; `missing` is reported only when `min` is 1. */
+const text = (max: number, tooLong: string, missing?: string) =>
+  missing
+    ? v.pipe(v.string(missing), v.trim(), v.minLength(1, missing), v.maxLength(max, tooLong))
+    : v.pipe(v.string(tooLong), v.trim(), v.maxLength(max, tooLong));
+
+export const answerSchema = v.picklist(
+  ["yes", "maybe", "no"],
+  "Bitte antworte mit Ja, Vielleicht oder Nein.",
+);
 
 export type Answer = v.InferOutput<typeof answerSchema>;
 
-const time = v.pipe(integerSchema, v.minValue(0), v.maxValue(4102444800000));
+const time = integerBetween(0, 4102444800000, "Bitte gib gültige Zeiten für Beginn und Ende an.");
 
 export const windowSchema = v.pipe(
   v.object({
     start: time,
     end: time,
-    buffer: v.pipe(integerSchema, v.minValue(0), v.maxValue(360)),
+    buffer: integerBetween(0, 360, "Der Puffer muss zwischen 0 und 360 Minuten liegen."),
   }),
   v.check(
     (window) => window.end > window.start && window.end - window.start <= 86400000,
@@ -29,8 +44,12 @@ export const windowSchema = v.pipe(
 );
 
 const matchInputEntries = {
-  opponent: name,
-  venue: v.pipe(v.string(), v.trim(), v.maxLength(200)),
+  opponent: text(
+    100,
+    "Der Gegner darf höchstens 100 Zeichen lang sein.",
+    "Bitte gib einen Gegner ein.",
+  ),
+  venue: text(200, "Der Spielort darf höchstens 200 Zeichen lang sein."),
   home: v.boolean(),
   window: windowSchema,
 };
@@ -68,12 +87,16 @@ export type Proposal = v.InferOutput<typeof proposalSchema>;
 export const teamDataSchema = v.object({ games: v.array(gameSchema) });
 
 const teamInputEntries = {
-  name,
-  club: v.pipe(v.string(), v.trim(), v.maxLength(100)),
-  needed: v.pipe(integerSchema, v.minValue(1), v.maxValue(100)),
+  name: text(
+    100,
+    "Der Teamname darf höchstens 100 Zeichen lang sein.",
+    "Bitte gib einen Teamnamen ein.",
+  ),
+  club: text(100, "Verein / Kategorie darf höchstens 100 Zeichen lang sein."),
+  needed: integerBetween(1, 100, "Bitte gib 1 bis 100 benötigte Spieler an."),
   timezone: v.pipe(
-    v.string(),
-    v.maxLength(80),
+    v.string("Ungültige Zeitzone"),
+    v.maxLength(80, "Ungültige Zeitzone"),
     v.check((timeZone) => {
       try {
         new Intl.DateTimeFormat("de", { timeZone });
@@ -90,12 +113,23 @@ export const teamInputSchema = v.strictObject(teamInputEntries);
 
 export type TeamInput = v.InferOutput<typeof teamInputSchema>;
 
+const pinMessage = "Die Team-PIN besteht aus 6 Buchstaben oder Ziffern.";
+
 const actionSchema = v.variant("kind", [
   v.object({ kind: v.literal("create-team"), team: teamInputSchema }),
   v.object({
     kind: v.literal("join"),
-    teamId: id,
-    pin: v.pipe(v.string(), v.trim(), v.toUpperCase(), v.regex(/^[A-Z0-9]{6}$/u)),
+    teamId: v.pipe(
+      v.string("Bitte gib die Team-ID ein."),
+      v.minLength(1, "Bitte gib die Team-ID ein."),
+      v.maxLength(80, "Team-ID oder PIN ungültig."),
+    ),
+    pin: v.pipe(
+      v.string(pinMessage),
+      v.trim(),
+      v.toUpperCase(),
+      v.regex(/^[A-Z0-9]{6}$/u, pinMessage),
+    ),
   }),
   v.object({ kind: v.literal("settings"), teamId: id, team: teamInputSchema }),
   v.object({ kind: v.literal("promote"), teamId: id, userId: id }),
@@ -127,12 +161,19 @@ const actionSchema = v.variant("kind", [
   v.object({
     kind: v.literal("import"),
     teamId: id,
-    calendar: v.pipe(v.string(), v.maxLength(500000)),
-    ownName: name,
+    calendar: v.pipe(
+      v.string("Bitte wähle eine Kalenderdatei aus."),
+      v.maxLength(500000, "Datei zu groß (maximal 500 KB)."),
+    ),
+    ownName: text(
+      100,
+      "Der Teamname im Kalender darf höchstens 100 Zeichen lang sein.",
+      "Kein eindeutiges Team erkannt. Bitte importiere einen Spielplan, in dem dein Team in jedem Spiel vorkommt.",
+    ),
     selected: v.pipe(
-      v.array(v.pipe(v.string(), v.maxLength(300))),
-      v.minLength(1),
-      v.maxLength(500),
+      v.array(v.pipe(v.string(), v.maxLength(300, "Ungültige Spielauswahl."))),
+      v.minLength(1, "Bitte wähle mindestens ein Spiel aus."),
+      v.maxLength(500, "Bitte wähle höchstens 500 Spiele auf einmal aus."),
     ),
   }),
 ]);

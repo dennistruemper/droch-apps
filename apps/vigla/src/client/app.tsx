@@ -4,6 +4,7 @@ import { createRouter } from "@solidjs/router";
 import type { User } from "@repo/shared/contracts/auth";
 import type { AccountControls } from "@repo/shared/account";
 import { createAppStorage } from "@repo/shared/storage";
+import { errorMessage } from "@repo/shared/validation";
 import {
   InvalidEventError,
   localIso,
@@ -189,7 +190,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
               requestId: command.requestId,
               outcome: {
                 kind: "failed",
-                message: error instanceof Error ? error.message : "Sync failed.",
+                message: errorMessage(error, "Sync failed."),
               },
               now: Date.now(),
             });
