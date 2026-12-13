@@ -270,7 +270,7 @@ format does not change these sign-in codes. App permissions remain in Kunludo.
 
 One workspace package `apps/kunludo` with `src/client`, `src/contracts`,
 `src/domain` and `src/server`; explicit public `contracts` and `server` exports.
-Use TypeScript, Solid 2/Vite, Hono, Zod, Drizzle and dedicated
+Use TypeScript, Solid 2/Vite, Hono, Valibot, Drizzle and dedicated
 `kunludo.sqlite` / `migrations/kunludo`. Reuse shared infrastructure.
 No extra service, global client store or cross-app internal imports.
 

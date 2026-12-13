@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as v from "valibot";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -51,9 +51,10 @@ describe("email-code accounts", () => {
     await f.service.request("alice@example.test");
     expect(f.sent[0]?.text).toContain("012345");
 
-    const row = z
-      .object({ digest: z.string() })
-      .parse(f.connection.db.$client.prepare("SELECT digest FROM codes").get());
+    const row = v.parse(
+      v.object({ digest: v.string() }),
+      f.connection.db.$client.prepare("SELECT digest FROM codes").get(),
+    );
 
     expect(row.digest).not.toBe("012345");
     const first = f.service.verify("alice@example.test", "012345", "Alice");
@@ -61,9 +62,10 @@ describe("email-code accounts", () => {
     expect(f.service.deliveryAddress(first.user.id)).toBe("alice@example.test");
     expect(f.service.deliveryAddress("missing")).toBeNull();
 
-    const stored = z
-      .object({ digest: z.string() })
-      .parse(f.connection.db.$client.prepare("SELECT digest FROM sessions").get());
+    const stored = v.parse(
+      v.object({ digest: v.string() }),
+      f.connection.db.$client.prepare("SELECT digest FROM sessions").get(),
+    );
 
     expect(stored.digest).not.toBe(first.token);
     expect(() => f.service.verify("alice@example.test", "012345", "Alice")).toThrow(/already used/);
@@ -103,9 +105,10 @@ describe("email-code accounts", () => {
     const signed = f.service.verify("a@example.test", "012345", "A");
 
     const expiry = () =>
-      z
-        .object({ expires_at: z.number() })
-        .parse(f.connection.db.$client.prepare("SELECT expires_at FROM sessions").get()).expires_at;
+      v.parse(
+        v.object({ expires_at: v.number() }),
+        f.connection.db.$client.prepare("SELECT expires_at FROM sessions").get(),
+      ).expires_at;
 
     const issued = expiry();
 

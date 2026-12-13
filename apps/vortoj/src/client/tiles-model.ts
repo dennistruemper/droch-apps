@@ -1,3 +1,4 @@
+import { validate } from "@repo/shared/validation";
 import { tileSetSchema, type TileSet } from "../contracts/index.ts";
 
 export type SavedSet = TileSet & { id: string };
@@ -144,23 +145,27 @@ export function update(model: Model, message: Message): Transition {
         case "remove":
           return start({ kind: "remove", requestId: model.nextId, set: message.set });
         case "save": {
-          const parsed = tileSetSchema.safeParse({
-            name: model.name,
-            tiles: model.rows.map((row) => ({
-              letter: row.letter,
-              count: Number(row.count),
-              points: Number(row.points),
-            })),
-          });
+          const parsed = validate(
+            tileSetSchema,
+            {
+              name: model.name,
+              tiles: model.rows.map((row) => ({
+                letter: row.letter,
+                count: Number(row.count),
+                points: Number(row.points),
+              })),
+            },
+            "Check your tiles",
+          );
 
           return parsed.success
             ? start({
                 kind: "save",
                 requestId: model.nextId,
                 setId: model.setId,
-                value: parsed.data,
+                value: parsed.output,
               })
-            : change({ error: parsed.error.issues[0]?.message ?? "Check your tiles", notice: "" });
+            : change({ error: parsed.message, notice: "" });
         }
       }
   }

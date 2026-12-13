@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { test, expect } from "./fixtures.ts";
 import { devices, type Page } from "@playwright/test";
 import { readFileSync, existsSync } from "node:fs";
@@ -84,8 +85,8 @@ test("accounts, saved sets, invitations, private racks, word voting and recovery
       await guest.request.get(`${baseURL}/api/vortoj/rooms/${id}`)
     ).json();
 
-    const ownerSnapshot = snapshotSchema.parse(ownerWire),
-      guestSnapshot = snapshotSchema.parse(guestWire);
+    const ownerSnapshot = v.parse(snapshotSchema, ownerWire),
+      guestSnapshot = v.parse(snapshotSchema, guestWire);
 
     expect(ownerSnapshot.you.rack).toHaveLength(7);
     expect(guestSnapshot.you.rack).toHaveLength(7);
@@ -120,7 +121,8 @@ test("accounts, saved sets, invitations, private racks, word voting and recovery
       7,
     );
 
-    const before = snapshotSchema.parse(
+    const before = v.parse(
+      snapshotSchema,
       await (await guest.request.get(`${baseURL}/api/vortoj/rooms/${id}`)).json(),
     );
 
@@ -132,7 +134,8 @@ test("accounts, saved sets, invitations, private racks, word voting and recovery
     await owner.getByRole("button", { name: "Reject AAAA", exact: true }).click();
     await expect(owner.getByText("Your turn", { exact: true })).toBeVisible();
 
-    const after = snapshotSchema.parse(
+    const after = v.parse(
+      snapshotSchema,
       await (await guest.request.get(`${baseURL}/api/vortoj/rooms/${id}`)).json(),
     );
 
@@ -166,7 +169,8 @@ test("small-phone board camera, joker placement, approvals and desktop resizing"
   for (const page of [owner, guest]) page.on("pageerror", (error) => errors.push(error.message));
 
   const snapshot = async (page: Page, id: string) =>
-    snapshotSchema.parse(
+    v.parse(
+      snapshotSchema,
       await (await page.request.get(`${baseURL}/api/vortoj/rooms/${id}`)).json(),
     );
 
@@ -231,7 +235,8 @@ test("small-phone board camera, joker placement, approvals and desktop resizing"
       ],
     });
 
-    const room = snapshotSchema.parse(
+    const room = v.parse(
+      snapshotSchema,
       await post(owner, "/rooms", { title: "Phone word night", tileSetId: set.id }),
     );
 
@@ -373,7 +378,7 @@ test("game side panel adapts, restores focus, persists desktop choice and signs 
     });
 
     await expect(response).toBeOK();
-    const room = snapshotSchema.parse(await response.json());
+    const room = v.parse(snapshotSchema, await response.json());
     const url = `${baseURL}/vortoj/room/${room.id}`;
     await owner.goto(url);
     await signIn(guest, url, "PanelBob");

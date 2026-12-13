@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createSignal, onSettled, Show, For } from "solid-js";
 import type { User } from "@repo/shared/contracts/auth";
 import { snapshotSchema } from "../contracts/index.ts";
@@ -202,7 +203,7 @@ export function Room(props: { id: string; user: User }) {
 
         void dispatch({
           kind: "snapshot",
-          room: snapshotSchema.parse(JSON.parse(event.data)),
+          room: v.parse(snapshotSchema, JSON.parse(event.data)),
         });
       } catch {
         void dispatch({

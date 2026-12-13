@@ -1,12 +1,14 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { finiteNumberSchema, integerSchema, isoDateSchema } from "@repo/shared/validation";
 import { envelopeSchema, type Envelope } from "./envelope.ts";
 import { formatHlc, tick, type HlcState } from "./hlc.ts";
 
-export const idSchema = z
-  .string()
-  .min(1)
-  .max(64)
-  .regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/);
+export const idSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(64),
+  v.regex(/^[A-Za-z0-9][A-Za-z0-9:._-]*$/u),
+);
 
 /**
  * Payload bounds, shared by the schemas below and by the client forms so a form
@@ -34,32 +36,43 @@ export const limits = {
 /** Test weeks repeat every N ISO weeks. */
 export const cadenceWeeks = { min: 4, max: 10, default: 4 } as const;
 
-const name = z.string().trim().min(1).max(limits.name);
-const note = z.string().max(limits.note);
-const dateSchema = z.iso.date();
+/** Trimmed text of 1 to `max` characters. */
+const text = (max: number) => v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(max));
+
+const between = <Schema extends typeof finiteNumberSchema | typeof integerSchema>(
+  schema: Schema,
+  min: number,
+  max: number,
+) => v.pipe(schema, v.minValue(min), v.maxValue(max));
+
+const name = text(limits.name);
+const note = v.pipe(v.string(), v.maxLength(limits.note));
+const dateSchema = isoDateSchema;
 
 /** The Monday that starts an ISO week. */
-const mondaySchema = dateSchema.refine(
-  (date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1,
-  "Expected the Monday of an ISO week",
+const mondaySchema = v.pipe(
+  dateSchema,
+  v.check(
+    (date) => new Date(`${date}T00:00:00Z`).getUTCDay() === 1,
+    "Expected the Monday of an ISO week",
+  ),
 );
 
-const rubricSchema = z
-  .array(z.string().trim().min(1).max(limits.criterion))
-  .min(1)
-  .max(limits.rubricCriteria);
+const rubricSchema = v.pipe(
+  v.array(text(limits.criterion)),
+  v.minLength(1),
+  v.maxLength(limits.rubricCriteria),
+);
 
-const rubricScores = z
-  .array(z.union([z.literal(0), z.literal(1), z.literal(2)]))
-  .max(limits.rubricCriteria);
+const rubricScores = v.pipe(v.array(v.picklist([0, 1, 2])), v.maxLength(limits.rubricCriteria));
 
-const resultValue = z.number().finite().min(0).max(limits.resultValue);
-const reps = z.number().int().min(0).max(limits.reps);
-const seconds = z.number().finite().min(0).max(limits.seconds);
-const loadKg = z.number().finite().min(-limits.loadKg).max(limits.loadKg);
-const rpe = z.number().int().min(limits.rpe.min).max(limits.rpe.max);
-const attempts = z.number().int().min(1).max(limits.attempts);
-const reason = z.string().trim().min(1).max(limits.reason);
+const resultValue = between(finiteNumberSchema, 0, limits.resultValue);
+const reps = between(integerSchema, 0, limits.reps);
+const seconds = between(finiteNumberSchema, 0, limits.seconds);
+const loadKg = between(finiteNumberSchema, -limits.loadKg, limits.loadKg);
+const rpe = between(integerSchema, limits.rpe.min, limits.rpe.max);
+const attempts = between(integerSchema, 1, limits.attempts);
+const reason = text(limits.reason);
 
 export const trackKinds = ["reps", "duration", "score"] as const;
 
@@ -93,188 +106,203 @@ export type EquipmentKind = (typeof equipmentKinds)[number];
 export const weightedEquipmentKinds: readonly EquipmentKind[] = ["kettlebell", "dumbbell"];
 
 /** All of the outer groups, one of the kinds in each group; `[]` is floor only. */
-const equipmentRequirement = z
-  .array(z.array(z.enum(equipmentKinds)).min(1).max(equipmentKinds.length))
-  .max(equipmentKinds.length);
+const equipmentRequirement = v.pipe(
+  v.array(
+    v.pipe(v.array(v.picklist(equipmentKinds)), v.minLength(1), v.maxLength(equipmentKinds.length)),
+  ),
+  v.maxLength(equipmentKinds.length),
+);
 
-const itemLoadKg = z.number().finite().positive().max(limits.loadKg);
-const equipmentIds = z.array(idSchema).max(limits.equipmentItems);
+const itemLoadKg = v.pipe(finiteNumberSchema, v.gtValue(0), v.maxValue(limits.loadKg));
+const equipmentIds = v.pipe(v.array(idSchema), v.maxLength(limits.equipmentItems));
+const trackIds = v.pipe(v.array(idSchema), v.maxLength(limits.plannedTracks));
 
 /** Latest payload schema per event type. Types are never renamed or removed. */
 export const payloadSchemas = {
-  "metric.defined": z.strictObject({
+  "metric.defined": v.strictObject({
     metricId: idSchema,
     name,
-    shortName: z.string().trim().min(1).max(limits.shortName).optional(),
+    shortName: v.optional(text(limits.shortName)),
   }),
-  "metric.renamed": z.strictObject({ metricId: idSchema, name }),
-  "metric.archived": z.strictObject({ metricId: idSchema }),
-  "track.defined": z.strictObject({
+  "metric.renamed": v.strictObject({ metricId: idSchema, name }),
+  "metric.archived": v.strictObject({ metricId: idSchema }),
+  "track.defined": v.strictObject({
     trackId: idSchema,
     metricId: idSchema,
-    variant: z.string().trim().min(1).max(limits.variant),
-    kind: z.enum(trackKinds),
-    unit: z.string().trim().min(1).max(limits.unit),
-    direction: z.enum(["higher", "lower"]),
+    variant: text(limits.variant),
+    kind: v.picklist(trackKinds),
+    unit: text(limits.unit),
+    direction: v.picklist(["higher", "lower"]),
     protocol: note,
-    rubric: rubricSchema.optional(),
+    rubric: v.optional(rubricSchema),
   }),
-  "track.protocol-revised": z.strictObject({
+  "track.protocol-revised": v.strictObject({
     trackId: idSchema,
     protocol: note,
-    rubric: rubricSchema.optional(),
+    rubric: v.optional(rubricSchema),
   }),
-  "track.archived": z.strictObject({ trackId: idSchema }),
-  "goal.set": z.strictObject({
+  "track.archived": v.strictObject({ trackId: idSchema }),
+  "goal.set": v.strictObject({
     goalId: idSchema,
     trackId: idSchema,
     target: resultValue,
-    targetDate: dateSchema.optional(),
-    baselineResultId: idSchema.optional(),
+    targetDate: v.optional(dateSchema),
+    baselineResultId: v.optional(idSchema),
   }),
-  "goal.target-changed": z.strictObject({
+  "goal.target-changed": v.strictObject({
     goalId: idSchema,
-    target: resultValue.optional(),
-    targetDate: dateSchema.nullable().optional(),
-    baselineResultId: idSchema.nullable().optional(),
+    target: v.optional(resultValue),
+    targetDate: v.optional(v.nullable(dateSchema)),
+    baselineResultId: v.optional(v.nullable(idSchema)),
   }),
-  "goal.retired": z.strictObject({ goalId: idSchema, reason: z.enum(["reached", "abandoned"]) }),
-  "goal.voided": z.strictObject({ goalId: idSchema }),
+  "goal.retired": v.strictObject({
+    goalId: idSchema,
+    reason: v.picklist(["reached", "abandoned"]),
+  }),
+  "goal.voided": v.strictObject({ goalId: idSchema }),
   /** Version 2; version 1 had an optional unit, see `exerciseDefinedV1`. */
-  "exercise.defined": z.strictObject({
+  "exercise.defined": v.strictObject({
     exerciseId: idSchema,
     name,
-    notes: note.optional(),
+    notes: v.optional(note),
     equipment: equipmentRequirement,
-    unit: z.enum(exerciseUnits),
+    unit: v.picklist(exerciseUnits),
   }),
-  "exercise.unit-set": z.strictObject({ exerciseId: idSchema, unit: z.enum(exerciseUnits) }),
-  "exercise.equipment-set": z.strictObject({
+  "exercise.unit-set": v.strictObject({ exerciseId: idSchema, unit: v.picklist(exerciseUnits) }),
+  "exercise.equipment-set": v.strictObject({
     exerciseId: idSchema,
     equipment: equipmentRequirement,
   }),
-  "exercise.renamed": z.strictObject({ exerciseId: idSchema, name }),
-  "exercise.archived": z.strictObject({ exerciseId: idSchema }),
+  "exercise.renamed": v.strictObject({ exerciseId: idSchema, name }),
+  "exercise.archived": v.strictObject({ exerciseId: idSchema }),
   /** Brings an archived exercise back; the last archive or restore by HLC wins. */
-  "exercise.restored": z.strictObject({ exerciseId: idSchema }),
-  "exercise.contribution-set": z.strictObject({
+  "exercise.restored": v.strictObject({ exerciseId: idSchema }),
+  "exercise.contribution-set": v.strictObject({
     exerciseId: idSchema,
     trackId: idSchema,
-    weight: z.enum(["primary", "secondary"]),
+    weight: v.picklist(["primary", "secondary"]),
   }),
-  "exercise.contribution-removed": z.strictObject({ exerciseId: idSchema, trackId: idSchema }),
-  "equipment.added": z
-    .strictObject({
+  "exercise.contribution-removed": v.strictObject({ exerciseId: idSchema, trackId: idSchema }),
+  "equipment.added": v.pipe(
+    v.strictObject({
       equipmentId: idSchema,
-      kind: z.enum(equipmentKinds),
+      kind: v.picklist(equipmentKinds),
       name,
-      loadKg: itemLoadKg.optional(),
-    })
-    .refine((item) => item.loadKg === undefined || weightedEquipmentKinds.includes(item.kind), {
-      message: "Only kettlebells and dumbbells carry a weight",
+      loadKg: v.optional(itemLoadKg),
     }),
-  "equipment.changed": z.strictObject({
+    v.check(
+      (item) => item.loadKg === undefined || weightedEquipmentKinds.includes(item.kind),
+      "Only kettlebells and dumbbells carry a weight",
+    ),
+  ),
+  "equipment.changed": v.strictObject({
     equipmentId: idSchema,
     name,
-    loadKg: itemLoadKg.optional(),
+    loadKg: v.optional(itemLoadKg),
   }),
-  "equipment.removed": z.strictObject({ equipmentId: idSchema }),
-  "equipment.preset-defined": z.strictObject({ presetId: idSchema, name, equipmentIds }),
-  "equipment.preset-changed": z.strictObject({ presetId: idSchema, name, equipmentIds }),
-  "equipment.preset-removed": z.strictObject({ presetId: idSchema }),
-  "equipment.today-set": z
-    .strictObject({
+  "equipment.removed": v.strictObject({ equipmentId: idSchema }),
+  "equipment.preset-defined": v.strictObject({ presetId: idSchema, name, equipmentIds }),
+  "equipment.preset-changed": v.strictObject({ presetId: idSchema, name, equipmentIds }),
+  "equipment.preset-removed": v.strictObject({ presetId: idSchema }),
+  "equipment.today-set": v.pipe(
+    v.strictObject({
       equipmentIds,
-      presetId: idSchema.optional(),
+      presetId: v.optional(idSchema),
       // Added before the first release: only exercises that need nothing but the floor.
-      floorOnly: z.literal(true).optional(),
-    })
-    .refine((selection) => !selection.floorOnly || !selection.equipmentIds.length, {
-      message: "Floor only selects no equipment",
+      floorOnly: v.optional(v.literal(true)),
     }),
-  "schedule.test-cadence-set": z.strictObject({
-    everyWeeks: z.number().int().min(cadenceWeeks.min).max(cadenceWeeks.max),
+    v.check(
+      (selection) => !selection.floorOnly || !selection.equipmentIds.length,
+      "Floor only selects no equipment",
+    ),
+  ),
+  "schedule.test-cadence-set": v.strictObject({
+    everyWeeks: between(integerSchema, cadenceWeeks.min, cadenceWeeks.max),
     anchorWeek: mondaySchema,
   }),
-  "test.day-started": z.strictObject({
+  "test.day-started": v.strictObject({
     testDayId: idSchema,
-    plannedTrackIds: z.array(idSchema).max(limits.plannedTracks),
+    plannedTrackIds: trackIds,
   }),
-  "test.result-recorded": z.strictObject({
+  "test.result-recorded": v.strictObject({
     resultId: idSchema,
     trackId: idSchema,
     testDayId: idSchema,
     value: resultValue,
-    attempts: attempts.optional(),
-    protocolRevision: z.number().int().min(1).max(10000),
-    rubricScores: rubricScores.optional(),
-    notes: note.optional(),
+    attempts: v.optional(attempts),
+    protocolRevision: between(integerSchema, 1, 10000),
+    rubricScores: v.optional(rubricScores),
+    notes: v.optional(note),
   }),
-  "test.goal-skipped": z.strictObject({
+  "test.goal-skipped": v.strictObject({
     testDayId: idSchema,
     trackId: idSchema,
     reason,
   }),
-  "test.day-completed": z.strictObject({ testDayId: idSchema }),
+  "test.day-completed": v.strictObject({ testDayId: idSchema }),
   /** Abandons a test day that was not completed; it frees its week and counts for nothing. */
-  "test.day-discarded": z.strictObject({ testDayId: idSchema }),
-  "test.result-corrected": z.strictObject({
+  "test.day-discarded": v.strictObject({ testDayId: idSchema }),
+  "test.result-corrected": v.strictObject({
     resultId: idSchema,
-    value: resultValue.optional(),
-    attempts: attempts.nullable().optional(),
-    rubricScores: rubricScores.optional(),
-    notes: note.nullable().optional(),
+    value: v.optional(resultValue),
+    attempts: v.optional(v.nullable(attempts)),
+    rubricScores: v.optional(rubricScores),
+    notes: v.optional(v.nullable(note)),
   }),
-  "test.result-voided": z.strictObject({
+  "test.result-voided": v.strictObject({
     resultId: idSchema,
-    reason: z.string().trim().max(limits.reason).optional(),
+    reason: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(limits.reason))),
   }),
-  "training.session-started": z.strictObject({
+  "training.session-started": v.strictObject({
     sessionId: idSchema,
     // Goals this session focuses on, to narrow the exercise picker; optional.
-    focusTrackIds: z.array(idSchema).max(limits.plannedTracks).optional(),
+    focusTrackIds: v.optional(trackIds),
     // Added before the first release: a past session logged without a start time.
-    timeUnknown: z.literal(true).optional(),
+    timeUnknown: v.optional(v.literal(true)),
   }),
-  "training.session-focus-set": z.strictObject({
+  "training.session-focus-set": v.strictObject({
     sessionId: idSchema,
-    focusTrackIds: z.array(idSchema).max(limits.plannedTracks),
+    focusTrackIds: trackIds,
   }),
-  "training.set-logged": z
-    .strictObject({
+  "training.set-logged": v.pipe(
+    v.strictObject({
       setId: idSchema,
       sessionId: idSchema,
       exerciseId: idSchema,
-      reps: reps.optional(),
-      seconds: seconds.optional(),
-      loadKg: loadKg.optional(),
-      rpe: rpe.optional(),
-      note: note.optional(),
-    })
-    .refine((set) => (set.reps === undefined) !== (set.seconds === undefined), {
-      message: "A set records either reps or seconds",
+      reps: v.optional(reps),
+      seconds: v.optional(seconds),
+      loadKg: v.optional(loadKg),
+      rpe: v.optional(rpe),
+      note: v.optional(note),
     }),
-  "training.session-finished": z.strictObject({ sessionId: idSchema, notes: note.optional() }),
-  "training.session-discarded": z.strictObject({ sessionId: idSchema }),
-  "training.set-corrected": z
-    .strictObject({
+    v.check(
+      (set) => (set.reps === undefined) !== (set.seconds === undefined),
+      "A set records either reps or seconds",
+    ),
+  ),
+  "training.session-finished": v.strictObject({ sessionId: idSchema, notes: v.optional(note) }),
+  "training.session-discarded": v.strictObject({ sessionId: idSchema }),
+  "training.set-corrected": v.pipe(
+    v.strictObject({
       setId: idSchema,
-      exerciseId: idSchema.optional(),
-      reps: reps.optional(),
-      seconds: seconds.optional(),
-      loadKg: loadKg.nullable().optional(),
-      rpe: rpe.nullable().optional(),
-      note: note.nullable().optional(),
-    })
-    .refine((set) => set.reps === undefined || set.seconds === undefined, {
-      message: "A correction sets either reps or seconds",
+      exerciseId: v.optional(idSchema),
+      reps: v.optional(reps),
+      seconds: v.optional(seconds),
+      loadKg: v.optional(v.nullable(loadKg)),
+      rpe: v.optional(v.nullable(rpe)),
+      note: v.optional(v.nullable(note)),
     }),
-  "training.set-voided": z.strictObject({ setId: idSchema }),
+    v.check(
+      (set) => set.reps === undefined || set.seconds === undefined,
+      "A correction sets either reps or seconds",
+    ),
+  ),
+  "training.set-voided": v.strictObject({ setId: idSchema }),
 } as const;
 
 export type EventType = keyof typeof payloadSchemas;
 
-export type PayloadOf<Type extends EventType> = z.infer<(typeof payloadSchemas)[Type]>;
+export type PayloadOf<Type extends EventType> = v.InferOutput<(typeof payloadSchemas)[Type]>;
 
 /** A known event, upcast to the latest payload version of its type. */
 export type DomainEvent = {
@@ -283,13 +311,13 @@ export type DomainEvent = {
 
 /** Older payload versions of a type and the pure function lifting each to the next. */
 export type VersionHistory = {
-  schemas: Record<number, z.ZodType>;
+  schemas: Record<number, v.GenericSchema>;
   upcasters: Record<number, (payload: unknown) => unknown>;
   latest: number;
 };
 
 export type Catalogue = {
-  latest: Record<string, z.ZodType>;
+  latest: Record<string, v.GenericSchema>;
   history: Record<string, VersionHistory>;
 };
 
@@ -298,12 +326,12 @@ export type Catalogue = {
  * release: a definition without equipment needs only the floor, one without a unit
  * is lifted to version 2 by `exerciseDefinedV1ToV2`.
  */
-const exerciseDefinedV1 = z.strictObject({
+const exerciseDefinedV1 = v.strictObject({
   exerciseId: idSchema,
   name,
-  notes: note.optional(),
-  equipment: equipmentRequirement.default([]),
-  unit: z.enum(exerciseUnits).optional(),
+  notes: v.optional(note),
+  equipment: v.optional(equipmentRequirement, () => []),
+  unit: v.optional(v.picklist(exerciseUnits)),
 });
 
 /**
@@ -328,7 +356,7 @@ const timedPresetsAtV1: ReadonlySet<string> = new Set([
 ]);
 
 /** A version 1 definition without a unit: timed presets count seconds, everything else reps. */
-export function exerciseDefinedV1ToV2(payload: z.infer<typeof exerciseDefinedV1>) {
+export function exerciseDefinedV1ToV2(payload: v.InferOutput<typeof exerciseDefinedV1>) {
   return {
     ...payload,
     unit: payload.unit ?? (timedPresetsAtV1.has(payload.exerciseId) ? "seconds" : "reps"),
@@ -346,7 +374,7 @@ export const catalogue: Catalogue = {
     "exercise.defined": {
       latest: 2,
       schemas: { 1: exerciseDefinedV1 },
-      upcasters: { 1: (payload) => exerciseDefinedV1ToV2(exerciseDefinedV1.parse(payload)) },
+      upcasters: { 1: (payload) => exerciseDefinedV1ToV2(v.parse(exerciseDefinedV1, payload)) },
     },
   },
 };
@@ -383,16 +411,16 @@ export function readPayload(
     const upcaster = history?.upcasters[step];
 
     if (!schema || !upcaster) return { ok: false, reason: "unknown-type" };
-    const parsed = schema.safeParse(value);
+    const parsed = v.safeParse(schema, value);
 
     if (!parsed.success) return { ok: false, reason: "invalid" };
-    value = upcaster(parsed.data);
+    value = upcaster(parsed.output);
   }
 
-  const parsed = current.latest[type]!.safeParse(value);
+  const parsed = v.safeParse(current.latest[type]!, value);
 
   return parsed.success
-    ? { ok: true, version: latest, payload: parsed.data }
+    ? { ok: true, version: latest, payload: parsed.output }
     : { ok: false, reason: "invalid" };
 }
 
@@ -457,13 +485,13 @@ export function stampEvents(
       payload: draft.payload,
     } as DomainEvent;
 
-    const envelope = envelopeSchema.safeParse(event);
+    const envelope = v.safeParse(envelopeSchema, event);
 
-    if (!envelope.success)
-      throw new InvalidEventError(
-        draft.type,
-        `envelope ${envelope.error.issues[0]?.path.join(".") ?? ""}`.trim(),
-      );
+    if (!envelope.success) {
+      const [issue] = envelope.issues;
+
+      throw new InvalidEventError(draft.type, `envelope ${v.getDotPath(issue) ?? ""}`.trim());
+    }
 
     return event;
   });

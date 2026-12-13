@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { sessionSchema, codeInstructionsSchema } from "../contracts/auth/index.ts";
 import type { Command, Message } from "./model.ts";
 import { announceSignOut } from "./sign-out.ts";
@@ -53,7 +54,7 @@ export async function execute(command: Command, signal: AbortSignal): Promise<Me
         return {
           kind: "session-loaded",
           id,
-          user: sessionSchema.parse(await request("/api/auth/session", signal)).user,
+          user: v.parse(sessionSchema, await request("/api/auth/session", signal)).user,
         };
       } catch (error) {
         // Unreachable or failing servers let offline-capable apps keep the last known user.
@@ -70,13 +71,15 @@ export async function execute(command: Command, signal: AbortSignal): Promise<Me
       return {
         kind: "code-sent",
         id,
-        instructions: codeInstructionsSchema.parse(
+        instructions: v.parse(
+          codeInstructionsSchema,
           await request("/api/auth/code", signal, { email: command.email }),
         ),
       };
     case "verify": {
       try {
-        const { user } = sessionSchema.parse(
+        const { user } = v.parse(
+          sessionSchema,
           await request("/api/auth/verify", signal, {
             email: command.email,
             code: command.code,

@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { savedTileSetSchema } from "../contracts/index.ts";
 import { api } from "./api.ts";
 import type { Command, Message } from "./tiles-model.ts";
@@ -11,7 +12,8 @@ export async function execute(
 
   switch (command.kind) {
     case "save": {
-      const set = savedTileSetSchema.parse(
+      const set = v.parse(
+        savedTileSetSchema,
         await api(
           command.setId ? `/tile-sets/${command.setId}` : "/tile-sets",
           command.value,

@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { errorMessage } from "@repo/shared/validation";
 
 export class ApiError extends Error {
   constructor(
@@ -22,9 +23,9 @@ export async function request(path: string, signal: AbortSignal, body?: unknown)
   const data: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    const parsed = z.object({ error: z.string() }).safeParse(data);
+    const parsed = v.safeParse(v.object({ error: v.string() }), data);
     throw new ApiError(
-      parsed.success ? parsed.data.error : "Anfrage fehlgeschlagen. Bitte erneut versuchen.",
+      parsed.success ? parsed.output.error : "Anfrage fehlgeschlagen. Bitte erneut versuchen.",
       response.status,
     );
   }
@@ -32,5 +33,4 @@ export async function request(path: string, signal: AbortSignal, body?: unknown)
   return data;
 }
 
-export const errorText = (e: unknown) =>
-  e instanceof Error ? e.message : "Anfrage fehlgeschlagen.";
+export const errorText = (e: unknown) => errorMessage(e, "Anfrage fehlgeschlagen.");

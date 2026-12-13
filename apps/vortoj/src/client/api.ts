@@ -1,3 +1,5 @@
+import { errorMessage } from "@repo/shared/validation";
+
 export class RequestError extends Error {
   constructor(
     message: string,
@@ -38,8 +40,7 @@ export async function request(
   return data;
 }
 
-export const message = (error: unknown) =>
-  error instanceof Error ? error.message : "Could not complete this request";
+export const message = (error: unknown) => errorMessage(error, "Could not complete this request");
 
 export const api = (path: string, body?: unknown, method?: string, signal?: AbortSignal) =>
   request(`/api/vortoj${path}`, body, method, signal);

@@ -14,7 +14,7 @@ describe("account response validation", () => {
     { kind: "verify", id: 8, email: "a@example.test", code: "9999", name: "A" },
   ])("rejects malformed successful responses for $kind", async (command) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ unexpected: true })));
-    await expect(account(command, signal())).rejects.toMatchObject({ name: "ZodError" });
+    await expect(account(command, signal())).rejects.toMatchObject({ name: "ValiError" });
   });
 
   it("does not report verification success without a user", async () => {

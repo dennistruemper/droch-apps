@@ -19,7 +19,7 @@ See [decisions](decisions.md) for fixed choices versus proposed defaults.
 | Frontend     | Solid 2, Vite, official Solid 2 plugin, Solid Router 2     |
 | Styling      | Drochsign plus app themes and small app-specific CSS       |
 | Backend      | Hono on Node, one modular server                           |
-| Contracts    | Zod schemas and inferred TypeScript types                  |
+| Contracts    | Valibot schemas and inferred TypeScript types              |
 | Persistence  | SQLite per app/auth, Drizzle, per-file SQL migrations      |
 | Accounts     | Custom email-code auth, Mailtrap, database-backed sessions |
 | Live updates | HTTP commands and SSE                                      |
@@ -165,6 +165,7 @@ shared/
   src/account/           # browser-safe sign-in flow and sign-out notice
   src/mail/              # Mailtrap and no-op test implementations
   src/contracts/auth/    # browser-safe account contracts
+  src/validation/        # browser-safe Valibot schemas for UUIDs, emails, dates, numbers
   src/database/
   src/storage/
   src/styles/
@@ -244,9 +245,10 @@ so the policy cannot drift from the HTML or Vigla's cached shell. There is no
 and workers fall back to same-origin. Runtime styling goes through the CSSOM
 (Solid style props, the custom theme, Vigla's theme script), which the policy
 does not restrict; static `style` attributes and `<style>` elements are blocked.
-Browser entries that bundle Zod import `@repo/shared/zod-jitless` first so Zod
-never probes `new Function`. API and SSE responses carry no policy; they are not
-documents.
+Validation uses Valibot, which never generates code, so no bundle needs `eval` or
+`new Function`. Input whose issue is shown to a person goes through `validate` from
+`@repo/shared/validation`, so users see only the app's own messages, never Valibot's
+defaults. API and SSE responses carry no policy; they are not documents.
 
 The development server sends no policy because Vite injects inline code. Every
 functional and accessibility browser test fails on violations reported by served

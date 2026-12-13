@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { emptyDraft, handicap, pairing, rating, savedSchema, schedule } from "./index.ts";
 
@@ -75,13 +76,36 @@ describe("Kreispokal Vorgabe", () => {
   });
   it("validates persisted structure while allowing unfinished input", () => {
     const save = { version: 1, draft: emptyDraft() };
-    expect(savedSchema.safeParse(save).success).toBe(true);
-    expect(savedSchema.safeParse({ ...save, version: 2 }).success).toBe(false);
-    expect(savedSchema.safeParse({ ...save, draft: { ...save.draft, players: [] } }).success).toBe(
-      false,
-    );
-    expect(
-      savedSchema.safeParse({ ...save, draft: { ...save.draft, doubles: ["00", "01"] } }).success,
-    ).toBe(false);
+    expect(readSave(save)).toEqual(save);
+    expect(readSave({ ...save, version: 2 })).toBeUndefined();
+    expect(readSave({ ...save, draft: { ...save.draft, players: [] } })).toBeUndefined();
+    expect(readSave({ ...save, draft: { ...save.draft, doubles: ["00", "01"] } })).toBeUndefined();
+  });
+  it("keeps saved names and ratings as typed, within their lengths", () => {
+    const draft = emptyDraft();
+    draft.players[0] = { name: " Ada ".padEnd(64, "x"), rating: "12345" };
+    draft.doubles = ["01", null];
+    const save = { version: 1, draft: { ...draft, extra: true }, at: 1 };
+    expect(readSave(save)).toEqual({ version: 1, draft });
+
+    for (const player of [
+      { name: "n".repeat(65), rating: "" },
+      { name: "", rating: "123456" },
+    ]) {
+      const players = emptyDraft().players.map((item, index) => (index ? item : player));
+      expect(readSave({ version: 1, draft: { ...emptyDraft(), players } })).toBeUndefined();
+    }
+
+    for (const doubles of [["01"], ["01", "12", null]])
+      expect(readSave({ version: 1, draft: { ...emptyDraft(), doubles } })).toBeUndefined();
+    const seven = [...emptyDraft().players, { name: "", rating: "" }];
+    expect(readSave({ version: 1, draft: { ...emptyDraft(), players: seven } })).toBeUndefined();
   });
 });
+
+/** The parsed save, or undefined when it is rejected. */
+function readSave(value: unknown) {
+  const result = v.safeParse(savedSchema, value);
+
+  return result.success ? result.output : undefined;
+}

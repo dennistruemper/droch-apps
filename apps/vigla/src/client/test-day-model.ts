@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { integerSchema } from "@repo/shared/validation";
 import {
   idleStopwatch,
   secondsOf,
@@ -188,40 +189,40 @@ export type StoredDrafts = {
   drafts: Record<string, Draft>;
 };
 
-const scoreSchema = z.union([z.literal(0), z.literal(1), z.literal(2)]);
+const scoreSchema = v.picklist([0, 1, 2]);
 
-const storedDraftsSchema = z.object({
-  testDayId: z.string().min(1),
-  index: z.number().int().min(0),
-  drafts: z.record(
-    z.string(),
-    z.object({
-      repsText: z.string().max(40),
-      rubric: z.array(scoreSchema.nullable()).max(limits.rubricCriteria),
+const storedDraftsSchema = v.object({
+  testDayId: v.pipe(v.string(), v.minLength(1)),
+  index: v.pipe(integerSchema, v.minValue(0)),
+  drafts: v.record(
+    v.string(),
+    v.object({
+      repsText: v.pipe(v.string(), v.maxLength(40)),
+      rubric: v.pipe(v.array(v.nullable(scoreSchema)), v.maxLength(limits.rubricCriteria)),
       stopwatch: stopwatchSchema,
-      source: z.enum(["stopwatch", "manual"]),
-      valueText: z.string().max(40),
+      source: v.picklist(["stopwatch", "manual"]),
+      valueText: v.pipe(v.string(), v.maxLength(40)),
       // Drafts stored before the field existed: a time there was typed.
-      valueTyped: z.boolean().optional(),
-      recording: z.boolean(),
-      basedOn: z.string().max(200).nullable().default(null),
+      valueTyped: v.optional(v.boolean()),
+      recording: v.boolean(),
+      basedOn: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(200))), null),
       // Drafts stored before the field existed were stored because they were edited.
-      edited: z.boolean().default(true),
+      edited: v.optional(v.boolean(), true),
     }),
   ),
-  returnTo: z.literal("summary").nullable().default(null),
+  returnTo: v.optional(v.nullable(v.literal("summary")), null),
 });
 
 /** Validate what the device stored; anything else is ignored. */
 export function parseStoredDrafts(value: unknown): StoredDrafts | null {
-  const parsed = storedDraftsSchema.safeParse(value);
+  const parsed = v.safeParse(storedDraftsSchema, value);
 
   if (!parsed.success) return null;
 
   return {
-    ...parsed.data,
+    ...parsed.output,
     drafts: Object.fromEntries(
-      Object.entries(parsed.data.drafts).map(([trackId, draft]) => [
+      Object.entries(parsed.output.drafts).map(([trackId, draft]) => [
         trackId,
         { ...draft, valueTyped: draft.valueTyped ?? !!draft.valueText.trim() },
       ]),

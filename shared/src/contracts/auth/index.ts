@@ -1,24 +1,30 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { emailAddressSchema, uuidSchema } from "../../validation/index.ts";
 
-export const emailSchema = z
-  .email()
-  .max(254)
-  .transform((email) => email.trim().toLowerCase());
+export const emailSchema = v.pipe(
+  emailAddressSchema,
+  v.maxLength(254),
+  v.transform((email) => email.trim().toLowerCase()),
+);
 
-export const requestCodeSchema = z.object({ email: emailSchema });
+export const requestCodeSchema = v.object({ email: emailSchema });
 
-export const verifyCodeSchema = z.object({
+export const verifyCodeSchema = v.object({
   email: emailSchema,
-  code: z.string().regex(/^(?:\d{4}|\d{6})$/),
-  name: z.string().trim().min(1).max(32).optional(),
+  code: v.pipe(v.string(), v.regex(/^(?:\d{4}|\d{6})$/u)),
+  name: v.optional(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(32))),
 });
 
-export const userSchema = z.object({ id: z.string().uuid(), name: z.string().min(1).max(32) });
-export const sessionSchema = z.object({ user: userSchema.nullable() });
+export const userSchema = v.object({
+  id: uuidSchema,
+  name: v.pipe(v.string(), v.minLength(1), v.maxLength(32)),
+});
 
-export type User = z.infer<typeof userSchema>;
+export const sessionSchema = v.object({ user: v.nullable(userSchema) });
 
-export const codeInstructionsSchema = z.object({
-  codeLength: z.union([z.literal(4), z.literal(6)]),
-  message: z.string(),
+export type User = v.InferOutput<typeof userSchema>;
+
+export const codeInstructionsSchema = v.object({
+  codeLength: v.picklist([4, 6]),
+  message: v.string(),
 });

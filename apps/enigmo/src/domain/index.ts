@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { puzzles } from "./puzzles.ts";
 
 export type Puzzle = {
@@ -31,26 +31,27 @@ export type Progress = { answers: Record<string, string>; solution: string };
 
 export const emptyProgress = (): Progress => ({ answers: {}, solution: "" });
 
-const progressSchema = z.object({
-  answers: z
-    .record(z.string().max(100), z.string().regex(/^[A-Z]$/))
-    .refine((value) => Object.keys(value).length <= 100),
-  solution: z.string().max(100),
+const progressSchema = v.object({
+  answers: v.pipe(
+    v.record(v.pipe(v.string(), v.maxLength(100)), v.pipe(v.string(), v.regex(/^[A-Z]$/u))),
+    v.check((value) => Object.keys(value).length <= 100),
+  ),
+  solution: v.pipe(v.string(), v.maxLength(100)),
 });
 
 export function parseProgress(value: unknown, puzzle: Puzzle): Progress {
-  const parsed = progressSchema.safeParse(value);
+  const parsed = v.safeParse(progressSchema, value);
 
   if (!parsed.success) return emptyProgress();
   const answers: Record<string, string> = {};
 
   for (const question of puzzle.questions) {
-    const letter = parsed.data.answers[question.id];
+    const letter = parsed.output.answers[question.id];
 
     if (question.options.some((option) => option.letter === letter)) answers[question.id] = letter!;
   }
 
-  return { answers, solution: parsed.data.solution };
+  return { answers, solution: parsed.output.solution };
 }
 
 export function letters(puzzle: Puzzle, progress: Progress): string[] {

@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { snapshotSchema, roomInfoSchema } from "../contracts/index.ts";
 import { api, RequestError } from "./api.ts";
 import type { Request, Message } from "./room-model.ts";
@@ -16,7 +17,7 @@ export async function execute(
         return {
           kind: "loaded",
           id: command.id,
-          room: snapshotSchema.parse(await api(path, undefined, "GET", signal)),
+          room: v.parse(snapshotSchema, await api(path, undefined, "GET", signal)),
         };
       } catch (error) {
         if (!(error instanceof RequestError) || error.status !== 403) throw error;
@@ -24,7 +25,7 @@ export async function execute(
         return {
           kind: "invite-loaded",
           id: command.id,
-          info: roomInfoSchema.parse(await api(`${path}/info`, undefined, "GET", signal)),
+          info: v.parse(roomInfoSchema, await api(`${path}/info`, undefined, "GET", signal)),
         };
       }
 
@@ -32,7 +33,8 @@ export async function execute(
       return {
         kind: "loaded",
         id: command.id,
-        room: snapshotSchema.parse(
+        room: v.parse(
+          snapshotSchema,
           await api(`${path}/join`, { playerName: command.playerName }, "POST", signal),
         ),
       };
@@ -40,7 +42,8 @@ export async function execute(
       return {
         kind: "loaded",
         id: command.id,
-        room: snapshotSchema.parse(
+        room: v.parse(
+          snapshotSchema,
           await api(
             `${path}/command`,
             { ...command.action, version: command.version, commandId: crypto.randomUUID() },

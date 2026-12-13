@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createSignal, For, Show, onSettled } from "solid-js";
 import type { User } from "@repo/shared/contracts/auth";
 import { AppSettings } from "@repo/shared/settings";
@@ -261,7 +262,7 @@ export function Planner(props: { user: User; logout: () => void }) {
           throw new Error("Invalid snapshot event");
         dispatch({
           kind: "snapshot",
-          data: snapshotSchema.parse(JSON.parse(e.data)),
+          data: v.parse(snapshotSchema, JSON.parse(e.data)),
         });
         dispatch({ kind: "online", value: true });
       } catch {

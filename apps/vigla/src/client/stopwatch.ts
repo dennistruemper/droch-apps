@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { finiteNumberSchema } from "@repo/shared/validation";
 
 /**
  * A stopwatch that survives a reload: it stores when it started, not a running
@@ -11,10 +12,10 @@ export type Stopwatch = {
   accumulatedMs: number;
 };
 
-export const stopwatchSchema = z.object({
-  running: z.boolean(),
-  since: z.number().finite(),
-  accumulatedMs: z.number().finite().min(0),
+export const stopwatchSchema = v.object({
+  running: v.boolean(),
+  since: finiteNumberSchema,
+  accumulatedMs: v.pipe(finiteNumberSchema, v.minValue(0)),
 });
 
 export const idleStopwatch: Stopwatch = {

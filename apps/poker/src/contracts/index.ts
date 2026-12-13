@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { integerSchema } from "@repo/shared/validation";
 
 export const appDefinition = {
   id: "poker",
@@ -8,71 +9,70 @@ export const appDefinition = {
 } as const;
 
 export const deck = ["0", "0.5", "1", "2", "3", "5", "8", "13", "21", "?", "☕"] as const;
-export const voteSchema = z.enum(deck);
-export const roomIdSchema = z.string().regex(/^[a-f0-9]{24}$/);
-export const nameSchema = z.string().trim().min(1).max(32);
+export const voteSchema = v.picklist(deck);
+export const roomIdSchema = v.pipe(v.string(), v.regex(/^[a-f0-9]{24}$/u));
+export const nameSchema = v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(32));
 
-export const createRoomSchema = z.object({
+const roundSchema = v.pipe(integerSchema, v.gtValue(0));
+
+export const createRoomSchema = v.object({
   name: nameSchema,
-  title: z.string().trim().min(1).max(100),
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
 });
 
-export const joinRoomSchema = z.object({ name: nameSchema });
+export const joinRoomSchema = v.object({ name: nameSchema });
 
-export const voteCommandSchema = z.object({
-  round: z.number().int().positive(),
-  vote: voteSchema.nullable(),
+export const voteCommandSchema = v.object({ round: roundSchema, vote: v.nullable(voteSchema) });
+
+export const roundCommandSchema = v.object({ round: roundSchema });
+
+export const roundAlertPreferencesSchema = v.object({
+  desktopNotifications: v.boolean(),
+  shuffleSound: v.boolean(),
 });
 
-export const roundCommandSchema = z.object({ round: z.number().int().positive() });
-
-export const roundAlertPreferencesSchema = z.object({
-  desktopNotifications: z.boolean(),
-  shuffleSound: z.boolean(),
+export const roundAlertChangeSchema = v.strictObject({
+  preference: v.picklist(["desktopNotifications", "shuffleSound"]),
+  enabled: v.boolean(),
 });
 
-export const roundAlertChangeSchema = z.strictObject({
-  preference: z.enum(["desktopNotifications", "shuffleSound"]),
-  enabled: z.boolean(),
-});
+export type RoundAlertPreferences = v.InferOutput<typeof roundAlertPreferencesSchema>;
 
-export type RoundAlertPreferences = z.infer<typeof roundAlertPreferencesSchema>;
+export type RoundAlertChange = v.InferOutput<typeof roundAlertChangeSchema>;
 
-export type RoundAlertChange = z.infer<typeof roundAlertChangeSchema>;
+export const statusSchema = v.object({ app: v.literal("poker"), stage: v.literal("foundation") });
 
-export const statusSchema = z.object({ app: z.literal("poker"), stage: z.literal("foundation") });
-
-export const roomInfoSchema = z.object({
+export const roomInfoSchema = v.object({
   id: roomIdSchema,
-  title: z.string(),
-  participantCount: z.number().int(),
+  title: v.string(),
+  participantCount: integerSchema,
 });
 
-export const roomSnapshotSchema = z.object({
+export const roomSnapshotSchema = v.object({
   id: roomIdSchema,
-  title: z.string(),
-  round: z.number().int().positive(),
-  version: z.number().int().positive(),
-  revealed: z.boolean(),
-  participants: z.array(
-    z.object({
-      id: z.string(),
-      name: z.string(),
-      isCreator: z.boolean(),
-      hasVoted: z.boolean(),
-      vote: voteSchema.nullable(),
+  title: v.string(),
+  round: roundSchema,
+  version: roundSchema,
+  revealed: v.boolean(),
+  participants: v.array(
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      isCreator: v.boolean(),
+      hasVoted: v.boolean(),
+      vote: v.nullable(voteSchema),
     }),
   ),
-  you: z.object({
-    id: z.string(),
-    isCreator: z.boolean(),
-    vote: voteSchema.nullable(),
+  you: v.object({
+    id: v.string(),
+    isCreator: v.boolean(),
+    vote: v.nullable(voteSchema),
     roundAlerts: roundAlertPreferencesSchema,
   }),
 });
 
-export type Vote = z.infer<typeof voteSchema>;
+export type Vote = v.InferOutput<typeof voteSchema>;
 
-export type RoomSnapshot = z.infer<typeof roomSnapshotSchema>;
+export type RoomSnapshot = v.InferOutput<typeof roomSnapshotSchema>;
 
-export type RoomInfo = z.infer<typeof roomInfoSchema>;
+export type RoomInfo = v.InferOutput<typeof roomInfoSchema>;

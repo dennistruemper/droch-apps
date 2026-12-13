@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
+import * as v from "valibot";
 import {
   catalogue,
   InvalidEventError,
@@ -43,19 +43,21 @@ describe("event catalogue", () => {
 
   it("upcasts stored payloads through every version without rewriting them", () => {
     const test: Catalogue = {
-      latest: { ...catalogue.latest, "sample.recorded": z.strictObject({ kg: z.number() }) },
+      latest: { ...catalogue.latest, "sample.recorded": v.strictObject({ kg: v.number() }) },
       history: {
         "sample.recorded": {
           latest: 3,
           schemas: {
-            1: z.strictObject({ pounds: z.number() }),
-            2: z.strictObject({ grams: z.number() }),
+            1: v.strictObject({ pounds: v.number() }),
+            2: v.strictObject({ grams: v.number() }),
           },
           upcasters: {
             1: (payload) => ({
-              grams: z.object({ pounds: z.number() }).parse(payload).pounds * 453.6,
+              grams: v.parse(v.object({ pounds: v.number() }), payload).pounds * 453.6,
             }),
-            2: (payload) => ({ kg: z.object({ grams: z.number() }).parse(payload).grams / 1000 }),
+            2: (payload) => ({
+              kg: v.parse(v.object({ grams: v.number() }), payload).grams / 1000,
+            }),
           },
         },
       },
@@ -112,5 +114,15 @@ describe("event catalogue", () => {
       InvalidEventError,
     );
     expect(stampEvents(clock, actorId, [goal]).events).toHaveLength(1);
+    // The message names the payload problem or the first envelope field, never its value.
+    expect(() => stampEvents(clock, actorId, [goal, set])).toThrow(
+      "Refusing to store an invalid training.set-logged event (payload invalid).",
+    );
+    expect(() =>
+      stampEvents({ ...clock, occurredAt: "2026-02-30T10:00Z" }, actorId, [goal]),
+    ).toThrow("Refusing to store an invalid goal.voided event (envelope occurredAt).");
+    expect(() => stampEvents({ ...clock, deviceId: "PHONE001" }, "not-a-user", [goal])).toThrow(
+      "Refusing to store an invalid goal.voided event (envelope id).",
+    );
   });
 });

@@ -23,10 +23,9 @@ policy is defence in depth.
   which CSP does not restrict, so no app needs inline styles. A constant style
   prop compiles to a static `style` attribute; Kunludo's toast sets its variable
   through a ref instead.
-- **Zod runs jitless in browsers.** Zod probes `new Function` while building object
-  schemas, and browsers report the blocked probe. Client entries import
-  `@repo/shared/zod-jitless` first; it is the one intended import-time effect,
-  because the setting must precede every schema module. Validation is unchanged.
+- **No code generation in bundles.** Zod probed `new Function` and browsers
+  reported the blocked probe; validation moved to Valibot (see
+  [below](#valibot-instead-of-zod--2026-12-13)).
 - **Explicit non-fallback directives.** `object-src 'none'`, `base-uri 'none'`,
   `form-action 'self'` and `frame-ancestors 'none'`. Nothing embeds the apps.
 - **No policy in development.** Vite's client injects inline code and styles; adding
@@ -38,6 +37,39 @@ policy is defence in depth.
 - **Also on every response:** `X-Content-Type-Options: nosniff` (previously only on
   app files) and `Referrer-Policy: same-origin`, because URLs can carry room or join
   codes and no outbound link needs a referrer. HSTS belongs to the TLS proxy.
+
+## Valibot instead of Zod — 2026-12-13
+
+Runtime validation uses Valibot 1.x instead of Zod 4. Under the
+Content-Security-Policy, Zod 4 probes `new Function` when it builds object schemas
+and the browser logs a red CSP violation, although Zod recovers. Zod's `jitless`
+setting avoids the probe but must run before any schema module is evaluated, which
+needed a side-effect import in every client entry, against the rule that modules
+have no import-time effects, and made validation about 1.5 times slower.
+
+- **No eval and no import-time setting.** Valibot never generates code, so no app
+  needs `'unsafe-eval'` or a configuration import, and browsers log no violation.
+- **Speed.** Parsing 50,000 stored `training.set-logged` events through Vigla's
+  envelope and payload schemas in Node 24 took a median of 197 ms with jitless Zod
+  (as browsers ran it), 136 ms with Zod's code generation and 123 ms with Valibot.
+- **Bundle size.** Valibot is modular, so a bundle carries only the schemas and
+  actions it uses. Each app's main bundle shrank by 22–24 KB gzipped (Vigla from
+  124 to 102 KB, Vortoj from 70 to 47 KB).
+- **Same rules.** Valibot's built-in UUID, email and ISO date checks accept more
+  than Zod's, and its `number()` accepts infinities. `@repo/shared/validation`
+  keeps the stricter patterns and names finite-number and safe-integer schemas,
+  so stored data and API requests are judged exactly as before. Tests pinned each
+  schema boundary's behaviour against Zod before the switch and pass unchanged.
+- **Plain messages only.** Valibot's default texts, such as "Invalid length:
+  Expected >=1 but received 0", first reached users where Zod's had (an empty name
+  in Vortoj's tile editor, a Kunludo command field). The owner decided that every
+  validation message a user can see is a plain, app-specific sentence in the app's
+  language. Each check a user can trigger carries its own message, and
+  `validate(schema, input, fallback)` from `@repo/shared/validation` passes the
+  fallback as Valibot's configured message, so any other issue reports the app's
+  generic text ("Check your tiles", "Ungültige Anfrage."). The shared UUID, email
+  and date schemas therefore carry no message, and `errorMessage` keeps a
+  ValiError thrown while reading a response from being shown.
 
 ## Vigla's shared changes — 2026-12-13
 
@@ -224,7 +256,7 @@ These were recommended during planning and can be refined during setup. They are
 not additional fixed product requirements.
 
 - mise manages exact Node and pnpm versions; project commands remain in `package.json`.
-- Hono HTTP backend; Zod schemas; HTTP commands with SSE for live updates.
+- Hono HTTP backend; Zod schemas (now Valibot); HTTP commands with SSE for live updates.
 - Custom email-code login, account creation on successful first verification,
   server-side revocable sessions, and HttpOnly cookies.
 - Oxc-based Solid compilation, Oxlint, Oxfmt, Vitest, and Playwright.
@@ -236,7 +268,8 @@ not additional fixed product requirements.
 
 - Exact dependencies and lockfile are recorded with Node 24.21.0 and pnpm 11.25.0
   tool pins. Solid 2 RC, the official Vite plugin, and Router 2 are verified together.
-- Hono, Zod, strict TypeScript, Oxlint, Oxfmt, Vitest, and Playwright are implemented.
+- Hono, Zod (since replaced by Valibot), strict TypeScript, Oxlint, Oxfmt, Vitest, and
+  Playwright are implemented.
 - Oxlint enforces independence from the app UI for domain, contracts, and server
   modules. Shared rules and server routes can then load without browser code.
 - Drochsign uses a reviewed vendored snapshot with integration overrides in a separate

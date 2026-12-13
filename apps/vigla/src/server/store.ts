@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createHash, randomBytes } from "node:crypto";
 import { and, asc, count, eq, gt } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
@@ -40,7 +41,7 @@ function storedEvent(row: typeof events.$inferSelect): StoredEvent | null {
     payload = undefined;
   }
 
-  const parsed = storedEventSchema.safeParse({
+  const parsed = v.safeParse(storedEventSchema, {
     event: {
       id: row.id,
       type: row.type,
@@ -52,7 +53,7 @@ function storedEvent(row: typeof events.$inferSelect): StoredEvent | null {
     serverSeq: row.serverSeq,
   });
 
-  return parsed.success && payload !== undefined ? parsed.data : null;
+  return parsed.success && payload !== undefined ? parsed.output : null;
 }
 
 const unreadableRow = (row: typeof events.$inferSelect): UnreadableRow => ({
@@ -123,14 +124,14 @@ export function createEventStore(
             continue;
           }
 
-          const envelope = envelopeSchema.safeParse(raw);
+          const envelope = v.safeParse(envelopeSchema, raw);
 
           if (!envelope.success) {
             outcome.rejected.push({ id: rawId, reason: "invalid" });
             continue;
           }
 
-          const event = envelope.data;
+          const event = envelope.output;
 
           if (event.actorId !== userId) {
             outcome.rejected.push({ id: event.id, reason: "actor-mismatch" });

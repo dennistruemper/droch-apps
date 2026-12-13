@@ -1,4 +1,4 @@
-import { z } from "zod";
+import * as v from "valibot";
 import { limits } from "../domain/index.ts";
 import { withExercise, type SetInput, type SetRow } from "./set-events.ts";
 import type { Field } from "./session-model.ts";
@@ -61,30 +61,33 @@ const fresh = (today: string): Model => ({
 /** The form as kept on the device; keys are given again when it is restored. */
 export type StoredForm = { date: string; time: string; minutes: string; rows: SetInput[] };
 
-const storedFormSchema = z.object({
-  date: z.string().max(10),
+const upTo = (max: number) => v.pipe(v.string(), v.maxLength(max));
+
+const storedFormSchema = v.object({
+  date: upTo(10),
   // Forms stored before the start time existed have none.
-  time: z.string().max(5).default(""),
-  minutes: z.string().max(10),
-  rows: z
-    .array(
-      z.object({
-        exerciseId: z.string().max(200),
-        amount: z.string().max(40),
-        load: z.string().max(40),
-        rpe: z.string().max(4),
-        note: z.string().max(limits.note * 2),
+  time: v.optional(upTo(5), ""),
+  minutes: upTo(10),
+  rows: v.pipe(
+    v.array(
+      v.object({
+        exerciseId: upTo(200),
+        amount: upTo(40),
+        load: upTo(40),
+        rpe: upTo(4),
+        note: upTo(limits.note * 2),
       }),
-    )
-    .min(1)
-    .max(maxRows),
+    ),
+    v.minLength(1),
+    v.maxLength(maxRows),
+  ),
 });
 
 /** Validate what the device stored; anything else is ignored. */
 export function parseStoredForm(value: unknown): StoredForm | null {
-  const parsed = storedFormSchema.safeParse(value);
+  const parsed = v.safeParse(storedFormSchema, value);
 
-  return parsed.success ? parsed.data : null;
+  return parsed.success ? parsed.output : null;
 }
 
 const formOf = (model: Model): StoredForm => ({

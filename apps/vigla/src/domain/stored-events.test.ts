@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { describe, expect, it } from "vitest";
 import { envelopeSchema, type Envelope } from "./envelope.ts";
 import {
@@ -127,10 +128,10 @@ describe("stored event formats", () => {
 
   it("accepts every envelope variant", () => {
     expect(
-      goldenEnvelopes.filter(({ envelope }) => !envelopeSchema.safeParse(envelope).success),
+      goldenEnvelopes.filter(({ envelope }) => !v.safeParse(envelopeSchema, envelope).success),
     ).toEqual([]);
 
-    const parsed = goldenEnvelopes.map(({ envelope }) => envelopeSchema.parse(envelope));
+    const parsed = goldenEnvelopes.map(({ envelope }) => v.parse(envelopeSchema, envelope));
 
     expect(project(parsed).unknown).toEqual([]);
   });

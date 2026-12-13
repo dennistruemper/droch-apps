@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createEventStreams } from "@repo/shared/events";
 import { Hono } from "hono";
 import { getCookie } from "hono/cookie";
@@ -5,6 +6,7 @@ import { bodyLimit } from "hono/body-limit";
 import { randomUUID } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import type { User } from "@repo/shared/auth";
+import { validate } from "@repo/shared/validation";
 import {
   appDefinition,
   statusSchema,
@@ -29,7 +31,9 @@ export type VortojOptions = {
 
 export function createRoutes(options?: VortojOptions) {
   const routes = new Hono();
-  routes.get("/status", (c) => c.json(statusSchema.parse({ app: "vortoj", stage: "foundation" })));
+  routes.get("/status", (c) =>
+    c.json(v.parse(statusSchema, { app: "vortoj", stage: "foundation" })),
+  );
 
   if (!options) return routes;
 
@@ -88,20 +92,18 @@ export function createRoutes(options?: VortojOptions) {
   );
   routes.get("/tile-sets", (c) => c.json(service.sets(user(c))));
   routes.post("/tile-sets", async (c) => {
-    const value = tileSetSchema.safeParse(await c.req.json().catch(() => null));
+    const value = validate(tileSetSchema, await c.req.json().catch(() => null), "Check your tiles");
 
-    if (!value.success)
-      return c.json({ error: value.error.issues[0]?.message ?? "Invalid tile set" }, 400);
+    if (!value.success) return c.json({ error: value.message }, 400);
 
-    return c.json(service.saveSet(user(c), value.data), 201);
+    return c.json(service.saveSet(user(c), value.output), 201);
   });
   routes.post("/tile-sets/:id", async (c) => {
-    const value = tileSetSchema.safeParse(await c.req.json().catch(() => null));
+    const value = validate(tileSetSchema, await c.req.json().catch(() => null), "Check your tiles");
 
-    if (!value.success)
-      return c.json({ error: value.error.issues[0]?.message ?? "Invalid tile set" }, 400);
+    if (!value.success) return c.json({ error: value.message }, 400);
 
-    return c.json(service.saveSet(user(c), value.data, c.req.param("id")));
+    return c.json(service.saveSet(user(c), value.output, c.req.param("id")));
   });
   routes.delete("/tile-sets/:id", (c) => {
     service.deleteSet(user(c), c.req.param("id"));
@@ -110,33 +112,33 @@ export function createRoutes(options?: VortojOptions) {
   });
   routes.get("/rooms", (c) => c.json(service.list(user(c))));
   routes.post("/rooms", async (c) => {
-    const value = createRoomSchema.safeParse(await c.req.json().catch(() => null));
+    const value = v.safeParse(createRoomSchema, await c.req.json().catch(() => null));
 
     if (!value.success) return c.json({ error: "Enter a room name and select a tile set" }, 400);
 
     return c.json(
-      service.create(user(c), value.data.title, value.data.tileSetId, value.data.playerName),
+      service.create(user(c), value.output.title, value.output.tileSetId, value.output.playerName),
       201,
     );
   });
   routes.get("/rooms/:id/info", (c) => c.json(service.info(c.req.param("id"))));
   routes.get("/rooms/:id", (c) => c.json(service.snapshot(c.req.param("id"), user(c))));
   routes.post("/rooms/:id/join", async (c) => {
-    const input = joinRoomSchema.safeParse(await c.req.json().catch(() => null));
+    const input = v.safeParse(joinRoomSchema, await c.req.json().catch(() => null));
 
     if (!input.success)
       return c.json({ error: "Enter your name for this game (1–32 characters)." }, 400);
-    const value = service.join(c.req.param("id"), user(c), input.data.playerName);
+    const value = service.join(c.req.param("id"), user(c), input.output.playerName);
     publish(value.id);
 
     return c.json(value);
   });
   routes.post("/rooms/:id/command", async (c) => {
-    const command = commandSchema.safeParse(await c.req.json().catch(() => null));
+    const command = v.safeParse(commandSchema, await c.req.json().catch(() => null));
 
     if (!command.success)
       return c.json({ error: "Invalid game action. Check your tiles and try again." }, 400);
-    const value = service.command(c.req.param("id"), user(c), command.data);
+    const value = service.command(c.req.param("id"), user(c), command.output);
     publish(value.id);
 
     return c.json(value);

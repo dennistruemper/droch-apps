@@ -6,6 +6,7 @@ declare global {
   }
 }
 
+import * as v from "valibot";
 import { test, expect } from "./fixtures.ts";
 import type { Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -695,7 +696,7 @@ test("another account's private team changes do not invalidate an open calendar 
     await create(otherPage, "Private team", "Another club");
     const response = await outsider.request.get("/api/kunludo/snapshot");
     expect(response.ok()).toBe(true);
-    const snapshot = snapshotSchema.parse(await response.json());
+    const snapshot = v.parse(snapshotSchema, await response.json());
     await expect
       .poll(() => page.evaluate(() => window.kunludoSnapshotVersion ?? -1), { timeout: 10000 })
       .toBeGreaterThanOrEqual(snapshot.version);
@@ -708,7 +709,8 @@ test("another account's private team changes do not invalidate an open calendar 
     await form.getByRole("button", { name: "Ausgewählte Spiele importieren", exact: true }).click();
     await expect(page.getByRole("status")).toContainText("1 Spiele hinzugefügt");
 
-    const own = snapshotSchema.parse(
+    const own = v.parse(
+      snapshotSchema,
       await (await page.request.get("/api/kunludo/snapshot")).json(),
     );
 

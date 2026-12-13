@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { init, update, type Collection } from "./lobby-model.ts";
 
+/** Valibot's built-in texts, such as "Invalid length: Expected >=1 but received 0". */
+const valibotDefault = /Invalid \w+:|Expected|[Rr]eceived/u;
+
 const data: Collection = {
   rooms: [],
   sets: [{ id: "english", name: "English", tiles: [{ letter: "A", count: 28, points: 1 }] }],
@@ -62,6 +65,27 @@ describe("lobby transitions", () => {
     expect(
       update(failed, { kind: "create", title: "Sunday", tileSetId: "english" }).commands[0],
     ).toMatchObject({ kind: "create", id: 4 });
+  });
+  it.each([
+    ["Enter a room name", { title: "", tileSetId: "english" }],
+    ["Enter a room name", { title: "   ", tileSetId: "english" }],
+    ["Room names can have at most 80 characters", { title: "t".repeat(81), tileSetId: "english" }],
+    ["Select a tile set", { title: "Sunday", tileSetId: "" }],
+    ["Select a tile set", { title: "Sunday", tileSetId: "x".repeat(101) }],
+    [
+      "Enter your name for this game (1–32 characters).",
+      { title: "Sunday", tileSetId: "english", playerName: "  " },
+    ],
+    [
+      "Enter your name for this game (1–32 characters).",
+      { title: "Sunday", tileSetId: "english", playerName: "n".repeat(33) },
+    ],
+  ])("explains %o in plain words", (message, input) => {
+    const { model, commands } = update(ready(), { kind: "create", ...input });
+
+    expect(commands).toEqual([]);
+    expect(model.creating).toEqual({ kind: "failed", error: message });
+    expect(message).not.toMatch(valibotDefault);
   });
   it("rejects unavailable sets and invalid names without making requests", () => {
     expect(update(ready(), { kind: "create", title: "", tileSetId: "english" }).commands).toEqual(

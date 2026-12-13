@@ -1,4 +1,5 @@
-import { z } from "zod";
+import * as v from "valibot";
+import { uuidSchema } from "@repo/shared/validation";
 import { hlcSchema, type Hlc } from "./hlc.ts";
 
 /** Canonical JSON (sorted keys) so event equality does not depend on key order. */
@@ -50,20 +51,19 @@ function isCalendarTime(value: string) {
 }
 
 /** Domain time, ISO 8601 with a local offset. It never decides order. */
-export const occurredAtSchema = z.string().max(40).refine(isCalendarTime, {
-  message: "Expected ISO 8601 time with offset",
-});
+export const occurredAtSchema = v.pipe(
+  v.string(),
+  v.maxLength(40),
+  v.check(isCalendarTime, "Expected ISO 8601 time with offset"),
+);
 
-export const envelopeSchema = z.strictObject({
+export const envelopeSchema = v.strictObject({
   id: hlcSchema,
-  type: z
-    .string()
-    .max(64)
-    .regex(/^[a-z]+(?:\.[a-z][a-z-]*)+$/),
-  version: z.number().int().min(1).max(1000),
-  actorId: z.uuid(),
+  type: v.pipe(v.string(), v.maxLength(64), v.regex(/^[a-z]+(?:\.[a-z][a-z-]*)+$/u)),
+  version: v.pipe(v.number(), v.safeInteger(), v.minValue(1), v.maxValue(1000)),
+  actorId: uuidSchema,
   occurredAt: occurredAtSchema,
-  payload: z.unknown(),
+  payload: v.unknown(),
 });
 
 /** The local calendar date an event happened on, as written with its offset. */

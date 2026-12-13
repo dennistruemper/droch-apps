@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { createSignal, onSettled, Show } from "solid-js";
 import {
   roomSnapshotSchema,
@@ -102,7 +103,7 @@ export function createRoundAlerts(
 
   async function savePreference(change: RoundAlertChange) {
     try {
-      const room = roomSnapshotSchema.parse(await save(change, controller.signal));
+      const room = v.parse(roomSnapshotSchema, await save(change, controller.signal));
       dispatch({ kind: "saved", room, away: playerIsAway() });
     } catch {
       dispatch({

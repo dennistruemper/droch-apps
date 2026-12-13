@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { Hono } from "hono";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { bodyLimit } from "hono/body-limit";
@@ -299,19 +300,20 @@ export function createAuthRoutes(options: {
   );
   routes.get("/session", (c) => c.json({ user: options.service!.lookup(getCookie(c, cookie)) }));
   routes.post("/code", async (c) => {
-    const parsed = requestCodeSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = v.safeParse(requestCodeSchema, await c.req.json().catch(() => null));
 
     if (!parsed.success) return c.json({ error: "Enter a valid email address" }, 400);
-    await options.service!.request(parsed.data.email);
+    await options.service!.request(parsed.output.email);
 
     return c.json(options.service!.codeInstructions);
   });
   routes.post("/verify", async (c) => {
-    const parsed = verifyCodeSchema.safeParse(await c.req.json().catch(() => null));
+    const parsed = v.safeParse(verifyCodeSchema, await c.req.json().catch(() => null));
 
     if (!parsed.success)
       return c.json({ error: "Enter your email, sign-in code, and a display name" }, 400);
-    const result = options.service!.verify(parsed.data.email, parsed.data.code, parsed.data.name);
+    const { email, code, name } = parsed.output;
+    const result = options.service!.verify(email, code, name);
     setSessionCookie(c, options.cookieName, result.token, options.secure);
 
     return c.json({ user: result.user });

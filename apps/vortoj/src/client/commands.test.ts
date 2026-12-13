@@ -32,7 +32,7 @@ describe("lobby partial failures", () => {
         vi.fn(async (path: string) => Response.json(path.endsWith(invalidPath) ? [{}] : [])),
       );
       await expect(lobby({ kind: "load", id: 4 }, signal())).rejects.toMatchObject({
-        name: "ZodError",
+        name: "ValiError",
       });
     },
   );
@@ -41,7 +41,7 @@ describe("lobby partial failures", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ id: "unvalidated" })));
     await expect(
       lobby({ kind: "create", id: 4, title: "Game", tileSetId: "custom" }, signal()),
-    ).rejects.toMatchObject({ name: "ZodError" });
+    ).rejects.toMatchObject({ name: "ValiError" });
   });
 });
 
@@ -60,7 +60,7 @@ describe("room invitation fallback", () => {
     const fetch = vi.fn<(path: string) => Promise<Response>>().mockResolvedValue(Response.json({}));
     vi.stubGlobal("fetch", fetch);
     await expect(room({ kind: "load", id: 3 }, "room", signal())).rejects.toMatchObject({
-      name: "ZodError",
+      name: "ValiError",
     });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
@@ -73,7 +73,7 @@ describe("room invitation fallback", () => {
 
     vi.stubGlobal("fetch", fetch);
     await expect(room({ kind: "load", id: 3 }, "room", signal())).rejects.toMatchObject({
-      name: "ZodError",
+      name: "ValiError",
     });
     expect(fetch.mock.calls.map(([path]) => path)).toEqual([
       "/api/vortoj/rooms/room",
@@ -98,7 +98,7 @@ describe("tile collection failures", () => {
     const reload = vi.fn<() => Promise<void>>();
     await expect(
       tiles({ kind: "save", requestId: 2, setId: undefined, value: set }, signal(), reload),
-    ).rejects.toMatchObject({ name: "ZodError" });
+    ).rejects.toMatchObject({ name: "ValiError" });
     expect(reload).not.toHaveBeenCalled();
   });
 

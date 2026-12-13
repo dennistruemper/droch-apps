@@ -1,3 +1,4 @@
+import * as v from "valibot";
 import { and, eq, lt, inArray, sql } from "drizzle-orm";
 import {
   createCipheriv,
@@ -11,6 +12,7 @@ import {
 } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import type { User } from "@repo/shared/auth";
+import { validate } from "@repo/shared/validation";
 import {
   snapshotSchema,
   gameSchema,
@@ -227,7 +229,7 @@ export function createTeamService(
     );
 
     const allGames = allTeams.flatMap((t) =>
-      t.games.map((raw) => ({ team: t, game: gameSchema.parse(raw) })),
+      t.games.map((raw) => ({ team: t, game: v.parse(gameSchema, raw) })),
     );
 
     const active = allGames.filter(({ game: g }) => !g.cancelled && g.window.end >= now());
@@ -370,7 +372,7 @@ export function createTeamService(
         };
       });
 
-    return snapshotSchema.parse({
+    return v.parse(snapshotSchema, {
       version: version(),
       teams: resultTeams,
       games: games.sort((a, b) => a.window.start - b.window.start || a.id.localeCompare(b.id)),
@@ -461,7 +463,7 @@ export function createTeamService(
         sourceUid: string | null = null,
         sourceName: string | null = null,
       ): Game => ({
-        ...matchInputSchema.parse(input),
+        ...v.parse(matchInputSchema, input),
         id: id(),
         revision: 1,
         cancelled: false,
@@ -484,9 +486,9 @@ export function createTeamService(
       }
 
       function reschedule(g: Game, input: MatchInput) {
-        const v = matchInputSchema.parse(input);
+        const match = v.parse(matchInputSchema, input);
 
-        if (changedSchedule(g, v)) {
+        if (changedSchedule(g, match)) {
           g.revision++;
           g.reserves = [];
           revokeGame(g.id);
@@ -494,7 +496,7 @@ export function createTeamService(
           g.proposals = [];
         }
 
-        Object.assign(g, v);
+        Object.assign(g, match);
       }
 
       if (a.kind === "create-team") {
@@ -605,26 +607,28 @@ export function createTeamService(
             throw new TeamError("Ungültige Spielauswahl.");
 
           for (const e of events.filter((e) => chosen.has(e.uid))) {
-            let v: MatchInput;
+            let imported: MatchInput;
 
             try {
-              v = importGame(e, a.ownName);
+              imported = importGame(e, a.ownName);
             } catch (error) {
               throw new TeamError(
                 error instanceof Error ? error.message : "Ungültige Teamauswahl.",
               );
             }
 
-            matchInputSchema.parse(v);
+            const checked = validate(matchInputSchema, imported, "Ungültige Spielauswahl.");
+
+            if (!checked.success) throw new TeamError(checked.message);
             const old = t.games.find((g) => g.sourceUid === e.uid);
 
             if (old) {
               if (e.cancelled) cancel(old);
-              else reschedule(old, v);
+              else reschedule(old, imported);
               old.sourceName = a.ownName;
               updated++;
             } else {
-              const created = newGame(v, e.uid, a.ownName);
+              const created = newGame(imported, e.uid, a.ownName);
 
               if (e.cancelled) cancel(created);
               t.games.push(created);
