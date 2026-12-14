@@ -1,5 +1,5 @@
 import { appDefinition } from "../contracts/index.ts";
-import { AppAppearance } from "@repo/shared/settings";
+import { AppAppearance, PrivacyLink } from "@repo/shared/settings";
 import { createSignal, For, Show, onSettled } from "solid-js";
 import { render } from "@solidjs/web";
 import "@repo/shared/styles";
@@ -73,6 +73,9 @@ function App() {
               Rätsel öffnen <span aria-hidden="true">↗</span>
             </button>
           </form>
+          <small>
+            <PrivacyLink />
+          </small>
         </main>
       </Show>
       <Show when={model().kind === "missing"}>

@@ -203,6 +203,7 @@ when an implementation reference is needed.
 /<app>/          app frontend
 /api/auth/       shared account API
 /api/<app>/      optional app commands, queries and event stream
+/datenschutz/    shared privacy policy (German)
 ```
 
 One domain and one application ingress. A typed registry supplies app IDs, URL
@@ -219,6 +220,12 @@ return errors rather than unrelated HTML.
 
 Adding an app changes repository code and registration only, followed by deployment.
 No extra DNS, domains, Coolify resources, or per-app ingress rules.
+
+The backend serves one privacy policy at `/datenschutz/` from `server/src/privacy/`.
+Apps link to it with `PrivacyLink` from `@repo/shared/settings`: the shared Settings
+dialog and sign-in form include it, and apps without either place it on their
+first screen. A new app needs the link, and new personal data, cookies or browser
+storage need a matching update of the policy text.
 
 An app definition may name a `serviceWorker` entry (Vigla does). After that app's Vite
 build, `tooling/build.ts` bundles it with esbuild through `tooling/service-worker.ts`

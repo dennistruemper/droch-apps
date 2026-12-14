@@ -3,6 +3,7 @@ import { createSignal, onSettled, Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { sessionSchema, codeInstructionsSchema, type User } from "@repo/shared/contracts/auth";
 import { announceSignOut } from "@repo/shared/account";
+import { PrivacyLink } from "@repo/shared/settings";
 import { init, update, type Message, type Command } from "./account-model.ts";
 import { request, ApiError, errorText } from "./api.ts";
 
@@ -193,6 +194,9 @@ export function Account(props: { children: (user: User, logout: () => void) => J
           <Show when={model().error}>
             <p role="alert">{model().error}</p>
           </Show>
+          <small>
+            <PrivacyLink />
+          </small>
         </main>
       }
     >

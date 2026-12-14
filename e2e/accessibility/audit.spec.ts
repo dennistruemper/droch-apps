@@ -46,6 +46,7 @@ for (const route of [
   "/enigmo/",
   "/avantago/",
   "/vigla/",
+  "/datenschutz/",
 ]) {
   test(`entry ${route}`, async ({ page }, info) => {
     await page.goto(route);

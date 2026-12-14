@@ -3,6 +3,20 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Privacy policy — 2026-12-14
+
+Publish one German privacy policy for all apps at `/datenschutz/`, served by the
+backend like the test accounts page and linked unobtrusively from every app. It
+describes only current processing; the planned self-hosted analytics adds its own
+section when it is implemented. Cookies and browser storage are limited to what the
+used functions need (§ 25 Abs. 2 Nr. 2 TDDDG), so there is no consent banner.
+The controller is named with name and email only; there is no Impressum, because the
+site is non-commercial. The page names Hetzner (Germany) as host, Cloudflare as the
+proxy in front of production and Mailtrap for mail; Cloudflare and Mailtrap rely on
+the EU-US Data Privacy Framework. Coolify's traffic analytics (proxy access logs) stays
+off. Vigla's data is not treated as health data under Art. 9 GDPR. Update the page
+when any of these facts change.
+
 ## Test accounts on test stages — 2026-12-13
 
 Test stages (`AUTH_MODE=test` or `local`) have scenario accounts with prepared data,

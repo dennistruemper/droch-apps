@@ -5,6 +5,7 @@ import { init, update, type Message, type Model, type Transition } from "./model
 import { execute } from "./commands.ts";
 import { onSignOutElsewhere } from "./sign-out.ts";
 import { errorMessage } from "../validation/index.ts";
+import { PrivacyLink } from "../settings/index.tsx";
 
 export type AccountControls = {
   /** Resolves true once signed out; false when the server could not sign out. */
@@ -242,6 +243,9 @@ export function Account(props: {
             <Show when={error()}>
               <p role="alert">{error()}</p>
             </Show>
+            <small>
+              <PrivacyLink />
+            </small>
           </section>
         }
       >
