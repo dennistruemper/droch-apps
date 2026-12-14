@@ -1,5 +1,5 @@
 import { appDefinition } from "../contracts/index.ts";
-import { AppAppearance } from "@repo/shared/settings";
+import { AppAppearance, PrivacyLink } from "@repo/shared/settings";
 import { createSignal, For, Show, onSettled } from "solid-js";
 import { render } from "@solidjs/web";
 import "@repo/shared/styles";
@@ -195,6 +195,7 @@ function App() {
           <small>
             Mit Liebe und furchtbaren Entscheidungen gemacht. Deine Optionen bleiben in diesem Tab.
           </small>
+          <PrivacyLink />
         </footer>
       </main>
     </>

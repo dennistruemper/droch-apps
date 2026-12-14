@@ -103,6 +103,22 @@ describe("HTTP composition", () => {
     expect((await unready.request("/health/live")).status).toBe(200);
     expect((await unready.request("/health/ready")).status).toBe(503);
   });
+  it("serves the privacy policy in German and links it from the app list", async () => {
+    const redirect = await app.request("/datenschutz");
+    expect(redirect.status).toBe(308);
+    expect(redirect.headers.get("location")).toBe("/datenschutz/");
+
+    const response = await app.request("/datenschutz/");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Security-Policy")).toContain("default-src 'self'");
+    const page = await response.text();
+    expect(page).toContain('<html lang="de"');
+    expect(page).toContain("<h1>Datenschutz</h1>");
+    expect(page).toContain("§ 25 Abs. 2 Nr. 2 TDDDG");
+    // Only current processing is described; analytics is added with its implementation.
+    expect(page).not.toMatch(/analytics|Besucherstatistik/iu);
+    expect(await (await app.request("/")).text()).toContain('href="/datenschutz/"');
+  });
   it("mounts the browser-only calculator without an API or database", async () => {
     expect((await app.request("/avantago")).headers.get("location")).toBe("/avantago/");
     expect((await app.request("/avantago/")).status).toBe(200);

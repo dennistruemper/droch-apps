@@ -261,6 +261,15 @@ export function AppAppearance(props: {
   );
 }
 
+/** The shared privacy policy, served by the backend. */
+export function PrivacyLink() {
+  return (
+    <a href="/datenschutz/" lang="de" data-privacy-link>
+      Datenschutz
+    </a>
+  );
+}
+
 export function AppSettings(props: {
   appId: string;
   children?: Element;
@@ -347,6 +356,9 @@ export function AppSettings(props: {
           <button type="button" onClick={() => dialog?.close()}>
             Close settings
           </button>
+          <small>
+            <PrivacyLink />
+          </small>
         </section>
       </dialog>
     </>
