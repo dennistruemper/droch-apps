@@ -1,12 +1,13 @@
 import { createServer } from "node:http";
 import type { ViteDevServer } from "vite";
 import { getRequestListener } from "@hono/node-server";
-import { createAuthService, createAuthRoutes } from "@repo/shared/auth";
-import { createMailSender, createTestMailSender } from "@repo/shared/mail";
+import { createAuthService, createAuthRoutes, testAccountDomain } from "@repo/shared/auth";
+import { createMailSender, createTestMailSender, skipDomains } from "@repo/shared/mail";
 import { connectDatabase } from "@repo/shared/database";
 import { createApplication } from "./http/index.ts";
 import { readConfiguration, accountPolicy } from "./config/index.ts";
 import { createFrontendReader } from "./frontend/index.ts";
+import { startTestAccounts } from "./test-accounts/index.ts";
 import { applications, databaseDefinitions, type ApplicationOptions } from "./registry/index.ts";
 
 const configuration = readConfiguration(process.env);
@@ -71,7 +72,7 @@ const readFrontend = createFrontendReader({
 const authDatabase = databases.find((database) => database.id === "auth")!;
 const policy = accountPolicy(configuration);
 
-const sendMail = policy.sendMail
+const mailSender = policy.sendMail
   ? createMailSender({
       ...(configuration.MAILTRAP_TOKEN ? { token: configuration.MAILTRAP_TOKEN } : {}),
       ...(configuration.MAIL_FROM ? { from: configuration.MAIL_FROM } : {}),
@@ -81,6 +82,9 @@ const sendMail = policy.sendMail
     })
   : createTestMailSender();
 
+// Test accounts sign in with the test code; their domain never receives mail.
+const sendMail = policy.testMode ? skipDomains(mailSender, [testAccountDomain]) : mailSender;
+
 const auth =
   configuration.AUTH_SECRET && policy.ready
     ? createAuthService({
@@ -89,6 +93,18 @@ const auth =
         testMode: policy.testMode,
         mailDelivery: policy.sendMail,
         send: sendMail,
+      })
+    : null;
+
+// Test stages: scenario accounts, seeded on first start. Never blocks the start.
+const testAccountRoutes =
+  auth && policy.testMode
+    ? startTestAccounts({
+        auth,
+        origin: configuration.APP_ORIGIN,
+        databaseFor: (appId) => databases.find((database) => database.id === appId)!.connection.db,
+        ready: () =>
+          databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
       })
     : null;
 
@@ -129,6 +145,7 @@ const app = createApplication({
     databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
   readFrontend,
   applicationOptions,
+  ...(testAccountRoutes ? { testAccountRoutes } : {}),
   contentSecurityPolicy: !development,
 });
 

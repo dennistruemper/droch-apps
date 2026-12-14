@@ -10,7 +10,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { eq, lt, gte } from "drizzle-orm";
+import { and, desc, eq, lt, gte, like } from "drizzle-orm";
 import type { connectDatabase } from "../database/index.ts";
 import type { SendMail } from "../mail/index.ts";
 import { requestCodeSchema, verifyCodeSchema, type User } from "../contracts/auth/index.ts";
@@ -26,6 +26,16 @@ export class AuthError extends Error {
     super(message);
   }
 }
+
+/**
+ * Test stages only: accounts at this domain are test accounts. They sign in with the
+ * test code and receive no email.
+ */
+export const testAccountDomain = "droch.dev";
+
+const testAccountBase = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/u;
+
+export type TestAccount = { id: string; email: string; name: string; createdAt: number };
 
 export const sessionLifetime = 30 * 24 * 60 * 60 * 1000;
 
@@ -247,6 +257,63 @@ export function createAuthService(options: {
         db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get()?.email ??
         null
       );
+    },
+    /** Test stages only: every account at the test domain, newest first. */
+    testAccounts(): TestAccount[] {
+      if (!options.testMode) throw new Error("Test accounts exist only in test mode");
+
+      return db
+        .select({ id: users.id, email: users.email, name: users.name, createdAt: users.createdAt })
+        .from(users)
+        .where(like(users.email, `%@${testAccountDomain}`))
+        .orderBy(desc(users.createdAt), desc(users.email))
+        .all();
+    },
+    /**
+     * Test stages only: create `<base>@<test domain>`, or `<base>.<n>@…` with the next
+     * free number from 2 on. Choosing and inserting share one transaction.
+     */
+    createTestAccount(base: string, name: string): TestAccount {
+      if (!options.testMode) throw new Error("Test accounts exist only in test mode");
+
+      if (!testAccountBase.test(base)) throw new Error("Invalid test account name");
+
+      return db.transaction(() => {
+        const taken = new Set(
+          db
+            .select({ email: users.email })
+            .from(users)
+            .where(like(users.email, `${base}%@${testAccountDomain}`))
+            .all()
+            .map((row) => row.email),
+        );
+
+        let number = 1;
+        const address = () => `${number === 1 ? base : `${base}.${number}`}@${testAccountDomain}`;
+
+        while (taken.has(address())) number++;
+
+        const account = {
+          id: randomUUID(),
+          email: address(),
+          name: (number === 1 ? name : `${name} ${number}`).slice(0, 32),
+          createdAt: now(),
+        };
+
+        db.insert(users)
+          .values({ ...account, nameConfirmed: true })
+          .run();
+
+        return account;
+      });
+    },
+    /** Test stages only: remove a test account, for example after its seed failed. */
+    deleteTestAccount(id: string) {
+      if (!options.testMode) throw new Error("Test accounts exist only in test mode");
+
+      db.delete(users)
+        .where(and(eq(users.id, id), like(users.email, `%@${testAccountDomain}`)))
+        .run();
     },
     logout(token: string | undefined) {
       if (token)

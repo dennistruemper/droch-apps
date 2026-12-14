@@ -85,6 +85,9 @@ add an app-local `AGENTS.md` and link it here; keep shared policy in the root do
 - Local tests use the no-op mail implementation and code `9999`, even with a token.
   Coolify previews use `AUTH_MODE=test` (`9999` plus Mailtrap delivery); production
   uses random codes. Keep preview data separate from real accounts.
+- Test stages list scenario accounts (`<app>.<scenario>[.<n>]@droch.dev`, no mail)
+  at `/test-accounts/`. When a state is tedious to reach by hand, add a scenario in
+  the app's server code and register it as `testAccounts` in the app's registry entry.
 
 ## Boundaries and implementation
 

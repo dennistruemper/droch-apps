@@ -8,13 +8,13 @@ review changed in [reviews](reviews.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                                                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `index.ts` (`createRoutes`).                                                                                                                  |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules). |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                 |
+| Folder           | Contents                                                                                                                                                                                                                                        |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                              |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                              |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `seed.ts` ([test scenarios](../../../docs/architecture.md#test-accounts) `test-week` and `overdue`, pushed through the store), `index.ts` (`createRoutes`). |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules).               |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                               |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback; `last-user.ts` stores the last user with

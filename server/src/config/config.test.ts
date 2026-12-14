@@ -75,6 +75,9 @@ describe("runtime configuration", () => {
       renew: vi.fn<AuthService["renew"]>(),
       deliveryAddress: vi.fn<AuthService["deliveryAddress"]>(),
       logout: vi.fn<AuthService["logout"]>(),
+      testAccounts: vi.fn<AuthService["testAccounts"]>(),
+      createTestAccount: vi.fn<AuthService["createTestAccount"]>(),
+      deleteTestAccount: vi.fn<AuthService["deleteTestAccount"]>(),
     };
 
     const routes = createAuthRoutes({

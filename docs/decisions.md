@@ -3,6 +3,35 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Test accounts on test stages — 2026-12-13
+
+Test stages (`AUTH_MODE=test` or `local`) have scenario accounts with prepared data,
+so a review does not start by recreating a state by hand.
+
+- **Address scheme.** `<app>.<scenario>@droch.dev` for the first account,
+  `<app>.<scenario>.<n>@droch.dev` from 2 on. The domain belongs to the project;
+  previews run on `*.apps.droch.dev`.
+- **No mail to test accounts.** In test mode the mail sender skips `@droch.dev`;
+  those accounts sign in with `9999`. Other addresses keep their delivery.
+- **Seeded on first start, copied on demand.** When a test stage starts, every
+  scenario without an account gets one. Later deploys never change or delete
+  existing accounts. The page `/test-accounts/` (only on test stages, linked from
+  the app list) lists the accounts and creates a fresh copy with the next number.
+  Seeding both Vigla scenarios takes about 130 ms (about 1,060 events); one copy
+  45–65 ms, so creating on demand needs no background work.
+- **Relative times.** Scenario data is built from the current ISO week in
+  Europe/Berlin, so a fresh copy shows its state on every day of that week. Data
+  ages afterwards; a new copy replaces a stale one rather than rewriting it.
+  Rewriting was rejected: Vigla devices keep events locally and would push the old
+  data back after a server-side reset.
+- **Through public APIs.** Auth creates the accounts (`createTestAccount`, test
+  mode only). Each app writes its scenario through its own validated path
+  (Vigla's event store push) and sees only the user ID.
+- **The page documents the scenarios.** Titles and descriptions live next to the
+  scenario code and are rendered on the page; a separate list would drift.
+- **Public previews.** Creating requires the request origin; at most 50 copies per
+  scenario.
+
 ## Content-Security-Policy — 2026-12-13
 
 A security review found that the site sent no Content-Security-Policy. All apps

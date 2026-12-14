@@ -1,30 +1,8 @@
 import * as v from "valibot";
-import { test, expect } from "./fixtures.ts";
+import { test, expect, localStackMode } from "./fixtures.ts";
 import { devices, type Page } from "@playwright/test";
-import { readFileSync, existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { resolve } from "node:path";
 import { snapshotSchema } from "../apps/vortoj/src/contracts/index.ts";
-
-function stackMode(origin: string) {
-  if (process.env.TEST_AUTH_MODE === "local") return "local";
-
-  for (const mode of ["test", "dev"]) {
-    const file = resolve(`.local/${mode}/.env`);
-
-    if (existsSync(file)) {
-      const environment = readFileSync(file, "utf8");
-
-      if (
-        environment.includes(`APP_ORIGIN=${origin}\n`) &&
-        environment.includes("AUTH_MODE=local\n")
-      )
-        return mode;
-    }
-  }
-
-  return null;
-}
 
 async function signIn(page: Page, url: string, name: string) {
   const email = `${name.toLowerCase()}-${randomUUID()}@example.test`;
@@ -43,7 +21,7 @@ test("accounts, saved sets, invitations, private racks, word voting and recovery
   browser,
   baseURL,
 }) => {
-  const mode = stackMode(baseURL ?? "");
+  const mode = localStackMode(baseURL ?? "");
   test.skip(!mode, "Account checks require the isolated local test auth mode");
 
   const a = await browser.newContext(),
@@ -155,7 +133,10 @@ test("small-phone board camera, joker placement, approvals and desktop resizing"
   browser,
   baseURL,
 }, testInfo) => {
-  test.skip(!stackMode(baseURL ?? ""), "Account checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Account checks require the isolated local test auth mode",
+  );
   const { defaultBrowserType: _browserType, ...phone } = devices["iPhone 8"]!;
 
   const a = await browser.newContext(phone),
@@ -359,7 +340,10 @@ test("game side panel adapts, restores focus, persists desktop choice and signs 
   browser,
   baseURL,
 }) => {
-  test.skip(!stackMode(baseURL ?? ""), "Account checks require the isolated local test auth mode");
+  test.skip(
+    !localStackMode(baseURL ?? ""),
+    "Account checks require the isolated local test auth mode",
+  );
   const a = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const b = await browser.newContext();
 
