@@ -16,7 +16,7 @@
     "@repo/shared": "workspace:*",
     "@repo/vigla": "workspace:*",
     "@repo/vortoj": "workspace:*",
-    "hono": "5.0.1",
+    "hono": "5.0.2",
     "valibot": "1.6.0"
   }
 }
