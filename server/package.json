@@ -7,7 +7,7 @@
     "./http": "./src/http/index.ts"
   },
   "dependencies": {
-    "@hono/node-server": "2.1.11",
+    "@hono/node-server": "2.1.13",
     "@repo/avantago": "workspace:*",
     "@repo/enigmo": "workspace:*",
     "@repo/kunludo": "workspace:*",
