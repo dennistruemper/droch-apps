@@ -1,6 +1,7 @@
 import {
   appDefinition as kunludo,
   createRoutes as createKunludoRoutes,
+  testAccounts as kunludoTestAccounts,
   type KunludoOptions,
 } from "@repo/kunludo/server";
 import { appDefinition as enigmo } from "@repo/enigmo/contracts";
@@ -17,7 +18,7 @@ import {
 // The only application registration list. Build, development, HTTP mounting and the
 // test accounts page (an app's optional `testAccounts`) use it.
 export const applications = [
-  { ...kunludo, createRoutes: createKunludoRoutes },
+  { ...kunludo, createRoutes: createKunludoRoutes, testAccounts: kunludoTestAccounts },
   { ...poker, createRoutes: createPokerRoutes },
   { ...words, createRoutes: createWordsRoutes },
   { ...vigla, createRoutes: createViglaRoutes, testAccounts: viglaTestAccounts },

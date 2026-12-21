@@ -210,11 +210,14 @@ describe("test stage start", () => {
       testMode: true,
     });
 
+    const kunludoDb = database("kunludo").db;
+
     const routes = startTestAccounts({
       auth,
       origin,
-      databaseFor: () => viglaDb,
+      databaseFor: (appId) => (appId === "kunludo" ? kunludoDb : viglaDb),
       ready: () => ready,
+      secret: "k".repeat(64),
     });
 
     return { auth, routes };
@@ -228,7 +231,11 @@ describe("test stage start", () => {
         .testAccounts()
         .map((account) => account.email)
         .sort(),
-    ).toEqual([`vigla.overdue@${testAccountDomain}`, `vigla.test-week@${testAccountDomain}`]);
+    ).toEqual([
+      `kunludo.guests@${testAccountDomain}`,
+      `vigla.overdue@${testAccountDomain}`,
+      `vigla.test-week@${testAccountDomain}`,
+    ]);
     expect((await routes.request("/test-accounts/")).status).toBe(200);
   });
 
@@ -245,12 +252,14 @@ describe("test stage start", () => {
   it("logs a failed seed and still serves the page", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const vigla = database("vigla");
-    // A closed Vigla database makes every seed fail.
+    // A closed Vigla database makes every Vigla seed fail; its account is removed.
     vigla.close();
     const { auth, routes } = stage(true, vigla.db);
 
     expect(error).toHaveBeenCalledWith("Test account seeding failed", expect.any(String));
-    expect(auth.testAccounts()).toEqual([]);
+    expect(auth.testAccounts().map((account) => account.email)).toEqual([
+      `kunludo.guests@${testAccountDomain}`,
+    ]);
     expect((await routes.request("/test-accounts/")).status).toBe(200);
   });
 });

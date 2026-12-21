@@ -94,6 +94,16 @@ readiness icons based on available players and a fourteen-day threshold, with th
 current clock supplied by the planner model. Public date labels show start times;
 planned ends remain part of the scheduling window used to detect overlaps.
 
+## People without an account
+
+An admin can add a person without an account to a team (`add-guest`). The server
+creates a profile with a fresh random ID and a `member` membership flagged `guest`,
+so responses, reserves and readiness work unchanged. No account can sign in with
+that ID, the guest never becomes admin and therefore never receives email. Only
+admins answer for guests through the existing admin response control. Deleting a
+guest uses the `remove` command, drops their responses and profile, and keeps the
+team PIN because a guest never knew it. The test stage seeds `kunludo.guests`.
+
 ## Availability email queue
 
 Explicit answer changes, including admin-entered responses and commitments that

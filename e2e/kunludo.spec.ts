@@ -494,6 +494,100 @@ test("match responses group by answer and update without losing reserve controls
   }
 });
 
+test("admins add, answer for and delete people without an account", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  await login(page, "Alex Ohne");
+  await create(page, "Gäste Team", "");
+  const invitation = await code(page, "Gäste Team");
+  const snapshot = await (await page.request.get("/api/kunludo/snapshot")).json();
+
+  const created = await page.request.post("/api/kunludo/command", {
+    headers: { Origin: baseURL! },
+    data: {
+      commandId: randomUUID(),
+      version: snapshot.version,
+      action: {
+        kind: "create-game",
+        teamId: invitation.teamId,
+        game: {
+          opponent: "Gäste Gegner",
+          venue: "Halle",
+          home: true,
+          window: {
+            start: Date.parse("2030-05-01T18:00Z"),
+            end: Date.parse("2030-05-01T20:00Z"),
+            buffer: 0,
+          },
+        },
+      },
+    },
+  });
+
+  expect(created.ok()).toBe(true);
+  const context = await browser.newContext({ baseURL: baseURL! });
+
+  try {
+    const player = await context.newPage();
+    await login(player, "Pia Mitglied");
+    await join(player, invitation);
+
+    await teams(page);
+    const card = teamCard(page, "Gäste Team");
+
+    const name = card.getByRole("textbox", {
+      name: "Person ohne Konto zu Gäste Team hinzufügen",
+      exact: true,
+    });
+
+    const add = card.getByRole("button", { name: "Ohne Konto hinzufügen", exact: true });
+    await add.click();
+    await expect(card.locator("li")).toHaveCount(2);
+    await name.fill("Opa Heinz");
+    await name.press("Enter");
+    await expect(page.getByRole("status")).toContainText("Opa Heinz hinzugefügt.");
+    await expect(name).toHaveValue("");
+    const heinz = card.locator("li").filter({ hasText: "Opa Heinz" });
+    await expect(heinz).toContainText("Ohne Konto");
+    await expect(heinz.getByRole("button", { name: "Zum Admin ernennen" })).toHaveCount(0);
+
+    const playerCard = teamCard(player, "Gäste Team");
+    await teams(player);
+    await expect(playerCard.locator("li").filter({ hasText: "Opa Heinz" })).toContainText(
+      "Ohne Konto",
+    );
+    await expect(playerCard.getByRole("button", { name: "Löschen" })).toHaveCount(0);
+    await expect(playerCard.getByRole("textbox")).toHaveCount(0);
+
+    await games(page);
+    const game = page.getByTestId("game-card");
+    await game.getByText("Antworten ansehen", { exact: true }).click();
+    await game
+      .getByRole("combobox", { name: "Antwort für Opa Heinz", exact: true })
+      .selectOption("yes");
+    await expect(game.getByRole("region", { name: "Verfügbar", exact: true })).toContainText(
+      "Opa Heinz",
+    );
+
+    await teams(page);
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await heinz.getByRole("button", { name: "Löschen", exact: true }).click();
+    await expect(heinz).toBeVisible();
+    page.once("dialog", (dialog) => {
+      expect(dialog.message()).toBe("Opa Heinz löschen? Eingetragene Antworten gehen verloren.");
+      void dialog.accept();
+    });
+    await heinz.getByRole("button", { name: "Löschen", exact: true }).click();
+    await expect(page.getByRole("status")).toContainText("Person gelöscht.");
+    await expect(heinz).toHaveCount(0);
+    await expect(playerCard.locator("li").filter({ hasText: "Opa Heinz" })).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
+});
+
 for (const motion of ["no-preference", "reduce"] as const) {
   test(`save toast countdown (${motion}) stays visible and dismisses automatically or manually`, async ({
     page,

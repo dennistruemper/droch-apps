@@ -1,0 +1,1 @@
+ALTER TABLE `memberships` ADD `guest` integer DEFAULT false NOT NULL;

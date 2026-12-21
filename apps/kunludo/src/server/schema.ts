@@ -35,6 +35,8 @@ export const memberships = sqliteTable(
       .notNull()
       .references(() => profiles.id),
     role: text("role", { enum: ["admin", "member"] }).notNull(),
+    // A person without an account, created and managed by the team's admins.
+    guest: integer("guest", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.teamId, t.userId] }), index("memberships_user").on(t.userId)],
 );

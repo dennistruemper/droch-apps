@@ -282,6 +282,21 @@ summary {
   flex-direction: column;
   gap: 0.2rem;
 }
+.zs-guest-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.8rem;
+}
+.zs-guest-form input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  margin: 0;
+}
+.zs-guest-form button {
+  font-size: 0.85rem;
+  padding: 0.5rem 0.8rem;
+}
 .zs-teams {
   display: flex;
   flex-direction: column;

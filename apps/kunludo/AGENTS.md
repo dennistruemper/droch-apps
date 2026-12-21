@@ -9,7 +9,8 @@ The original source analysis is in [the plan](docs/plan.md).
 ## Product and implementation rules
 
 - Email-code accounts at `/kunludo/`; one display name and unlimited team memberships
-  across clubs. Team creation never adds named placeholder players.
+  across clubs. Team creation never adds named placeholder players. Admins may add
+  people without an account later; only admins answer for and delete them.
 - Team joining uses a stable group ID plus six alphanumeric characters. Admin removal
   rotates the PIN atomically; normal sign-out preserves it. Protect the last admin.
 - Empty team selection means all teams; selecting multiple teams shows their union.

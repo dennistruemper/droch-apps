@@ -134,6 +134,11 @@ const actionSchema = v.variant("kind", [
   v.object({ kind: v.literal("settings"), teamId: id, team: teamInputSchema }),
   v.object({ kind: v.literal("promote"), teamId: id, userId: id }),
   v.object({ kind: v.literal("remove"), teamId: id, userId: id }),
+  v.object({
+    kind: v.literal("add-guest"),
+    teamId: id,
+    name: text(100, "Der Name darf höchstens 100 Zeichen lang sein.", "Bitte gib einen Namen ein."),
+  }),
   v.object({ kind: v.literal("rotate"), teamId: id }),
   v.object({ kind: v.literal("create-game"), teamId: id, game: matchInputSchema }),
   v.object({ kind: v.literal("edit-game"), teamId: id, gameId: id, game: matchInputSchema }),
@@ -189,7 +194,9 @@ export const commandSchema = v.object({
 export type Command = v.InferOutput<typeof commandSchema>;
 
 const roleSchema = v.picklist(["admin", "member"]);
-const memberEntries = { id, name, role: roleSchema };
+
+/** `guest`: a person without an account whom the team's admins manage. */
+const memberEntries = { id, name, role: roleSchema, guest: v.boolean() };
 
 export const memberSchema = v.object(memberEntries);
 
