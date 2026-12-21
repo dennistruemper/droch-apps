@@ -308,6 +308,20 @@ export function Planner(props: { user: User; logout: () => void }) {
       save({ kind: "remove", teamId: t.id, userId: uid });
   }
 
+  function removeGuest(t: Team, uid: string, name: string) {
+    if (confirm(`${name} löschen? Eingetragene Antworten gehen verloren.`))
+      save({ kind: "remove", teamId: t.id, userId: uid });
+  }
+
+  function addGuest(t: Team, form: HTMLFormElement) {
+    const input = form.elements.namedItem("guest");
+
+    if (!(input instanceof HTMLInputElement) || !input.value.trim()) return;
+    save({ kind: "add-guest", teamId: t.id, name: input.value });
+    // Failed network saves keep the action for retry, so the field can clear now.
+    form.reset();
+  }
+
   function codeLink() {
     const c = model().code;
 
@@ -826,11 +840,26 @@ export function Planner(props: { user: User; logout: () => void }) {
                                   <span>
                                     <strong>{m().name}</strong>
                                     <small>
-                                      {m().role === "admin" ? "Admin" : "Mitglied"}
+                                      {m().guest
+                                        ? "Ohne Konto"
+                                        : m().role === "admin"
+                                          ? "Admin"
+                                          : "Mitglied"}
                                       {m().id === props.user.id ? " · Du" : ""}
                                     </small>
                                   </span>
-                                  <Show when={t().role === "admin"}>
+                                  <Show when={t().role === "admin" && m().guest}>
+                                    <div class="zs-actions">
+                                      <button
+                                        class="secondary"
+                                        disabled={busy()}
+                                        onClick={() => removeGuest(t(), m().id, m().name)}
+                                      >
+                                        Löschen
+                                      </button>
+                                    </div>
+                                  </Show>
+                                  <Show when={t().role === "admin" && !m().guest}>
                                     <div class="zs-actions">
                                       <Show when={m().role !== "admin"}>
                                         <button
@@ -865,6 +894,26 @@ export function Planner(props: { user: User; logout: () => void }) {
                               )}
                             </For>
                           </ul>
+                          <Show when={t().role === "admin"}>
+                            <form
+                              class="zs-guest-form"
+                              onSubmit={(e) => {
+                                e.preventDefault();
+                                addGuest(t(), e.currentTarget);
+                              }}
+                            >
+                              <input
+                                name="guest"
+                                aria-label={`Person ohne Konto zu ${t().name} hinzufügen`}
+                                placeholder="Name"
+                                maxlength={100}
+                                autocomplete="off"
+                              />
+                              <button class="secondary" disabled={busy()}>
+                                Ohne Konto hinzufügen
+                              </button>
+                            </form>
+                          </Show>
                         </article>
                       )}
                     </For>

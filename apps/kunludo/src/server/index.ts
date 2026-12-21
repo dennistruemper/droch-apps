@@ -14,6 +14,8 @@ import type { SendMail } from "@repo/shared/mail";
 
 export { appDefinition };
 
+export { testAccounts } from "./seed.ts";
+
 export type KunludoOptions = {
   db: ReturnType<typeof connectDatabase>["db"];
   origin: string;

@@ -22,6 +22,13 @@
       "when": 1795391134254,
       "tag": "0002_gigantic_tag",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797888871555,
+      "tag": "0003_guests",
+      "breakpoints": true
     }
   ]
 }

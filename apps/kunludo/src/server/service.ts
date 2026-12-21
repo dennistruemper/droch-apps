@@ -311,7 +311,12 @@ export function createTeamService(
         role: mine.find((m) => m.teamId === t.id)!.role,
         members: allMembers
           .filter((m) => m.teamId === t.id)
-          .map((m) => ({ id: m.userId, name: names.get(m.userId) ?? "Mitglied", role: m.role })),
+          .map((m) => ({
+            id: m.userId,
+            name: names.get(m.userId) ?? "Mitglied",
+            role: m.role,
+            guest: m.guest,
+          })),
       }));
 
     const games: GameView[] = allGames
@@ -525,6 +530,7 @@ export function createTeamService(
           "settings",
           "promote",
           "remove",
+          "add-guest",
           "rotate",
           "create-game",
           "edit-game",
@@ -542,10 +548,21 @@ export function createTeamService(
         else if (a.kind === "rotate") {
           db.update(teams).set(credential(t.pinDigest)).where(eq(teams.id, t.id)).run();
           message = "Neuer Beitrittscode erstellt.";
+        } else if (a.kind === "add-guest") {
+          // Guests get their own profile ID, which no account can sign in with.
+          const guestId = id();
+          db.insert(profiles).values({ id: guestId, name: a.name }).run();
+          db.insert(memberships)
+            .values({ teamId: t.id, userId: guestId, role: "member", guest: true })
+            .run();
+          message = `${a.name} hinzugefügt.`;
         } else if (a.kind === "promote" || a.kind === "remove") {
           const target = member(t.id, a.userId);
 
           if (!target) throw new TeamError("Dieses Mitglied ist nicht mehr im Team.", 404);
+
+          if (a.kind === "promote" && target.guest)
+            throw new TeamError("Personen ohne Konto können keine Admins sein.");
 
           if (a.kind === "promote")
             db.update(memberships)
@@ -576,11 +593,20 @@ export function createTeamService(
                 .run();
             }
 
-            db.update(teams)
-              .set({ ...credential(t.pinDigest), games: t.games })
-              .where(eq(teams.id, t.id))
-              .run();
-            message = "Mitglied entfernt. Der Team-PIN wurde geändert.";
+            if (target.guest) {
+              // A guest cannot know the PIN, so deleting one keeps the join code.
+              save(t);
+              db.delete(profiles).where(eq(profiles.id, a.userId)).run();
+              db.delete(conflictRevisions).where(eq(conflictRevisions.userId, a.userId)).run();
+              viewers.delete(a.userId);
+              message = "Person gelöscht.";
+            } else {
+              db.update(teams)
+                .set({ ...credential(t.pinDigest), games: t.games })
+                .where(eq(teams.id, t.id))
+                .run();
+              message = "Mitglied entfernt. Der Team-PIN wurde geändert.";
+            }
           }
         } else if (a.kind === "create-game") {
           t.games.push(newGame(a.game));

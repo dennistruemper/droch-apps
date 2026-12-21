@@ -23,7 +23,7 @@ export type AppTestAccounts = {
   scenarios: readonly TestScenario[];
   createSeeder: (
     db: Database,
-    options: { deviceId: () => string },
+    options: { deviceId: () => string; secret?: string },
   ) => (scenarioId: string, userId: string) => number;
 };
 
@@ -223,6 +223,8 @@ export function startTestAccounts(options: {
   origin: string;
   databaseFor: (appId: string) => Database;
   ready: () => boolean;
+  /** The server's AUTH_SECRET, for apps whose seeds derive keys from it. */
+  secret?: string;
 }) {
   const sources = applications.flatMap((app): TestScenarioSource[] =>
     "testAccounts" in app
@@ -233,6 +235,7 @@ export function startTestAccounts(options: {
             scenarios: registered(app.testAccounts).scenarios,
             seed: registered(app.testAccounts).createSeeder(options.databaseFor(app.id), {
               deviceId: () => `seed${randomBytes(6).toString("hex")}`,
+              ...(options.secret ? { secret: options.secret } : {}),
             }),
           },
         ]

@@ -37,6 +37,16 @@ const command = (action: unknown) => ({
 });
 
 describe("Kunludo contracts", () => {
+  it("trims a new guest name and explains a missing one", () => {
+    const add = (name: string) => command({ kind: "add-guest", teamId: "t", name });
+
+    expect(parse(commandSchema, add("  Heinz "))).toMatchObject({ action: { name: "Heinz" } });
+    expect(firstMessage(commandSchema, add("   "))).toBe("Bitte gib einen Namen ein.");
+    expect(firstMessage(commandSchema, add("x".repeat(101)))).toBe(
+      "Der Name darf höchstens 100 Zeichen lang sein.",
+    );
+  });
+
   it.each([
     ["the shortest window", { start: 0, end: 1, buffer: 0 }],
     ["a full day", { start: 0, end: 24 * hour, buffer: 360 }],
@@ -184,7 +194,7 @@ describe("Kunludo contracts", () => {
     expect(parse(gameSchema, { ...game, extra: 1 })).toEqual(game);
   });
 
-  const member = { id: "u", name: "Ada", role: "admin" };
+  const member = { id: "u", name: "Ada", role: "admin", guest: false };
 
   const view = {
     id: "g",

@@ -102,6 +102,7 @@ const testAccountRoutes =
     ? startTestAccounts({
         auth,
         origin: configuration.APP_ORIGIN,
+        ...(configuration.AUTH_SECRET ? { secret: configuration.AUTH_SECRET } : {}),
         databaseFor: (appId) => databases.find((database) => database.id === appId)!.connection.db,
         ready: () =>
           databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),

@@ -226,3 +226,14 @@ teammates as conflicts; it does not attempt field-level merging or automatic ret
 SQLite transactions, authorization, PIN checks and idempotent receipts remain intact.
 Backfill existing profiles at the migration's current app revision. One row per affected
 account bounds storage without keeping snapshot history or adding client tokens.
+
+## People without an account — 2026-12-21
+
+The user asked that a team admin can add a person who will not register and then
+manage that person. This narrows the earlier "roster consists of joined accounts"
+rule: team creation still adds no named players, but admins may add such people
+later. The user chose the inline variant: a name field below the team roster, the
+person listed as "Ohne Konto", and a delete action. Only admins add, answer for
+and delete these people. Deleting is how an admin cleans up when the person
+registers after all; transferring their answers to the new account is not part of
+this change.

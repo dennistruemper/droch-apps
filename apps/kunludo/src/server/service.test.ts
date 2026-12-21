@@ -7,6 +7,7 @@ import * as v from "valibot";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createTeamService } from "./service.ts";
 import { createRoutes } from "./index.ts";
+import { profiles } from "./schema.ts";
 import { teamInputSchema, type Action } from "../contracts/index.ts";
 
 const alice = { id: "alice", name: "Alice" },
@@ -964,5 +965,74 @@ describe("command validation messages", () => {
         selected: ["long-match"],
       }),
     ).toThrow("Der Gegner darf höchstens 100 Zeichen lang sein.");
+  });
+});
+
+describe("people without an account", () => {
+  it("lets only admins add, answer for and delete them, keeping the join code", () => {
+    const f = fixture(),
+      tid = f.create();
+
+    f.enter(tid);
+
+    const pin = f.service.code(tid, alice).pin,
+      g = f.game(tid);
+
+    expect(() => f.send(bob, { kind: "add-guest", teamId: tid, name: "Heinz" })).toThrow(/Admins/);
+    expect(f.send(alice, { kind: "add-guest", teamId: tid, name: "Heinz" }).message).toBe(
+      "Heinz hinzugefügt.",
+    );
+    const heinz = f.service.snapshot(bob).teams[0]!.members.find((m) => m.name === "Heinz")!;
+    expect(heinz).toMatchObject({ role: "member", guest: true });
+    expect(
+      f.service
+        .snapshot(alice)
+        .teams[0]!.members.filter((m) => !m.guest)
+        .map((m) => m.id),
+    ).toEqual([alice.id, bob.id]);
+
+    expect(() => f.send(alice, { kind: "promote", teamId: tid, userId: heinz.id })).toThrow(
+      /ohne Konto/,
+    );
+    expect(() =>
+      f.send(bob, {
+        kind: "set-answer",
+        teamId: tid,
+        gameId: g.id,
+        userId: heinz.id,
+        answer: "yes",
+      }),
+    ).toThrow(/Admins/);
+    f.send(alice, {
+      kind: "set-answer",
+      teamId: tid,
+      gameId: g.id,
+      userId: heinz.id,
+      answer: "yes",
+    });
+    f.send(alice, { kind: "reserve", teamId: tid, gameId: g.id, userId: heinz.id, add: true });
+    const answered = f.service.snapshot(alice).games[0]!;
+    expect(answered.ready).toBe(1);
+    expect(answered.members.find((m) => m.id === heinz.id)).toMatchObject({
+      state: "yes",
+      reserve: true,
+    });
+
+    expect(() => f.send(bob, { kind: "remove", teamId: tid, userId: heinz.id })).toThrow(/Admins/);
+    expect(f.send(alice, { kind: "remove", teamId: tid, userId: heinz.id }).message).toBe(
+      "Person gelöscht.",
+    );
+    const after = f.service.snapshot(alice);
+    expect(after.teams[0]!.members.map((m) => m.id)).toEqual([alice.id, bob.id]);
+    expect(after.games[0]!.ready).toBe(0);
+    expect(after.games[0]!.members.some((m) => m.reserve)).toBe(false);
+    expect(f.service.code(tid, alice).pin).toBe(pin);
+    expect(
+      f.connection.db
+        .select()
+        .from(profiles)
+        .all()
+        .map((p) => p.id),
+    ).not.toContain(heinz.id);
   });
 });
