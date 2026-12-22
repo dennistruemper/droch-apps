@@ -107,7 +107,7 @@ if (command === "up") {
             command: [
               "sh",
               "-c",
-              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'pnpm install --frozen-lockfile --store-dir /pnpm/store && pnpm dev:server'",
+              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run dev:server'",
             ],
             environment: {
               NODE_ENV: "development",
@@ -120,7 +120,7 @@ if (command === "up") {
             command: [
               "sh",
               "-c",
-              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'pnpm install --frozen-lockfile --store-dir /pnpm/store && pnpm db:migrate'",
+              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run db:migrate'",
             ],
           },
         },
@@ -150,9 +150,9 @@ if (command === "up") {
     await new Promise<void>((done) => setTimeout(done, 500));
   }
 
-  if (!ready) throw new Error("Development server did not become ready; use pnpm dev:logs");
+  if (!ready) throw new Error("Development server did not become ready; use bun run dev:logs");
   console.log(
-    `\nWorktree ${identity.projectName}: http://localhost:${port}\nUse pnpm dev:logs for logs and pnpm dev:stop to stop this worktree.`,
+    `\nWorktree ${identity.projectName}: http://localhost:${port}\nUse bun run dev:logs for logs and bun run dev:stop to stop this worktree.`,
   );
 } else {
   docker(command === "stop" ? ["down"] : ["logs", "--tail", "100", "-f", "application"]);

@@ -10,7 +10,7 @@ const selected = requested
 if (!selected.length) throw new Error(`Unknown database: ${requested}`);
 
 for (const { id } of selected) {
-  const result = spawnSync("pnpm", ["exec", "drizzle-kit", "generate"], {
+  const result = spawnSync("bun", ["x", "drizzle-kit", "generate"], {
     env: { ...process.env, DATABASE_ID: id },
     stdio: "inherit",
   });

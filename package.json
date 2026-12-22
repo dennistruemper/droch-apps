@@ -1,6 +1,11 @@
 {
   "name": "droch-apps",
   "private": true,
+  "workspaces": [
+    "apps/*",
+    "server",
+    "shared"
+  ],
   "type": "module",
   "scripts": {
     "dev": "tsx tooling/dev.ts up",
@@ -14,7 +19,7 @@
     "format:check": "oxfmt --check .",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test:coverage",
+    "check": "bun run typecheck && bun run lint && bun run format:check && bun run test:coverage",
     "db:generate": "tsx tooling/generate-migrations.ts",
     "db:migrate": "tsx tooling/migrate.ts",
     "start": "node dist/server/main.mjs",
@@ -26,7 +31,8 @@
     "test:coverage:changed": "vitest run --coverage.enabled --coverage.changed --coverage.reportsDirectory=coverage/changed",
     "test:e2e:coverage": "BROWSER_COVERAGE=1 playwright test",
     "test:a11y": "playwright test --config=playwright.a11y.config.ts",
-    "test:coverage:gate": "sh tooling/coverage-gate.sh"
+    "test:coverage:gate": "sh tooling/coverage-gate.sh",
+    "deps:untrusted": "! bun pm untrusted | grep '»'"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -62,5 +68,8 @@
   "engines": {
     "node": ">=24.21.0 <25"
   },
-  "packageManager": "pnpm@11.29.1"
+  "packageManager": "bun@1.5.0",
+  "trustedDependencies": [
+    "esbuild"
+  ]
 }

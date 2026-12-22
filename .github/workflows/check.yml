@@ -26,6 +26,8 @@ jobs:
             command: lint
           - name: Formatting
             command: format:check
+          - name: Dependency install scripts
+            command: deps:untrusted
     steps:
       - uses: actions/checkout@v7
         with:
@@ -34,9 +36,9 @@ jobs:
       - name: Install project tools
         uses: jdx/mise-action@v5
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: Run check
-        run: pnpm ${{ matrix.command }}
+        run: bun run ${{ matrix.command }}
 
   unit:
     name: Unit and integration tests
@@ -53,9 +55,9 @@ jobs:
       - name: Install project tools
         uses: jdx/mise-action@v5
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - name: Run tests with coverage
-        run: pnpm test:coverage
+        run: bun run test:coverage
       - name: Upload unit and integration coverage
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -135,10 +137,10 @@ jobs:
       - name: Install project tools
         uses: jdx/mise-action@v5
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: bun install --frozen-lockfile
       - parallel:
           - name: Install browser and system dependencies
-            run: pnpm exec playwright install --with-deps chromium
+            run: bun x playwright install --with-deps chromium
           - name: Download production test image
             uses: actions/download-artifact@v8
             with:
@@ -152,17 +154,17 @@ jobs:
       - name: Start production test stack
         id: test_stack
         run: |
-          pnpm test:stack
+          bun run test:stack
           cat .local/test/browser.env >> "$GITHUB_ENV"
       - name: Browser tests and coverage
         if: ${{ matrix.suite == 'browser' }}
-        run: pnpm test:e2e:coverage
+        run: bun run test:e2e:coverage
       - name: Audit accessibility with axe
         id: a11y
         if: ${{ matrix.suite == 'a11y' }}
         env:
           TEST_AUTH_MODE: local
-        run: pnpm test:a11y
+        run: bun run test:a11y
       - name: Upload browser coverage
         if: ${{ !cancelled() && matrix.suite == 'browser' }}
         uses: actions/upload-artifact@v7
@@ -223,10 +225,10 @@ jobs:
           if-no-files-found: ignore
       - name: Show stack logs on failure
         if: failure()
-        run: pnpm test:stack:logs
+        run: bun run test:stack:logs
       - name: Stop disposable test stack
         if: always()
-        run: pnpm test:stack:stop
+        run: bun run test:stack:stop
 
   coverage:
     name: Changed-line coverage (90%)

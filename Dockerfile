@@ -1,23 +1,32 @@
 # syntax=docker/dockerfile:1
+FROM oven/bun:1.5.0-slim AS bun
+
+# bun has no `pnpm fetch` equivalent: installing needs every workspace manifest.
+# Extract them so the dependency layer changes only with dependency configuration
+# and adding an app needs no COPY list.
+FROM node:24.24.0-bookworm-slim AS manifests
+WORKDIR /source
+COPY . .
+RUN mkdir /manifests && cp package.json bun.lock bunfig.toml /manifests/ \
+  && for f in apps/*/package.json server/package.json shared/package.json; do \
+       mkdir -p "/manifests/$(dirname "$f")" && cp "$f" "/manifests/$f"; done
+
 FROM node:24.24.0-bookworm-slim AS development
 WORKDIR /workspace
-RUN npm install --global pnpm@11.29.1
+COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
-RUN mkdir -p /data /pnpm/store && chown node:node /workspace /data /pnpm /pnpm/store
+RUN mkdir -p /data /bun/cache && chown node:node /workspace /data /bun /bun/cache
 USER node
-# Fetch only changes with dependency configuration; adding apps needs no COPY list.
-COPY --chown=node:node pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm fetch --frozen-lockfile --store-dir /pnpm/store
+COPY --from=manifests --chown=node:node /manifests/ ./
+# Hardlinks stay inside this layer, so the cache adds no second copy.
+RUN bun install --frozen-lockfile --cache-dir /bun/cache --backend=hardlink
 COPY --chown=node:node . .
-# Copy avoids overlayfs hardlink copy-up from the fetched store's image layer.
-# pnpm may need additional registry metadata to revalidate supply-chain policies.
-RUN pnpm install --prefer-offline --frozen-lockfile --store-dir /pnpm/store --package-import-method=copy
 
 FROM development AS build
 ARG BROWSER_COVERAGE=0
 # Quality checks run as separate jobs in CI. Keep the runtime build independent
 # of Oxlint's JS-plugin allocator (upstream issue oxc-project/oxc#20331).
-RUN pnpm typecheck && BROWSER_COVERAGE=$BROWSER_COVERAGE pnpm build
+RUN bun run typecheck && BROWSER_COVERAGE=$BROWSER_COVERAGE bun run build
 
 FROM node:24.24.0-bookworm-slim AS production
 ENV NODE_ENV=production

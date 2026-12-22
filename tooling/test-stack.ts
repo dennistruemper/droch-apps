@@ -112,7 +112,7 @@ if (command === "build") {
     throw new Error("Production test server did not become ready");
   }
 
-  console.log(`Production test stack: ${origin}\nTEST_BASE_URL=${origin} pnpm test:e2e`);
+  console.log(`Production test stack: ${origin}\nTEST_BASE_URL=${origin} bun run test:e2e`);
 } else if (existsSync(override)) {
   // Only this checkout's disposable test data is removed; development data is separate.
   compose(command === "stop" ? ["down", "--volumes"] : ["logs", "--tail", "100"]);

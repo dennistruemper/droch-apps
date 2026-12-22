@@ -1,0 +1,6 @@
+[install]
+# Wait 72 hours before resolving newly published packages (seconds).
+minimumReleaseAge = 259200
+minimumReleaseAgeExcludes = ["@types/node@24.19.1"]
+# Isolated (pnpm-like) layout: no hoisting of undeclared dependencies.
+linker = "isolated"
