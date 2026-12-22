@@ -4,3 +4,26 @@ minimumReleaseAge = 259200
 minimumReleaseAgeExcludes = ["@types/node@24.19.1"]
 # Isolated (pnpm-like) layout: no hoisting of undeclared dependencies.
 linker = "isolated"
+
+# bun fmt keeps oxfmt's style (printWidth 100, package.json sorting) via this flavor.
+[fmt]
+flavor = "oxfmt"
+ignorePatterns = [
+  "bun.lock",
+  "shared/src/styles/drochsign.css",
+  "migrations/**",
+  ".agent/**",
+  ".agents/**",
+  ".claude/**",
+  ".codex/**",
+  ".continue/**",
+  ".cursor/**",
+  ".gemini/**",
+  ".opencode/**",
+  ".pi/**",
+  ".roo/**",
+  ".windsurf/**",
+  "tools/oxlint/anti-slop/**",
+  "coverage/**",
+  "apps/vigla/docs/dummy/index.html",
+]

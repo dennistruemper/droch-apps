@@ -24,8 +24,7 @@ COPY --chown=node:node . .
 
 FROM development AS build
 ARG BROWSER_COVERAGE=0
-# Quality checks run as separate jobs in CI. Keep the runtime build independent
-# of Oxlint's JS-plugin allocator (upstream issue oxc-project/oxc#20331).
+# Lint, formatting and tests run as separate jobs in CI.
 RUN bun run typecheck && BROWSER_COVERAGE=$BROWSER_COVERAGE bun run build
 
 FROM node:24.24.0-bookworm-slim AS production

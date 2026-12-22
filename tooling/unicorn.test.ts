@@ -6,7 +6,15 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 
 const root = process.cwd();
-const executable = resolve("node_modules/.bin/oxlint");
+
+const lint = (args: string[]) =>
+  spawnSync("bun", ["lint", "--no-script", ...args], {
+    cwd: root,
+    encoding: "utf8",
+    // Bun's rule registry is larger than the default 1 MiB buffer.
+    maxBuffer: 16 * 1024 * 1024,
+  });
+
 const directory = mkdtempSync(join(tmpdir(), "droch-unicorn-"));
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -44,10 +52,7 @@ afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 describe("reviewed Unicorn policy", () => {
   it("requires a reviewed explicit decision for every rule in the pinned registry", () => {
-    const result = spawnSync(executable, ["--rules", "--format=json"], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const result = lint(["--rules", "--format=json"]);
 
     expect(result.status).toBe(0);
     const registry: unknown = JSON.parse(result.stdout);
@@ -106,10 +111,7 @@ describe("reviewed Unicorn policy", () => {
     const file = join(directory, `${name}.ts`);
     writeFileSync(file, source);
 
-    const result = spawnSync(executable, ["-c", fixtureConfig, file], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const result = lint(["-c", fixtureConfig, file]);
 
     expect(result.status).toBe(1);
     expect(result.stdout + result.stderr).toContain(name);
@@ -122,10 +124,7 @@ describe("reviewed Unicorn policy", () => {
       'const target = new EventTarget(); const handler = () => {}; target.addEventListener("click", handler); target.removeEventListener("click", handler); const value = [1, 2].reduce((total, n) => total + n, 0); const model = { value, pending: null }; const next = { ...model, value: 3 };',
     );
 
-    const result = spawnSync(executable, ["-c", fixtureConfig, file], {
-      cwd: root,
-      encoding: "utf8",
-    });
+    const result = lint(["-c", fixtureConfig, file]);
 
     expect(result.status).toBe(0);
   });
