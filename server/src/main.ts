@@ -188,10 +188,11 @@ async function shutdown() {
   for (const { connection } of databases) connection.close();
 }
 
+// Bun's watch mode keeps the process alive after the event loop drains.
 process.on("SIGTERM", () => {
-  void shutdown();
+  void shutdown().then(() => process.exit(0));
 });
 
 process.on("SIGINT", () => {
-  void shutdown();
+  void shutdown().then(() => process.exit(0));
 });

@@ -1,9 +1,9 @@
 import { build as buildFrontend } from "vite";
-import { build as buildServer } from "esbuild";
 import { cp, mkdir, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { applications, validateApplications } from "@repo/server/registry";
 import { createRequire } from "node:module";
+import { bunBundler } from "./bun-build.ts";
 import { frontendConfig } from "./frontend.ts";
 import { buildServiceWorker } from "./service-worker.ts";
 
@@ -30,21 +30,34 @@ for (const app of applications) {
 
 await mkdir(resolve(root, "dist/server"), { recursive: true });
 
-await buildServer({
-  entryPoints: { main: "server/src/main.ts", migrate: "tooling/migrate.ts" },
+const frontendModule = resolve(root, "tooling/frontend.ts");
+
+const result = await bunBundler().build({
+  entrypoints: ["server/src/main.ts", "tooling/migrate.ts"],
   outdir: "dist/server",
-  outExtension: { ".js": ".mjs" },
-  bundle: true,
-  platform: "node",
-  target: "node24",
+  root,
+  naming: "[name].mjs",
+  target: "node",
   format: "esm",
   define: { "process.env.DROCH_BUILD": '"production"' },
-  sourcemap: true,
-  external: ["vite", "@solidjs/vite-plugin", resolve(root, "tooling/frontend.ts")],
-  banner: {
-    js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);',
-  },
+  sourcemap: "linked",
+  // Bun injects its own createRequire shim for CommonJS dependencies.
+  external: ["vite", "@solidjs/vite-plugin"],
+  plugins: [
+    {
+      name: "development-frontend-external",
+      setup(builder) {
+        builder.onResolve({ filter: /frontend\.ts$/ }, (args) => {
+          const path = resolve(dirname(args.importer), args.path);
+
+          return path === frontendModule ? { path: args.path, external: true } : undefined;
+        });
+      },
+    },
+  ],
 });
+
+if (!result.success) throw new AggregateError(result.logs, "Server bundle failed");
 
 await cp(resolve(root, "shared/src/styles"), resolve(root, "dist/styles"), { recursive: true });
 

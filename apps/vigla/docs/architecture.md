@@ -446,7 +446,7 @@ block the deletion.
   `.webmanifest` as `application/manifest+json`.
 - `tooling/build.ts` sets `VITE_BUILD_ID` for the whole build. After an app's Vite
   build, `tooling/service-worker.ts` bundles `appDefinition.serviceWorker` with
-  esbuild into `dist/client/<app>/sw.js` and defines `serviceWorkerBuildId` and
+  Bun.build into `dist/client/<app>/sw.js` and defines `serviceWorkerBuildId` and
   `serviceWorkerPrecache` (the built files without source maps or the worker).
 - `sw.ts` precaches that list in `vigla-shell-<buildId>`, serves navigations under
   `/vigla/` from the cached `index.html` and other `/vigla/` files cache-first.
