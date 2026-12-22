@@ -9,18 +9,7 @@
   "prConcurrentLimit": 3,
   "prHourlyLimit": 2,
   "automerge": false,
-  "enabledManagers": ["npm", "mise", "dockerfile", "github-actions", "custom.regex"],
-  "customManagers": [
-    {
-      "customType": "regex",
-      "description": "Update the pnpm installation in the Docker build alongside mise and packageManager.",
-      "managerFilePatterns": ["/^Dockerfile$/"],
-      "matchStrings": ["RUN npm install --global pnpm@(?<currentValue>[0-9]+\\.[0-9]+\\.[0-9]+)"],
-      "depNameTemplate": "pnpm",
-      "datasourceTemplate": "npm",
-      "versioningTemplate": "semver"
-    }
-  ],
+  "enabledManagers": ["npm", "bun", "mise", "dockerfile", "github-actions"],
   "packageRules": [
     {
       "description": "Keep every Node pin and its types on the agreed Node 24 line.",
@@ -30,10 +19,10 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Keep pnpm pins in mise, packageManager and Docker together on pnpm 11.",
-      "matchPackageNames": ["pnpm"],
-      "allowedVersions": "/^11\\./",
-      "groupName": "pnpm toolchain",
+      "description": "Keep Bun pins in mise, packageManager and the Docker image together on Bun 1.",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "allowedVersions": "/^1\\./",
+      "groupName": "Bun toolchain",
       "separateMajorMinor": false
     },
     {
@@ -66,6 +55,11 @@
       "matchCurrentVersion": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/",
       "automerge": true,
       "matchNewValue": "/^[1-9][0-9]*\\.[0-9]+\\.[0-9]+$/"
+    },
+    {
+      "description": "A Bun bump changes runtime, TypeScript and every quality tool at once, so the owner approves it.",
+      "matchPackageNames": ["bun", "oven/bun"],
+      "automerge": false
     }
   ],
   "minimumReleaseAge": "3 days",

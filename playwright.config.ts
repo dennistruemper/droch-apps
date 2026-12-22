@@ -12,7 +12,7 @@ const localOrigin = existsSync(file)
 
 const baseURL = process.env.TEST_BASE_URL ?? localOrigin;
 
-if (!baseURL) throw new Error("Start pnpm dev first or set TEST_BASE_URL");
+if (!baseURL) throw new Error("Start bun run dev first or set TEST_BASE_URL");
 
 export default defineConfig({
   testDir: "./e2e",
