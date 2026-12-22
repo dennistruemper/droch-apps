@@ -84,7 +84,7 @@ describe("past session log", () => {
     ]);
     expect(sessionEvents({ ...input, time: "7.15" }, ids, clock, unitOf)).toMatchObject({
       ok: false,
-      error: /start time/,
+      error: expect.stringMatching(/start time/),
     });
   });
 
