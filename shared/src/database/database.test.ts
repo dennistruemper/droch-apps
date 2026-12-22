@@ -47,7 +47,9 @@ describe("SQLite persistence", () => {
       });
       expect(words.db.$client.prepare("SELECT value FROM records").all()).toEqual([]);
       expect(reopened.ready(migrations)).toBe(true);
-      expect(reopened.db.$client.pragma("journal_mode", { simple: true })).toBe("wal");
+      expect(reopened.db.$client.prepare("PRAGMA journal_mode").get()).toEqual({
+        journal_mode: "wal",
+      });
     } finally {
       reopened.close();
       words.close();

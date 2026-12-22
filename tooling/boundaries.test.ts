@@ -37,6 +37,8 @@ describe("module boundaries", () => {
     "@repo/shared/events",
     "pg",
     "better-sqlite3",
+    "bun:sqlite",
+    "bun",
     "node:sqlite",
     "node:fs",
     "playwright",

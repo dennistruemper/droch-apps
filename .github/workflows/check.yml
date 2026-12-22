@@ -133,7 +133,7 @@ jobs:
       - name: Load image for this checkout
         run: |
           docker image load --input "$RUNNER_TEMP/test-image.tar"
-          image=$(node --input-type=module -e 'import { worktreeIdentity } from "./tooling/worktree.ts"; console.log(`droch-apps:check-${worktreeIdentity(process.cwd()).id}`)')
+          image=$(bun -e 'import { worktreeIdentity } from "./tooling/worktree.ts"; console.log(`droch-apps:check-${worktreeIdentity(process.cwd()).id}`)')
           docker tag droch-apps:ci "$image"
       - name: Start production test stack
         id: test_stack

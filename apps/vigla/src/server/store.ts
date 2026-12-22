@@ -271,7 +271,11 @@ export function createEventStore(
     },
     /** Erasure removes all of a user's rows; sequence numbers are never reused. */
     erase(userId: string) {
-      return db.delete(events).where(eq(events.actorId, userId)).run().changes;
+      return db
+        .delete(events)
+        .where(eq(events.actorId, userId))
+        .returning({ serverSeq: events.serverSeq })
+        .all().length;
     },
   };
 }
