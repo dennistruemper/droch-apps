@@ -7,6 +7,7 @@ import { createApplication } from "./http/index.ts";
 import { readConfiguration, accountPolicy } from "./config/index.ts";
 import { createFrontendReader } from "./frontend/index.ts";
 import { startTestAccounts } from "./test-accounts/index.ts";
+import { bunRequestHandler } from "./runtime/index.ts";
 import { applications, databaseDefinitions, type ApplicationOptions } from "./registry/index.ts";
 
 const configuration = readConfiguration(process.env);
@@ -185,14 +186,7 @@ if (developmentServer) {
   const server = Bun.serve({
     port: configuration.PORT,
     hostname: "0.0.0.0",
-    async fetch(request, server) {
-      const response = await app.fetch(request);
-
-      // Bun closes idle sockets after 10 s; event streams stay open between heartbeats.
-      if (response.headers.get("content-type") === "text/event-stream") server.timeout(request, 0);
-
-      return response;
-    },
+    fetch: bunRequestHandler(app.fetch),
   });
 
   stopServer = (force) => server.stop(force);

@@ -29,9 +29,11 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   `minimumReleaseAge: "3 days"`, requires a release timestamp, and uses strict
   internal filtering so updates wait before a PR is raised. Missing timestamps
   hold an update for review rather than silently bypassing the delay.
-- pnpm separately uses `minimumReleaseAge: 4320` (minutes) for newly resolved
-  direct and transitive packages, including manual dependency updates. pnpm also
-  verifies the lockfile against its supply-chain policy during installation. The
+- Bun separately uses `minimumReleaseAge = 259200` (seconds) in `bunfig.toml` when
+  it resolves direct and transitive packages, including manual dependency updates.
+  A version must be three days old before it can enter `bun.lock`; frozen installs
+  do not re-check locked versions. CI fails when `bun pm untrusted` reports blocked
+  lifecycle scripts, so `trustedDependencies` stays an explicit allowlist. The
   existing exact-version exclusion for `@types/node@24.19.1` remains; do not add broad package exclusions.
   The delay gives malicious releases time to be detected; it cannot guarantee
   safety, and timestamp reliability depends on the registry/datasource.
@@ -53,16 +55,13 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   can finish later. Manual merges are unrestricted by this setting. Required
   reviews and branch rules still apply.
 - Renovate's recommended presets supply standard monorepo grouping and supported
-  dependency handling. Native managers cover workspace npm dependencies and the
-  pnpm lockfile, mise tools, Docker images and GitHub Actions. A custom regex
-  manager covers `RUN npm install --global pnpm@...` in `Dockerfile`.
-- Node pins and `@types/node` are grouped and restricted to Node 24. The existing
-  `engines.node` range remains a compatibility constraint. pnpm pins in mise,
-  `packageManager` and Docker are grouped and restricted to pnpm 11 initially.
-  Changing these toolchain majors requires an explicit policy edit.
-- `oxlint` and `@oxlint/plugins` share one update PR. Review that their exact
-  versions still match, and update the versioned Unicorn rule catalog if needed.
-  Grouping combines available updates; it does not enforce version equality.
+  dependency handling. Native managers cover workspace npm dependencies and
+  `bun.lock`, mise tools, Docker images and GitHub Actions.
+- Bun pins in mise, `packageManager` and the `oven/bun` Docker images are grouped and
+  restricted to Bun 1. Bun updates are never merged automatically: one bump changes
+  the runtime, TypeScript version and every quality tool, so the owner approves it.
+  Update the versioned Unicorn rule catalog when `bun lint`'s registry changes.
+  `@types/node` stays on the Node 24 line for Bun's Node-compatible APIs.
 - Solid runtime, web renderer, router and Vite plugin share an update PR. Their
   accepted prereleases remain eligible even when npm's `latest` tag points to
   another release line. Runtime/web/router stay on major 2; the compiler plugin
@@ -72,13 +71,13 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   PRs use Renovate's default priority behavior, bypassing the routine schedule
   and PR limits when GitHub supplies an actionable alert. An explicit
   `vulnerabilityAlerts.minimumReleaseAge: null` also bypasses Renovate's cooldown.
-  pnpm's repository-level cooldown still applies during lockfile generation;
-  a fix released within 72 hours can require a reviewed, exact-version pnpm
-  exclusion. Security PRs still need review.
+  Bun's repository-level cooldown still applies during lockfile generation;
+  a fix released within 72 hours can require a reviewed, exact-version
+  `minimumReleaseAgeExcludes` entry. Security PRs still need review.
 
 Every update PR runs the existing Check workflow: type checking,
 linting, formatting, unit/integration tests, the production image build and browser
-flows. Native SQLite, Solid prereleases and Oxlint plugin compatibility need those
+flows. Bun releases, Solid prereleases and lint plugin compatibility need those
 checks. Vendored Drochsign and anti-slop snapshots remain explicit reviewed updates.
 Documentation that mentions exact tool or lint versions must be updated when those
 versions change; Renovate does not rewrite prose.
@@ -88,7 +87,7 @@ versions change; Renovate does not rewrite prose.
 From a checkout with its pinned mise tools installed:
 
 ```sh
-mise exec -- pnpm --allow-build=re2 --package=renovate@44.253.4 dlx renovate-config-validator --strict --no-global renovate.json
+mise exec -- bun x -p renovate@44.253.4 renovate-config-validator --strict --no-global renovate.json
 ```
 
 The validator resolves inherited presets and checks the repository configuration.
@@ -96,7 +95,7 @@ For dependency discovery without branches or remote writes, first ensure the
 configuration is tracked by Git, then run:
 
 ```sh
-LOG_LEVEL=debug mise exec -- pnpm --allow-build=re2 --package=renovate@44.253.4 dlx renovate --platform=local --dry-run=extract
+LOG_LEVEL=debug mise exec -- bun x -p renovate@44.253.4 renovate --platform=local --dry-run=extract
 ```
 
 Extraction verifies recognized files and pins; it does not prove registry lookup,

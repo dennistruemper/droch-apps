@@ -287,66 +287,32 @@ the coverage gate uses shell/Python directly. Browser installation and image
 download now overlap. Retain all named jobs and gates. Remaining: measure the
 updated hosted run, accounting for functional-suite runtime variation.
 
-## Bun migration
+## Bun migration — implemented
 
 Decided 2026-12-22 (see [decisions](decisions.md#bun-toolchain-and-runtime--2026-12-22)).
 Evidence and prototypes are on the local `bun-eval/*` branches, with a report per
-thesis in `docs/bun-eval/`. Pin Bun exactly (1.5.0) in `mise.toml`. The migration
-lands as one PR. Each step below is one commit in this order, so failures can be
-traced. Only the final state has to pass the full CI, the changed-line gate and one
-complete regression run.
+thesis in `docs/bun-eval/`. Bun is pinned exactly (1.5.0) in `mise.toml` and the
+Docker images. The migration landed as one PR with one commit per step:
 
-1. **Package manager** (from `bun-eval/install`). Node stays the runtime.
-   - Replace `pnpm-lock.yaml` and `pnpm-workspace.yaml` with `bun.lock` and
-     `package.json` workspaces, using the isolated linker.
-   - `bunfig.toml`: `[install] minimumReleaseAge = "3d"`, with the current excludes.
-   - `trustedDependencies` replaces `allowBuilds`. A CI step fails when
-     `bun pm untrusted` lists packages whose scripts were blocked.
-   - Dockerfile: replace the `pnpm fetch` layer with a stage that copies the
-     manifests, so new apps still need no Dockerfile change. Install with
-     `--backend=hardlink`.
-   - Scripts, CI and tooling use `bun run` and `bun ci`. Add `bun` to Renovate's
-     `enabledManagers`.
-   - Proposed default: Renovate does not automerge Bun version bumps, because one
-     bump changes every tool.
-2. **Format, lint and typecheck** (from `bun-eval/format`, `lint`, `typecheck`).
-   - `bun fmt` with `[fmt] flavor = "oxfmt"` and the current ignore list. Remove
-     `oxfmt` and `.oxfmtrc.json`.
-   - `bun lint` reads `.oxlintrc.json` and loads both JS plugins. Remove `oxlint`
-     and `oxlint-tsgolint`; keep `@oxlint/plugins` for the vendored plugin. Measure
-     default threads on Linux CI (the oxc#20331 pin) before dropping `--threads=1`.
-     Port `boundaries.test.ts` and `unicorn.test.ts`; Bun's rule list needs a
-     larger `maxBuffer`.
-   - `typecheck` becomes `bun check --no-script`, because the plain form recurses
-     into `bun run check`. This moves TypeScript to 7.1. Remove `typescript` once
-     nothing else needs it; Valibot's optional peer may need an override.
-3. **Tooling and bundling** (from `bun-eval/tooling-bundling`).
-   - Run tooling scripts with `bun` instead of `tsx`. `Bun.build` replaces esbuild
-     in `tooling/build.ts`, including the service worker build.
-   - `dev:server` uses `bun --watch`, with the explicit exit after shutdown. Host
-     edits may not reach the watcher in the Colima container; restarting the dev
-     server is the documented fallback.
-   - `tsx` and esbuild remain only as transitive dependencies of drizzle-kit.
-4. **Test runner** (from `bun-eval/test-runner`).
-   - `bun test` replaces Vitest and `@vitest/coverage-v8`. Add a `bunfig.toml`
-     `[test]` preload that compiles Solid JSX, and exclude the Playwright specs.
-   - Add a coverage test that imports every source module, so untested files appear
-     in Bun's LCOV. Keep a list of the exclusions.
-   - The changed-line gate merges Bun LCOV with browser LCOV. Bun reports lines and
-     functions only; rework the PR coverage comment.
-5. **Runtime** (from `bun-eval/runtime-compile`).
-   - `bun:sqlite` with `drizzle-orm/bun-sqlite` replaces better-sqlite3. Remove the
-     dual-driver path and migrate the tests that use the raw better-sqlite3 client.
-   - `Bun.serve` replaces `@hono/node-server`. SSE responses disable the 10 s idle
-     timeout.
-   - One executable entry provides `server`, `migrate` and `healthcheck`. The
-     production stage builds `bun build --compile --aot --trim` and ships it with
-     the frontend assets on a slim Debian base. Compose uses the new healthcheck
-     and migrate commands.
-   - CI runs the Playwright and accessibility suites against this production image.
-     Remove python, make and g++ from the image build.
-6. **Remove Node.**
-   - Drop Node from `mise.toml`, CI and `engines`, once Playwright, Vite and
-     drizzle-kit run on Bun.
-   - Update architecture, README, dependency-update docs and app docs. Replace the
-     transition note in AGENTS.md with the final constraint.
+1. **Package manager.** `bun.lock`, `package.json` workspaces and `bunfig.toml`
+   (isolated linker, three-day `minimumReleaseAge`). `trustedDependencies` replaces
+   `allowBuilds`; CI fails when `bun pm untrusted` lists blocked scripts. Renovate
+   uses the bun manager and never automerges Bun bumps.
+2. **Format, lint and typecheck.** `bun fmt` (oxfmt flavor), `bun lint` with the
+   existing `.oxlintrc.json` and plugins, and `bun check --no-script` (TypeScript
+   7.1). oxfmt, oxlint, oxlint-tsgolint and typescript are removed. The `--threads=1`
+   pin is gone after 40 clean default-thread runs in a Linux container.
+3. **Test runner.** `bun test` with a Solid JSX preload; tests keep importing
+   `vitest`, typed by `bun-types/vitest`. The changed-line gate adds zero-hit lines
+   for source files missing from both coverage reports.
+4. **Tooling and bundling.** Tooling scripts run with Bun; `Bun.build` bundles the
+   service workers; `dev:server` uses `bun --watch`.
+5. **Runtime.** `bun:sqlite` and `Bun.serve` in production; Vite's dev middleware
+   keeps Bun's `node:http`. `server/src/entry.ts` compiles with `--compile --aot
+   --trim` into one executable that also runs migrations and the healthcheck. The
+   production image is `debian:trixie-slim` without a runtime or native build tools.
+6. **Remove Node.** Node is gone from mise, `engines`, CI and the images; Playwright
+   runs under Bun.
+
+Remaining: `bun --watch` may miss host edits in the Colima dev container; restart
+the dev server when it is stale until a better solution exists.

@@ -32,7 +32,7 @@ and the shared account module in `shared/src/account/`.
 - Order comes from the HLC event ID. `serverSeq` is only the pull cursor.
 - The projection must not depend on arrival order. Keep `project()` pure and total.
 - The service worker must never intercept `/api/*` or sibling apps.
-- Test offline behaviour against the production stack (`pnpm test:stack`). The
+- Test offline behaviour against the production stack (`bun run test:stack`). The
   worker registers only in production builds.
 
 ## Local documentation

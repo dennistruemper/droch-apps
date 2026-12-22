@@ -7,7 +7,7 @@ App-specific calculator scope and source rules are recorded in
 
 The owner decided to move the whole toolchain and the production runtime to Bun 1.5.
 This replaces the earlier "pnpm and Node 24 LTS, not Bun" choice. The
-[migration plan](implementation-plan.md#bun-migration) lists the order of the work.
+[migration plan](implementation-plan.md#bun-migration--implemented) lists the order of the work.
 
 - **Why:** Go was rejected in November because it added a second language and
   duplicated domain code. Bun keeps TypeScript for frontend and backend, removes
@@ -30,8 +30,9 @@ This replaces the earlier "pnpm and Node 24 LTS, not Bun" choice. The
   - One Bun release changes runtime, TypeScript version and all quality tools together.
   - Bun's tools have no language servers. Claude writes the code, so no editor
     integration is required.
-  - Bun coverage has no branch data. A coverage test that imports every source
-    module keeps untested files visible to the changed-line gate.
+  - Bun coverage has no branch data and lists only loaded files. The changed-line
+    gate adds zero-hit lines for source files missing from both reports, so
+    untested files still count as uncovered.
   - `bun --watch` in the Colima dev container may miss host edits. Restarting the
     dev server is the fallback until a better solution exists.
   - Playwright runs under Bun; Vite and drizzle-kit stay as libraries.

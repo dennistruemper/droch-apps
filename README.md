@@ -35,11 +35,11 @@ Start Colima if it is stopped, then run:
 ```sh
 colima start
 mise install
-mise exec -- pnpm install --frozen-lockfile
-mise exec -- pnpm dev
+mise exec -- bun install --frozen-lockfile
+mise exec -- bun run dev
 ```
 
-`pnpm dev` builds the application image, initializes/migrates the SQLite files, and starts the backend with
+`bun run dev` builds the application image, initializes/migrates the SQLite files, and starts the backend with
 frontend hot reload, waits for readiness, and prints the URL. Visit `/poker/` or
 `/vortoj/`. All apps use one backend and port. Generated configuration
 stays in ignored `.local/dev/`; nothing needs copying from `.env.example` locally.
@@ -48,76 +48,43 @@ With mise shell activation, the `mise exec --` prefix is unnecessary.
 Run the same commands in another Git worktree for an independent stack. Checkout
 paths determine Compose projects, volumes, networks, and session-cookie
 names; host ports are allocated at startup. Container dependency volumes are
-separate from host dependencies and from other checkouts. `pnpm dev:stop` stops only
-the current checkout and preserves its database files. `pnpm dev:logs` follows its logs.
+separate from host dependencies and from other checkouts. `bun run dev:stop` stops only
+the current checkout and preserves its database files. `bun run dev:logs` follows its logs.
 
-| Command            | Purpose                                                                             |
-| ------------------ | ----------------------------------------------------------------------------------- |
-| `pnpm check`       | Type check, lint including import boundaries, format check, unit/integration tests  |
-| `pnpm format`      | Format repository sources and docs                                                  |
-| `pnpm build`       | Build every frontend (and Vigla's service worker), the backend and migration runner |
-| `pnpm test:e2e`    | Browser checks, including two-player poker and Vortoj, against the current URL      |
-| `pnpm db:generate` | Generate SQL migrations for all databases; optionally pass an app ID                |
-| `pnpm db:migrate`  | Apply each database’s migrations under `DATA_DIRECTORY`                             |
+| Command               | Purpose                                                                             |
+| --------------------- | ----------------------------------------------------------------------------------- |
+| `bun run check`       | Type check, lint including import boundaries, format check, unit/integration tests  |
+| `bun run format`      | Format repository sources and docs                                                  |
+| `bun run build`       | Build every frontend (and Vigla's service worker), the backend and migration runner |
+| `bun run test:e2e`    | Browser checks, including two-player poker and Vortoj, against the current URL      |
+| `bun run db:generate` | Generate SQL migrations for all databases; optionally pass an app ID                |
+| `bun run db:migrate`  | Apply each database’s migrations under `DATA_DIRECTORY`                             |
 
-For browser tests, first run `pnpm exec playwright install chromium`, or use
-`PLAYWRIGHT_CHANNEL=chrome pnpm test:e2e` with installed Chrome. Set `TEST_BASE_URL`
+For browser tests, first run `bun x playwright install chromium`, or use
+`PLAYWRIGHT_CHANNEL=chrome bun run test:e2e` with installed Chrome. Set `TEST_BASE_URL`
 to test another running deployment. The GitHub workflow runs checks, builds the
 production image, and runs browser checks against that image using the production
 Compose migration gate and a disposable test database. The existing worktree identity
-tests remain part of `pnpm check`. `jdx/mise-action` installs and
-caches the Node and pnpm versions declared in `mise.toml`.
+tests remain part of `bun run check`. `jdx/mise-action` installs and
+caches the Bun version declared in `mise.toml`.
 Each PR update runs the workflow once. Push checks run only on `main`, including
 merges; a newer run cancels an unfinished run for the same PR or branch.
 
-Oxlint's custom boundary rule currently triggers an [upstream Linux allocator
-bug](https://github.com/oxc-project/oxc/issues/20331) on small Docker VMs. Run
-`pnpm check` on the host or a suitably provisioned CI runner; image builds run type
-checking and compilation separately. The rule is enforced by host/CI checks.
+`bun lint` reads `.oxlintrc.json`, including the custom boundary and anti-slop
+plugins; `bun fmt` and `bun check` replace oxfmt and `tsc`. These tools have no
+language servers.
 
 ## Test coverage
 
-`pnpm test` runs unit/integration tests without coverage. `pnpm test:coverage`
-runs the same suite with V8 coverage and writes an HTML report to
-`coverage/full/index.html`, LCOV to `coverage/full/lcov.info`, and totals to
-`coverage/full/coverage-summary.json`. `pnpm check` includes this coverage run;
-CI publishes the reports as the `vitest-coverage` artifact for 14 days, including
-reports produced when tests fail. CI also publishes readable coverage tables in the
-Actions job summary and updates two named PR views for each suite (Vitest and
-browser): `all` lists every reported file in a collapsed table; `changes` shows
-only files changed in the PR, expanded by default. Both sort files by lowest
-branch coverage first and link to source. The overall totals are identical between
-views: `file-coverage-mode` filters the file table, not the measured code or totals.
-Changed-file coverage is not coverage of only changed lines. Long lists of uncovered line links stay
-in the downloadable HTML reports so comments remain compact. Fork and Dependabot PRs use
-job summaries without comments because their tokens are read-only. Full HTML
-artifacts remain available for deeper inspection.
+`bun run test` runs unit/integration tests with `bun test`; tests import `vitest`,
+which Bun provides. `bun run test:coverage` writes Bun's line and function coverage to
+`coverage/full/lcov.info` and prints a text table. `bun run check` includes this run.
+CI publishes the report as the `unit-coverage` artifact for 14 days and shows the
+table in the Actions job summary.
 
-Coverage includes app, server, shared and tooling source files, including files
-never imported by tests. Test files and type declarations are excluded. These
-reports measure Vitest execution only; the separate Playwright reports do not
-contribute to these totals. Frontend views exercised only in Playwright therefore appear
-uncovered. Overall percentages remain informational; the changed-line gate below
-combines execution from both suites.
-
-`pnpm test:coverage:changed` runs the full suite and limits its report to files
-with staged or unstaged changes, under `coverage/changed/`. To compare with a
-branch or commit instead:
-
-```sh
-git fetch origin main
-pnpm test:coverage --coverage.changed=origin/main --coverage.reportsDirectory=coverage/changed
-```
-
-The reference must exist locally. For a PR, use its merge-base commit with the
-target branch to focus on the PR's changes. This is **whole-file coverage for
-changed files**, not a percentage for only added/modified lines. It also differs
-from `vitest --changed`, which selects related tests. The gate below uses
-[diff-cover](https://github.com/Bachmann1234/diff_cover) for exact changed-line
-coverage. Teamscale's historical test-gap analysis additionally tracks changes and
-test execution over time; that history is not collected here.
-
-See [Vitest coverage options](https://vitest.dev/config/coverage#coverage-changed).
+Bun coverage lists only files a test loads and has no branch data. The browser
+report covers frontend code loaded by Playwright. Overall percentages remain
+informational; the changed-line gate below combines both reports.
 
 ### Changed-line gate
 
@@ -127,18 +94,20 @@ required `foundation` check. Main pushes still run tests and reports; the PR gat
 is skipped because there is no PR target. A PR with no changed executable lines passes.
 
 The gate reads both full LCOV files. It counts a source line once and treats it as
-covered if **either** Vitest or Playwright executes it. This is one unified changed-line
+covered if **either** `bun test` or Playwright executes it. Source files that appear in
+neither report get a zero-hit report from `tooling/unloaded-coverage.py`, so their
+changed lines count as uncovered. This is one unified changed-line
 result, without averaging suite percentages or adding their hit counts. It does not
-combine branch/function/statement totals: V8 and compiled Solid instrumentation have
+combine function/statement totals: Bun and compiled Solid instrumentation have
 different locations and populations. Overall suite reports stay separate.
 
 Local verification (Python 3.11+ with venv/pip is required):
 
 ```sh
 git fetch origin main
-pnpm check
+bun run check
 # Generate fresh browser coverage against the instrumented stack as shown below.
-pnpm test:coverage:gate origin/main
+bun run test:coverage:gate origin/main
 ```
 
 Pass the actual target branch/ref for other PR bases. The local command includes
@@ -150,8 +119,8 @@ in `tooling/coverage-gate-requirements.txt`; Python is development-only.
 `coverage/patch/summary.txt` lists uncovered changed lines. Markdown and JSON details
 are beside it. CI publishes the unified result in the Actions job summary and retains
 the `changed-line-coverage` artifact for 14 days, including on threshold failure.
-The existing PR comments continue to show suite-specific `all` and `changes` views;
-the latter are whole changed files, not the gate's changed-line percentage.
+Browser coverage PR comments show `all` and `changes` views; the latter are whole
+changed files, not the gate's changed-line percentage.
 
 Fix a failing gate with tests that assert behavior and relevant failure/recovery
 paths. Do not lower the threshold or add source exclusions to bypass it without an
@@ -165,18 +134,18 @@ Functional and accessibility suites inherit explicit `retries: 0` and
 `failOnFlakyTests: true`. A failed attempt fails the run; do not enable reruns to
 mask flaky tests. Fix the underlying product or synchronization issue.
 
-The test image (`pnpm test:image`) includes Istanbul counters and frontend source
+The test image (`bun run test:image`) includes Istanbul counters and frontend source
 maps. Ordinary production image builds do not enable instrumentation. Start the
 test stack as usual, then run the browser coverage command against its URL:
 
 ```sh
-pnpm test:image
-pnpm test:stack
+bun run test:image
+bun run test:stack
 set -a
 . .local/test/browser.env
 set +a
-pnpm test:e2e:coverage
-pnpm test:stack:stop
+bun run test:e2e:coverage
+bun run test:stack:stop
 ```
 
 The report is `coverage/browser/index.html`, with `lcov.info`,
@@ -184,7 +153,7 @@ The report is `coverage/browser/index.html`, with `lcov.info`,
 `browser-coverage` artifact for 14 days, including reports from failed tests.
 Raw snapshots are isolated under ignored `.local/browser-coverage/` and cleared
 before each coverage run. Collect only one browser coverage run per checkout at a time.
-For a local host build, use `BROWSER_COVERAGE=1 pnpm build` before starting the
+For a local host build, use `BROWSER_COVERAGE=1 bun run build` before starting the
 bundled server. Coverage against a development server requires starting that server
 with `BROWSER_COVERAGE=1` too. Missing instrumentation causes report generation to fail.
 
@@ -198,15 +167,14 @@ navigation; the fixture captures the native storage methods before tests simulat
 storage failures.
 
 Browser percentages cover instrumented modules loaded by the suite. They do not
-include backend code or frontend modules never loaded by a page. Keep the broad
-Vitest report alongside this report to see source files without Vitest coverage;
-do not average the two percentages or compare their totals directly. Istanbul
+include backend code or frontend modules never loaded by a page. Do not average
+the browser and unit percentages or compare their totals directly. Istanbul
 instruments Solid's compiled output and remaps locations to TS/TSX; compiler-generated
 branches/functions can affect the reported counts.
 `unobserved-sources.json` lists candidate frontend source files absent from the browser
 report, including modules eliminated from frontend bundles or used only on the server.
 
-Both reports expose line, statement, function and branch coverage. Prioritize
+The browser report exposes line, statement, function and branch coverage. Prioritize
 branches for error handling and state transitions, functions for adapters never
 called, and lines/statements for locating missing execution. None measures every
 combination of boolean conditions, meaningful assertions, or all asynchronous
@@ -259,10 +227,12 @@ volume configuration.
 Only one backend instance is intended. SQLite files live on the server's local volume,
 never on a network filesystem or the repository bind mount.
 
-`pnpm db:generate vortoj` generates only the word-game migration history. Without
+`bun run db:generate vortoj` generates only the word-game migration history. Without
 an argument, it processes auth and every registered app. To migrate outside Docker,
-use `DATA_DIRECTORY=.local/data pnpm db:migrate`. Production includes the compiled
-SQLite native driver; development images include the tools needed to build it.
+use `DATA_DIRECTORY=.local/data bun run db:migrate`. Production runs one executable
+built with `bun build --compile --aot --trim`; it also runs migrations
+(`server migrate`) and the Compose healthcheck (`server healthcheck`). SQLite comes
+from Bun's built-in `bun:sqlite`, so no native driver is built.
 
 For a consistent backup across files, stop the stack before backing up the volume,
 and restore the files together. Do not copy only live `.sqlite` files and omit their
@@ -273,14 +243,14 @@ application data existed in the scaffold, so no data conversion is needed.
 For a local check of the production image:
 
 ```sh
-pnpm test:image
-pnpm test:stack
+bun run test:image
+bun run test:stack
 # Load the allocated test URL:
 set -a
 . .local/test/browser.env
 set +a
-pnpm test:e2e
-pnpm test:stack:stop
+bun run test:e2e
+bun run test:stack:stop
 ```
 
 Use the installed Playwright Chromium or add `PLAYWRIGHT_CHANNEL=chrome` for local
@@ -289,7 +259,7 @@ separately from development. `test:stack` starts the already-built image without
 source mount or dependency installation; successful migrations gate startup.
 `test:stack:logs` prints migration and application logs. `test:stack:stop` removes
 only this checkout's disposable test stack and its SQLite volume. Development data
-is preserved. Run `pnpm dev` when changing development tooling to verify startup
+is preserved. Run `bun run dev` when changing development tooling to verify startup
 and hot reload as well.
 
 Mailtrap delivery needs your credentials and a verified sender. Automated backups and

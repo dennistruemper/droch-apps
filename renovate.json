@@ -12,10 +12,10 @@
   "enabledManagers": ["npm", "bun", "mise", "dockerfile", "github-actions"],
   "packageRules": [
     {
-      "description": "Keep every Node pin and its types on the agreed Node 24 line.",
-      "matchPackageNames": ["node", "@types/node"],
+      "description": "Keep Node API types on the Node 24 line that Bun implements.",
+      "matchPackageNames": ["@types/node"],
       "allowedVersions": "/^24\\./",
-      "groupName": "Node 24 toolchain",
+      "groupName": "Node 24 types",
       "separateMajorMinor": false
     },
     {
