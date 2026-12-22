@@ -9,6 +9,7 @@ declare const Bun: {
   serve(options: {
     port: number;
     hostname: string;
+    idleTimeout?: number;
     fetch: (request: Request, server: BunServer) => Response | Promise<Response>;
   }): BunServer;
 };

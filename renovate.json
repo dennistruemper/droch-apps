@@ -19,15 +19,25 @@
       "separateMajorMinor": false
     },
     {
-      "description": "Keep Bun pins in mise, packageManager and the Docker image together on Bun 1.",
-      "matchPackageNames": ["bun", "oven/bun"],
-      "allowedVersions": "/^1\\./",
+      "description": "Update Bun pins with the packages tied to its embedded tools: bun-types describes the runtime and @oxlint/plugins must match the oxlint inside bun lint.",
+      "matchPackageNames": ["bun", "oven/bun", "bun-types", "@oxlint/plugins"],
       "groupName": "Bun toolchain",
       "separateMajorMinor": false
     },
     {
+      "description": "Stay on Bun 1.",
+      "matchPackageNames": ["bun", "oven/bun", "bun-types"],
+      "allowedVersions": "/^1\\./"
+    },
+    {
       "description": "Review Solid runtime, router and compiler integration together, including accepted prereleases.",
-      "matchPackageNames": ["solid-js", "@solidjs/web", "@solidjs/router", "@solidjs/vite-plugin"],
+      "matchPackageNames": [
+        "solid-js",
+        "@solidjs/web",
+        "@solidjs/router",
+        "@solidjs/vite-plugin",
+        "@solidjs/compiler"
+      ],
       "groupName": "Solid stack",
       "ignoreUnstable": false,
       "respectLatest": false,
@@ -35,7 +45,7 @@
     },
     {
       "description": "Preserve Solid 2 rather than upgrading its major automatically.",
-      "matchPackageNames": ["solid-js", "@solidjs/web", "@solidjs/router"],
+      "matchPackageNames": ["solid-js", "@solidjs/web", "@solidjs/router", "@solidjs/compiler"],
       "allowedVersions": "/^2\\./"
     },
     {
@@ -52,7 +62,7 @@
     },
     {
       "description": "A Bun bump changes runtime, TypeScript and every quality tool at once, so the owner approves it.",
-      "matchPackageNames": ["bun", "oven/bun"],
+      "matchPackageNames": ["bun", "oven/bun", "bun-types", "@oxlint/plugins"],
       "automerge": false
     }
   ],

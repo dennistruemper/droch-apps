@@ -1,4 +1,4 @@
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 /** In-memory CacheStorage with the members the worker uses. */
 function fakeCaches() {
@@ -56,6 +56,10 @@ beforeAll(async () => {
       listeners.set(type, listener),
   });
   await import("./sw.ts");
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 function lifecycle(type: "install" | "activate") {

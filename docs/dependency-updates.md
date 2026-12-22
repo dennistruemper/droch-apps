@@ -58,13 +58,16 @@ GitHub Actions schedule, or Coolify change is required for the hosted service.
   dependency handling. Native managers cover workspace npm dependencies and
   `bun.lock`, mise tools, Docker images and GitHub Actions.
 - Bun pins in mise, `packageManager` and the `oven/bun` Docker images are grouped and
-  restricted to Bun 1. Bun updates are never merged automatically: one bump changes
+  restricted to Bun 1. `bun-types` and `@oxlint/plugins` join that group: the first
+  describes the runtime, the second must match the oxlint version inside `bun lint`
+  (the `.oxlintrc.json` schema URL names it too). Bun updates are never merged automatically: one bump changes
   the runtime, TypeScript version and every quality tool, so the owner approves it.
   Update the versioned Unicorn rule catalog when `bun lint`'s registry changes.
   `@types/node` stays on the Node 24 line for Bun's Node-compatible APIs.
-- Solid runtime, web renderer, router and Vite plugin share an update PR. Their
+- Solid runtime, web renderer, router, Vite plugin and the compiler used by the
+  `bun test` preload share an update PR. Their
   accepted prereleases remain eligible even when npm's `latest` tag points to
-  another release line. Runtime/web/router stay on major 2; the compiler plugin
+  another release line. Runtime/web/router/compiler stay on major 2; the compiler plugin
   stays on major 3. These packages have different version numbers; CI must verify
   compatibility. Major changes require a policy edit.
 - Other major updates remain visible as manually reviewed PRs. Vulnerability-fix
