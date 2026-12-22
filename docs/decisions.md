@@ -3,6 +3,39 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## Bun toolchain and runtime — 2026-12-22
+
+The owner decided to move the whole toolchain and the production runtime to Bun 1.5.
+This replaces the earlier "pnpm and Node 24 LTS, not Bun" choice. The
+[migration plan](implementation-plan.md#bun-migration) lists the order of the work.
+
+- **Why:** Go was rejected in November because it added a second language and
+  duplicated domain code. Bun keeps TypeScript for frontend and backend, removes
+  several dependencies, and lowers resource use. Measurements and compatibility
+  findings are on the local `bun-eval/*` branches (`docs/bun-eval/*.md`).
+- **Runtime:** production runs as a `bun build --compile --aot --trim` executable.
+  The owner chose `--aot` for learning and lower resource use and accepts that it is
+  experimental in 1.5.0. Measured CPU is 0.41–0.57× the Node baseline, with 6–25 MiB
+  of heap after load. The Playwright suite against the built production container
+  is the accepted safety net for runtime regressions.
+- **Package manager:** `bun install` replaces pnpm. `minimumReleaseAge` applies when a
+  version is resolved. A version must already be three days old before it can enter
+  `bun.lock`, so the lack of a re-check on frozen installs is accepted. CI fails when
+  `bun pm untrusted` lists blocked lifecycle scripts, so `trustedDependencies` stays
+  an explicit allowlist like pnpm's `allowBuilds`.
+- **Quality tools:** `bun fmt` replaces oxfmt, `bun lint` replaces the Oxlint CLI,
+  `bun check` replaces `tsc`, and `bun test` replaces Vitest. The existing
+  `.oxlintrc.json` and plugins remain the lint configuration.
+- **Accepted tradeoffs:**
+  - One Bun release changes runtime, TypeScript version and all quality tools together.
+  - Bun's tools have no language servers. Claude writes the code, so no editor
+    integration is required.
+  - Bun coverage has no branch data. A coverage test that imports every source
+    module keeps untested files visible to the changed-line gate.
+  - `bun --watch` in the Colima dev container may miss host edits. Restarting the
+    dev server is the fallback until a better solution exists.
+  - Playwright runs under Bun; Vite and drizzle-kit stay as libraries.
+
 ## Privacy policy — 2026-12-14
 
 Publish one German privacy policy for all apps at `/datenschutz/`, served by the
@@ -263,7 +296,7 @@ in the implementation plan.
 | Solid 2 without SolidStart                    | Interactive apps; Solid 2 prerelease risk is accepted. Landing pages can use another technology later.           |
 | Paths on one origin                           | New apps require no additional DNS or Coolify routing configuration.                                             |
 | One package per app                           | Earlier contract/domain/server packages per app were excessive. Internal modules are folders with explicit APIs. |
-| pnpm and Node 24 LTS                          | Preferred over Bun for package management and runtime.                                                           |
+| pnpm and Node 24 LTS                          | Superseded 2026-12-22: moving to Bun 1.5 for toolchain and runtime (see "Bun toolchain and runtime").            |
 | Drizzle and SQLite                            | Drizzle retained; SQLite files per app and shared auth replace the initial PostgreSQL schema plan.               |
 | Custom authentication                         | User prefers a focused implementation over Better Auth. Passwords and password hashes are excluded.              |
 | Email code or link through Mailtrap           | Email-based account access; email codes are the current baseline.                                                |
