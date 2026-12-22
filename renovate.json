@@ -26,12 +26,6 @@
       "separateMajorMinor": false
     },
     {
-      "description": "The JS plugin API and Oxlint must share an exact version.",
-      "matchPackageNames": ["oxlint", "@oxlint/plugins"],
-      "groupName": "Oxlint and plugins",
-      "separateMajorMinor": false
-    },
-    {
       "description": "Review Solid runtime, router and compiler integration together, including accepted prereleases.",
       "matchPackageNames": ["solid-js", "@solidjs/web", "@solidjs/router", "@solidjs/vite-plugin"],
       "groupName": "Solid stack",

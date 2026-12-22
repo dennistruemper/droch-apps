@@ -112,11 +112,10 @@ describe("module boundaries", () => {
     const file = resolve(directory, "invalid.ts");
     writeFileSync(file, source);
 
-    const result = spawnSync(
-      resolve(root, "node_modules/.bin/oxlint"),
-      ["--threads=1", "--format", "json", file],
-      { cwd: root, encoding: "utf8" },
-    );
+    const result = spawnSync("bun", ["lint", "--no-script", "--format", "json", file], {
+      cwd: root,
+      encoding: "utf8",
+    });
 
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(1);
