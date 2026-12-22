@@ -27,3 +27,12 @@ ignorePatterns = [
   "coverage/**",
   "apps/vigla/docs/dummy/index.html",
 ]
+
+[test]
+# Compile Solid JSX like @solidjs/vite-plugin does for server-side tests.
+preload = ["./tooling/bun/solid-preload.ts"]
+pathIgnorePatterns = ["e2e/**", ".local/**", "**/node_modules/**", "**/dist/**"]
+coverageSkipTestFiles = true
+coveragePathIgnorePatterns = ["tooling/bun/**", "**/*.d.ts", "**/node_modules/**"]
+coverageReporter = ["text", "lcov"]
+coverageDir = "coverage/full"
