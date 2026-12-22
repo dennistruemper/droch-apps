@@ -15,15 +15,15 @@ See [decisions](decisions.md) for fixed choices versus proposed defaults.
 
 | Area         | Target                                                     |
 | ------------ | ---------------------------------------------------------- |
-| Tools        | mise, Node 24 LTS, pnpm workspaces                         |
+| Tools        | mise, Bun 1.5 (runtime, package manager, workspaces)       |
 | Frontend     | Solid 2, Vite, official Solid 2 plugin, Solid Router 2     |
 | Styling      | Drochsign plus app themes and small app-specific CSS       |
-| Backend      | Hono on Node, one modular server                           |
+| Backend      | Hono on Bun, one modular server as an AOT executable       |
 | Contracts    | Valibot schemas and inferred TypeScript types              |
 | Persistence  | SQLite per app/auth, Drizzle, per-file SQL migrations      |
 | Accounts     | Custom email-code auth, Mailtrap, database-backed sessions |
 | Live updates | HTTP commands and SSE                                      |
-| Quality      | Strict TypeScript, Oxlint, Oxfmt, Vitest, Playwright       |
+| Quality      | Strict TypeScript, bun check/lint/fmt/test, Playwright     |
 | Deployment   | Docker Compose in Coolify                                  |
 
 [Renovate](dependency-updates.md) proposes updates for dependencies, mise
@@ -32,38 +32,39 @@ tools, Docker images and GitHub Actions. Its repository policy is in
 all day, every day; automatic merges are limited to 01:00–04:59 Europe/Berlin
 to reduce deployment disruption. Renovate supports only whole-hour windows, so
 this stays within the requested 05:30 cutoff. Routine updates wait
-three days, with a matching pnpm resolution cooldown for direct and transitive
+three days, with a matching Bun `minimumReleaseAge` for direct and transitive
 packages. Renovate requires release timestamps; vulnerability-fix PRs bypass its
-delay, while pnpm still enforces the repository installation policy. Renovate
+delay, while Bun still enforces the age when a version is resolved. Renovate
 squash-merges stable patch/minor updates after passing checks and rebasing onto
-current `main`; major, prerelease/pre-1.0 and vulnerability updates stay manual.
+current `main`; major, prerelease/pre-1.0, vulnerability and Bun updates stay manual.
 It does not enable GitHub-wide auto-merge.
 
-Vitest uses the matching V8 coverage provider. `pnpm check` collects unit/integration
-coverage for all app, server, shared and tooling sources, including unimported
-files; tests and declarations are excluded. HTML, LCOV and JSON totals are generated
-under ignored `coverage/full/` and retained as a CI artifact. A separate changed-file report is available under `coverage/changed/`;
-it does not measure only the changed lines or track historical test gaps.
+`bun test` collects unit/integration line and function coverage for files that tests
+load; tests and declarations are excluded. LCOV is written under ignored
+`coverage/full/` and retained as a CI artifact, and the text table is shown in the
+job summary. Bun has no branch coverage and no option to include unloaded files.
 
 The test image enables Istanbul instrumentation and frontend source maps through
 the `BROWSER_COVERAGE=1` build argument. Ordinary production builds leave this off.
 Playwright's shared fixture collects counters before navigation/reload and closure,
 and on pagehide for page-initiated navigation. It includes explicitly created
 multiplayer contexts. Source-mapped browser HTML, LCOV and JSON reports live under
-`coverage/browser/` and are published by the browser test job. Browser and Vitest reports
+`coverage/browser/` and are published by the browser test job. Browser and unit reports
 remain separate: their instrumentation and measured source populations differ.
-The pinned Vitest coverage report action renders both Istanbul-format datasets as
-Actions summaries and updates two named PR comments per suite: a collapsed `all`
+The pinned Vitest coverage report action renders the browser Istanbul dataset as an
+Actions summary and updates two named PR comments: a collapsed `all`
 file table and an expanded `changes` file table. Both reuse the same reports and
 overall totals; filtering file details does not calculate changed-line coverage.
-The report-producing jobs request pull-request write permission; fork and Dependabot runs publish summaries
+The browser job requests pull-request write permission; fork and Dependabot runs publish summaries
 without comments. Per-file details are ordered by branch coverage;
 long uncovered-line lists are omitted from comments.
 
-PRs additionally run `pnpm test:coverage:gate <target-sha>` within the required
+PRs additionally run `bun run test:coverage:gate <target-sha>` within the required
 `foundation` gate, through a separate changed-line coverage job. Pinned,
-hash-verified diff-cover combines line hits from the full Vitest and browser LCOV reports and requires 90% of added/modified executable lines
+hash-verified diff-cover combines line hits from the unit and browser LCOV reports and requires 90% of added/modified executable lines
 against the target merge base. Full checkout history makes that comparison available.
+Source files absent from both reports get zero-hit lines from
+`tooling/unloaded-coverage.py`, as Vitest's all-files mode did before.
 A line covered by either suite counts once; suite-specific statement/function/branch
 reports stay separate. Missing inputs and tool failures block CI. The unified patch
 result is published in the job summary and `coverage/patch/` artifact; main pushes
@@ -71,14 +72,14 @@ skip this PR-only comparison. Python 3.11+ is a development/CI dependency only, 
 its isolated environment under `.local/coverage-gate/`. Agent obligations and the
 no-bypass policy are in `AGENTS.md`; local commands are in README.
 
-Exact versions are pinned in manifests and the lockfile. Node 24.21.0 and pnpm
-11.25.0 are pinned in mise and Docker. CI uses `jdx/mise-action` to install both
-tools from `mise.toml` and add them to PATH.
+Exact versions are pinned in manifests and the lockfile. Bun 1.5.0 is pinned in
+mise and the Docker images. CI uses `jdx/mise-action` to install it from `mise.toml`
+and add it to PATH.
 Solid 2.0.0-rc.13, its official plugin, and Router 2 compile and run together.
 Compilation and type checking are separate; deployment verification requires both.
 
 Accessibility checks use pinned `@axe-core/playwright` through the dedicated
-`pnpm test:a11y` command and `playwright.a11y.config.ts`. Scans cover WCAG A/AA
+`bun run test:a11y` command and `playwright.a11y.config.ts`. Scans cover WCAG A/AA
 rules through 2.2 plus separately identifiable best-practice rules, with light/dark
 desktop and light mobile profiles. Raw axe results and violation screenshots are
 attached to the Playwright HTML report. The ordinary browser suite excludes this
@@ -99,28 +100,26 @@ checks; [the full rule policy](unicorn-lint-policy.md) records every enabled,
 disabled and unavailable rule at the pinned versions. No ESLint engine or runtime
 dependency is added.
 
-Host/CI `pnpm check` enforces the custom Oxlint boundary rule and its rejection
-fixtures. Oxlint also loads the vendored anti-slop plugin from
+`bun run check` enforces the custom boundary rule and its rejection fixtures.
+`bun lint` reads `.oxlintrc.json` and also loads the vendored anti-slop plugin from
 `tools/oxlint/anti-slop/`, with nine selected generic rules enabled as errors. The selection preserves
 discriminated unions, immutable object construction, and explicit parsing
 boundaries; see the anti-slop decision for the enabled rules. Its source, licenses, and revision
 are recorded there; lint and formatting exclude the upstream snapshot and agent
-assets. `oxlint` and `@oxlint/plugins` share the exact version 1.94.0. Type-aware linting
-is enabled in the root Oxlint configuration using pinned
-`oxlint-tsgolint` 7.0.2007. Selected equality, binding, type-import, TypeScript
+assets. `@oxlint/plugins` provides the plugin helper API. Type-aware rules run in
+`bun lint` itself. Selected equality, binding, type-import, TypeScript
 suppression, union-exhaustiveness, and promise rules extend the correctness
-category. Vitest checks are scoped to `*.test.ts`, including focused/duplicate
-test detection and the plugin's correctness defaults. Existing `pnpm lint` and
-CI `pnpm check` commands load this configuration automatically. The image build runs type checking and compilation. Oxlint JS plugins
-hit [a Linux allocator bug](https://github.com/oxc-project/oxc/issues/20331) on the
-small local Docker VM; do not remove boundary enforcement to work around it.
+category. Vitest-style checks are scoped to `*.test.ts`, including focused/duplicate
+test detection and the plugin's correctness defaults. The image build runs type
+checking and compilation. `bun lint` passed repeated default-thread runs in a
+2-CPU Linux container, so the Oxlint allocator workaround (oxc#20331) is gone.
 
-Docker fetches dependencies in a lockfile/workspace-configuration layer before copying
-source files, then installs with `--prefer-offline --frozen-lockfile`. Cached packages
-are reused, while missing registry metadata can be fetched for supply-chain policy
-verification. Files are created as the non-root user instead
-of recursively changing ownership after installation. The fetched store stays in
-build/development layers and is excluded from the production image.
+Docker copies only the workspace manifests, `bun.lock` and `bunfig.toml` into the
+dependency layer, so adding an app needs no Dockerfile change, then installs with
+`bun install --frozen-lockfile --backend=hardlink`. Files are created as the
+non-root `bun` user. The production stage is `debian:trixie-slim` with the compiled
+server executable, frontend assets and migrations; it contains no runtime,
+`node_modules` or package cache.
 
 CI exposes type checking, lint/boundaries, formatting, unit/integration coverage,
 image building, functional browser coverage, accessibility and changed-line coverage
@@ -130,13 +129,13 @@ The instrumented production image is built once and transferred as a one-day art
 to both browser jobs. The image job uses Docker directly; its build stage installs
 the pinned project tools and dependencies. Each browser runner installs Chromium
 while downloading the image, then starts its own Compose migration gate and disposable stack, retagging the image for its checkout identity.
-`pnpm test:stack` publishes an allocated loopback port with a distinct per-checkout
+`bun run test:stack` publishes an allocated loopback port with a distinct per-checkout
 project, cookie and disposable SQLite volume; cleanup does not affect development
 stacks. Worktree identity coverage remains in the ordinary unit tests.
 
-The PR-only changed-line job downloads the Vitest and browser artifacts from the
+The PR-only changed-line job downloads the unit and browser artifacts from the
 same workflow run, including after test failures when reports exist. It runs the
-shell/Python gate directly without installing Node or workspace dependencies.
+shell/Python gate directly without installing Bun or workspace dependencies.
 Missing inputs fail the gate. The final `foundation` job always runs, writes a compact result table,
 and fails on any failed, cancelled or unexpectedly skipped dependency. Only the
 changed-line job may skip on main pushes. This keeps branch protection tied to the
@@ -228,11 +227,11 @@ first screen. A new app needs the link, and new personal data, cookies or browse
 storage need a matching update of the policy text.
 
 An app definition may name a `serviceWorker` entry (Vigla does). After that app's Vite
-build, `tooling/build.ts` bundles it with esbuild through `tooling/service-worker.ts`
+build, `tooling/build.ts` bundles it with `Bun.build` through `tooling/service-worker.ts`
 into `dist/client/<app>/sw.js`, with the build ID and the list of built files to
 precache. The worker's scope is the app's prefix; it never intercepts `/api/*` or
 sibling apps. Workers register only in production builds, so offline behaviour is
-tested against `pnpm test:stack`.
+tested against `bun run test:stack`.
 
 ## Response security headers
 
@@ -279,8 +278,8 @@ event streams as well as commands.
 One backend process owns `auth.sqlite` and each persisted app's `<app>.sqlite` under
 `DATA_DIRECTORY`. Every persisted app and auth owns its table declarations, queries, and
 migration history (`migrations/<id>/`). Shared database infrastructure opens files
-through better-sqlite3/Drizzle, enables WAL and foreign keys, sets a busy timeout,
-and applies migrations. Native-driver binaries are built for the image platform.
+through `bun:sqlite`/Drizzle, enables WAL and foreign keys, sets a busy timeout,
+and applies migrations. Bun bundles SQLite, so no native driver is built.
 Auth owns users, verification codes, and sessions. App-specific table ownership
 is documented in each app's architecture.
 
@@ -459,7 +458,8 @@ prints its URL. Local runtime settings are ignored, never committed.
   because cookies are not port-scoped.
 - Pass the runtime origin into auth and development proxy/HMR configuration.
 - App frontends reload through Vite middleware on the backend port; backend
-  imports are watched by tsx. Polling supports Docker bind mounts on macOS.
+  imports are watched by `bun --watch`. Vite polls for Docker bind mounts on macOS;
+  Bun's watcher may miss host edits there, so restart the dev server if it is stale.
 - Stop commands affect only the current checkout and preserve its database.
 
 Use the same migrations and database conventions locally and in production. The

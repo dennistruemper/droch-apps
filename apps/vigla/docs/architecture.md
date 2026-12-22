@@ -473,7 +473,7 @@ block the deletion.
 | `tooling/build.ts`, `tooling/service-worker.ts` | The optional service-worker build step (see [PWA](#pwa)).                  |
 | `shared/src/account/`                           | The shared sign-in flow and the sign-out notice across apps.               |
 | `shared/src/auth/`                              | `renew`, the opt-in sliding session renewal that Vigla's sync calls.       |
-| `migrations/vigla/`                             | Generated with `pnpm db:generate vigla`, plus the immutability trigger.    |
+| `migrations/vigla/`                             | Generated with `bun run db:generate vigla`, plus the immutability trigger. |
 | `e2e/vigla.spec.ts`, `e2e/accessibility/`       | Browser flows and the accessibility audit (see [Tests](#tests)).           |
 
 ## Tests
