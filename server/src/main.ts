@@ -1,6 +1,5 @@
-import { createServer } from "node:http";
+import type { Server } from "node:http";
 import type { ViteDevServer } from "vite";
-import { getRequestListener } from "@hono/node-server";
 import { createAuthService, createAuthRoutes, testAccountDomain } from "@repo/shared/auth";
 import { createMailSender, createTestMailSender, skipDomains } from "@repo/shared/mail";
 import { connectDatabase } from "@repo/shared/database";
@@ -24,9 +23,13 @@ const development =
   process.env.DROCH_BUILD !== "production" && configuration.NODE_ENV === "development";
 
 const developmentServers = new Map<string, ViteDevServer>();
-const server = createServer();
 
-if (development) {
+// Vite's middleware needs node:http, so development keeps it; production uses Bun.serve.
+const developmentServer: Server | null = development
+  ? (await import("node:http")).createServer()
+  : null;
+
+if (developmentServer) {
   const { createServer: createViteServer } = await import("vite");
   const { frontendConfig } = await import("../../tooling/frontend.ts");
   const path = await import("node:path");
@@ -40,7 +43,7 @@ if (development) {
         fs: { allow: [root] },
         watch: { usePolling: true, interval: 500 },
         hmr: {
-          server,
+          server: developmentServer,
           path: `/${application.id}/hmr`,
           clientPort: new URL(configuration.APP_ORIGIN).port
             ? Number(new URL(configuration.APP_ORIGIN).port)
@@ -150,24 +153,52 @@ const app = createApplication({
   contentSecurityPolicy: !development,
 });
 
-const listener = getRequestListener(app.fetch);
+let stopServer: (force: boolean) => Promise<void>;
 
-server.on("request", (request, response) => {
-  const originalUrl = request.url;
-  const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-  const vite = [...developmentServers].find(([id]) => pathname.startsWith(`/${id}/`))?.[1];
+if (developmentServer) {
+  const { getRequestListener } = await import("@hono/node-server");
+  const listener = getRequestListener(app.fetch);
 
-  if (vite)
-    vite.middlewares(request, response, () => {
-      request.url = originalUrl;
-      void listener(request, response);
-    });
-  else void listener(request, response);
-});
+  developmentServer.on("request", (request, response) => {
+    const originalUrl = request.url;
+    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
+    const vite = [...developmentServers].find(([id]) => pathname.startsWith(`/${id}/`))?.[1];
 
-server.listen(configuration.PORT, "0.0.0.0", () => {
-  console.log(`Droch apps listening on ${configuration.APP_ORIGIN}`);
-});
+    if (vite)
+      vite.middlewares(request, response, () => {
+        request.url = originalUrl;
+        void listener(request, response);
+      });
+    else void listener(request, response);
+  });
+
+  developmentServer.listen(configuration.PORT, "0.0.0.0");
+
+  stopServer = async (force) => {
+    if (force) developmentServer.closeAllConnections();
+    else {
+      await Promise.all([...developmentServers.values()].map((vite) => vite.close()));
+      await new Promise<void>((resolveClose) => developmentServer.close(() => resolveClose()));
+    }
+  };
+} else {
+  const server = Bun.serve({
+    port: configuration.PORT,
+    hostname: "0.0.0.0",
+    async fetch(request, server) {
+      const response = await app.fetch(request);
+
+      // Bun closes idle sockets after 10 s; event streams stay open between heartbeats.
+      if (response.headers.get("content-type") === "text/event-stream") server.timeout(request, 0);
+
+      return response;
+    },
+  });
+
+  stopServer = (force) => server.stop(force);
+}
+
+console.log(`Droch apps listening on ${configuration.APP_ORIGIN}`);
 
 let stopping = false;
 
@@ -176,13 +207,10 @@ async function shutdown() {
   stopping = true;
   await Promise.all([...cleanupHandlers].map(async (cleanup) => cleanup()));
 
-  const deadline = setTimeout(() => {
-    server.closeAllConnections();
-  }, 5000);
+  const deadline = setTimeout(() => void stopServer(true), 5000);
 
   deadline.unref();
-  await Promise.all([...developmentServers.values()].map((vite) => vite.close()));
-  await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+  await stopServer(false);
   clearTimeout(deadline);
 
   for (const { connection } of databases) connection.close();

@@ -93,7 +93,8 @@ export function checkImport(filename, specifier) {
 
   if (
     browser &&
-    (/^node:/.test(specifier) ||
+    (/^(node|bun):/.test(specifier) ||
+      specifier === "bun" ||
       builtinModules.includes(specifier) ||
       /^(pg|better-sqlite3|drizzle-orm|hono|@hono\/node-server|playwright|playwright-core|@playwright\/test)(\/|$)/.test(
         specifier,

@@ -1,30 +1,13 @@
-// Minimal typing for Bun.build. Global @types/bun replaces the DOM fetch type and
-// breaks unrelated tests, so tooling reads the runtime API through this shape.
-type BuildPlugin = {
-  name: string;
-  setup(builder: {
-    onResolve(
-      options: { filter: RegExp },
-      callback: (args: {
-        path: string;
-        importer: string;
-      }) => { path: string; external: boolean } | undefined,
-    ): void;
-  }): void;
-};
-
-export type BunBuildOptions = {
+// The Bun.build subset tooling uses. Bun's global types would replace the DOM
+// fetch types that client code and tests rely on.
+type BunBuildOptions = {
   entrypoints: string[];
   outdir: string;
-  root?: string;
   naming?: string;
-  target: "node" | "browser";
+  target: "node" | "browser" | "bun";
   format: "esm" | "iife";
   minify?: boolean;
-  sourcemap?: "linked" | "none";
   define?: Record<string, string>;
-  external?: string[];
-  plugins?: BuildPlugin[];
 };
 
 type BunRuntime = {

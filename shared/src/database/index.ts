@@ -1,7 +1,8 @@
-import Database from "better-sqlite3";
+/// <reference types="bun-types/sqlite" />
+import { Database } from "bun:sqlite";
 import * as v from "valibot";
-import { drizzle } from "drizzle-orm/better-sqlite3";
-import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { drizzle } from "drizzle-orm/bun-sqlite";
+import { migrate } from "drizzle-orm/bun-sqlite/migrator";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -16,23 +17,22 @@ export function connectDatabase(
   if (!options.mustExist) mkdirSync(directory, { recursive: true, mode: 0o700 });
 
   const client = new Database(resolve(directory, `${id}.sqlite`), {
-    fileMustExist: options.mustExist ?? false,
-    timeout: 5000,
-    ...(process.env.DROCH_BUILD === "production"
-      ? { nativeBinding: resolve(process.cwd(), "dist/native/better_sqlite3.node") }
-      : {}),
+    create: !options.mustExist,
+    readwrite: true,
+    strict: true,
   });
 
   try {
-    client.pragma("journal_mode = WAL");
-    client.pragma("foreign_keys = ON");
-    client.pragma("synchronous = FULL");
+    client.exec("PRAGMA busy_timeout = 5000");
+    client.exec("PRAGMA journal_mode = WAL");
+    client.exec("PRAGMA foreign_keys = ON");
+    client.exec("PRAGMA synchronous = FULL");
   } catch (error) {
     client.close();
     throw error;
   }
 
-  const db = drizzle(client);
+  const db = drizzle({ client });
 
   return {
     db,

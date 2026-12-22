@@ -107,7 +107,7 @@ if (command === "up") {
             command: [
               "sh",
               "-c",
-              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run dev:server'",
+              "chown -R bun:bun /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u bun -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run dev:server'",
             ],
             environment: {
               NODE_ENV: "development",
@@ -120,7 +120,7 @@ if (command === "up") {
             command: [
               "sh",
               "-c",
-              "chown -R node:node /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u node -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run db:migrate'",
+              "chown -R bun:bun /data /workspace/node_modules /workspace/server/node_modules /workspace/shared/node_modules /workspace/apps/*/node_modules && runuser -u bun -- sh -c 'bun install --frozen-lockfile --cache-dir /bun/cache && bun run db:migrate'",
             ],
           },
         },

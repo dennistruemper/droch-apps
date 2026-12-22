@@ -20,7 +20,6 @@
   },
   "dependencies": {
     "@solidjs/web": "2.0.5",
-    "better-sqlite3": "13.2.0",
     "drizzle-orm": "0.45.4",
     "hono": "5.0.3",
     "solid-js": "2.0.5",
