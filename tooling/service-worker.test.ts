@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { runInNewContext } from "node:vm";
-import { buildServiceWorker } from "./service-worker.ts";
+import { assertServiceWorkerSyntax, buildServiceWorker } from "./service-worker.ts";
 
 let root: string;
 
@@ -12,6 +12,13 @@ beforeAll(async () => {
   const out = resolve(root, "dist/client/demo");
   await mkdir(resolve(out, "assets"), { recursive: true });
   await mkdir(resolve(root, "apps/demo/src"), { recursive: true });
+  await mkdir(resolve(root, "dist/client/modern"), { recursive: true });
+  await mkdir(resolve(root, "apps/modern/src"), { recursive: true });
+  // ES2024's regex set notation would need rewriting for older browsers.
+  await writeFile(
+    resolve(root, "apps/modern/src/sw.ts"),
+    `(globalThis as Record<string, unknown>).letter = /[\\p{L}--[a-z]]/v.test("A");`,
+  );
   await writeFile(resolve(out, "index.html"), "<p>demo</p>");
   await writeFile(resolve(out, "assets/app-1.js"), "");
   await writeFile(resolve(out, "assets/app-1.js.map"), "{}");
@@ -45,5 +52,23 @@ describe("service worker build step", () => {
     const scope: { result?: unknown } = {};
     runInNewContext(script, scope);
     expect(scope.result).toEqual(["b7", precache]);
+  });
+
+  it("fails the build when the bundled worker needs syntax newer than ES2023", async () => {
+    await expect(
+      buildServiceWorker({ root, appId: "modern", entry: "src/sw.ts", buildId: "b8" }),
+    ).rejects.toThrow("uses syntax newer than es2023");
+  });
+
+  it("accepts ES2023 syntax and rejects explicit resource management", async () => {
+    await expect(
+      assertServiceWorkerSyntax(
+        "class C { #x = [3, 1].toSorted(); static {} } console.log(new C()?.x ?? 0);",
+        "sw.js",
+      ),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertServiceWorkerSyntax("{ using x = { [Symbol.dispose]() {} }; }", "sw.js"),
+    ).rejects.toThrow("uses syntax newer than es2023");
   });
 });
