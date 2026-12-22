@@ -8,7 +8,10 @@ to understand the intended order of work.
 
 - TypeScript for frontend, backend, contracts, and game rules.
 - Solid 2, without SolidStart. Its release candidate is an accepted choice.
-- Node 24 LTS, pnpm, and mise for tool versions. Do not switch to Bun.
+- mise for tool versions. The project is migrating from Node 24 LTS and pnpm to
+  Bun 1.5 for the toolchain and runtime; follow the
+  [Bun migration plan](docs/implementation-plan.md#bun-migration). Until a phase
+  lands, use the tools that are currently in place.
 - One workspace package per app; use folders for internal modularity.
 - One shared backend and path-based app URLs on one origin.
 - Adding an app must not require DNS or Coolify configuration changes.
