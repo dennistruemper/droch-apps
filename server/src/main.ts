@@ -173,7 +173,9 @@ if (developmentServer) {
     else void listener(request, response);
   });
 
-  developmentServer.listen(configuration.PORT, "0.0.0.0");
+  developmentServer.listen(configuration.PORT, "0.0.0.0", () =>
+    console.log(`Droch apps listening on ${configuration.APP_ORIGIN}`),
+  );
 
   stopServer = async (force) => {
     if (force) developmentServer.closeAllConnections();
@@ -186,19 +188,19 @@ if (developmentServer) {
   const server = Bun.serve({
     port: configuration.PORT,
     hostname: "0.0.0.0",
+    // Bun closes sockets after 10 s without data by default, which would cut off
+    // slow handlers such as a delayed mail send. Event streams disable it per request.
+    idleTimeout: 30,
     fetch: bunRequestHandler(app.fetch),
   });
 
   stopServer = (force) => server.stop(force);
+  console.log(`Droch apps listening on ${configuration.APP_ORIGIN}`);
 }
 
-console.log(`Droch apps listening on ${configuration.APP_ORIGIN}`);
-
-let stopping = false;
+let shutdownPromise: Promise<void> | undefined;
 
 async function shutdown() {
-  if (stopping) return;
-  stopping = true;
   await Promise.all([...cleanupHandlers].map(async (cleanup) => cleanup()));
 
   const deadline = setTimeout(() => void stopServer(true), 5000);
@@ -211,10 +213,12 @@ async function shutdown() {
 }
 
 // Bun's watch mode keeps the process alive after the event loop drains.
-process.on("SIGTERM", () => {
-  void shutdown().then(() => process.exit(0));
-});
+// Repeated signals wait for the first graceful shutdown instead of exiting early.
+function exitAfterShutdown() {
+  shutdownPromise ??= shutdown();
+  void shutdownPromise.then(() => process.exit(0));
+}
 
-process.on("SIGINT", () => {
-  void shutdown().then(() => process.exit(0));
-});
+process.on("SIGTERM", exitAfterShutdown);
+
+process.on("SIGINT", exitAfterShutdown);
