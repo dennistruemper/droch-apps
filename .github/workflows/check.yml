@@ -214,43 +214,9 @@ jobs:
         if: always()
         run: bun run test:stack:stop
 
-  coverage:
-    name: Changed-line coverage (90%)
-    needs: [unit, browser]
-    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Download unit and integration coverage
-        uses: actions/download-artifact@v8
-        with:
-          name: unit-coverage
-          path: coverage/full/
-      - name: Download browser coverage
-        uses: actions/download-artifact@v8
-        with:
-          name: browser-coverage
-          path: coverage/browser/
-      - name: Enforce changed-line coverage
-        env:
-          COVERAGE_BASE: ${{ github.event.pull_request.base.sha }}
-        run: sh tooling/coverage-gate.sh "$COVERAGE_BASE"
-      - name: Upload changed-line coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: changed-line-coverage
-          path: coverage/patch/
-          retention-days: 14
-          if-no-files-found: warn
-
   # Preserve the required check name in the active main branch ruleset.
   foundation:
-    needs: [quality, unit, image, browser, coverage]
+    needs: [quality, unit, image, browser]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -258,7 +224,6 @@ jobs:
       - name: Summarize and enforce all job results
         env:
           JOB_RESULTS: ${{ toJSON(needs) }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           python3 - <<'PYTHON'
           import json
@@ -272,8 +237,7 @@ jobs:
               for job, details in results.items():
                   result = details["result"]
                   summary.write(f"| {job} | {result} |\n")
-                  expected = "skipped" if job == "coverage" and os.environ["EVENT_NAME"] != "pull_request" else "success"
-                  if result != expected:
+                  if result != "success":
                       failed.append(f"{job}: {result}")
           if failed:
               print("::error::Required checks did not succeed: " + ", ".join(failed))

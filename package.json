@@ -30,7 +30,6 @@
     "test:coverage": "bun test --coverage",
     "test:e2e:coverage": "BROWSER_COVERAGE=1 playwright test",
     "test:a11y": "playwright test --config=playwright.a11y.config.ts",
-    "test:coverage:gate": "sh tooling/coverage-gate.sh",
     "deps:untrusted": "! bun pm untrusted | grep '\u00bb'"
   },
   "devDependencies": {

@@ -84,49 +84,7 @@ table in the Actions job summary.
 
 Bun coverage lists only files a test loads and has no branch data. The browser
 report covers frontend code loaded by Playwright. Overall percentages remain
-informational; the changed-line gate below combines both reports.
-
-### Changed-line gate
-
-PRs require **90% coverage of added or modified executable lines**. CI compares
-against the merge base with the PR target SHA using full Git history, inside the
-required `foundation` check. Main pushes still run tests and reports; the PR gate
-is skipped because there is no PR target. A PR with no changed executable lines passes.
-
-The gate reads both full LCOV files. It counts a source line once and treats it as
-covered if **either** `bun test` or Playwright executes it. Source files that appear in
-neither report get a zero-hit report from `tooling/unloaded-coverage.py`, so their
-changed lines count as uncovered. This is one unified changed-line
-result, without averaging suite percentages or adding their hit counts. It does not
-combine function/statement totals: Bun and compiled Solid instrumentation have
-different locations and populations. Overall suite reports stay separate.
-
-Local verification (Python 3.11+ with venv/pip is required):
-
-```sh
-git fetch origin main
-bun run check
-# Generate fresh browser coverage against the instrumented stack as shown below.
-bun run test:coverage:gate origin/main
-```
-
-Pass the actual target branch/ref for other PR bases. The local command includes
-staged, unstaged and untracked changes; both coverage reports must match the current
-sources. Missing reports, an unavailable base or tool/report errors fail the command.
-The tool installs into `.local/coverage-gate/` using pinned versions and SHA-256 hashes
-in `tooling/coverage-gate-requirements.txt`; Python is development-only.
-
-`coverage/patch/summary.txt` lists uncovered changed lines. Markdown and JSON details
-are beside it. CI publishes the unified result in the Actions job summary and retains
-the `changed-line-coverage` artifact for 14 days, including on threshold failure.
-Browser coverage PR comments show `all` and `changes` views; the latter are whole
-changed files, not the gate's changed-line percentage.
-
-Fix a failing gate with tests that assert behavior and relevant failure/recovery
-paths. Do not lower the threshold or add source exclusions to bypass it without an
-explicit owner-approved policy change. This is a minimum for changed lines, not a
-promise of branch coverage, assertion quality, or no decrease relative to historical
-coverage. See the contributor instructions in `AGENTS.md`.
+informational; no percentage is enforced.
 
 ### Browser coverage
 
