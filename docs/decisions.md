@@ -3,6 +3,20 @@
 App-specific calculator scope and source rules are recorded in
 [Avantaĝo's decisions](../apps/avantago/docs/decisions.md).
 
+## No coverage gate and a distroless image — 2026-12-22
+
+- **Coverage:** the owner dropped the changed-line coverage gate (2026-11-22 entry)
+  because coverage is not a good enough measure of test quality. Bun's reports skip
+  unloaded files and have no branch data. Making up for that needed Python
+  diff-cover tooling. Unit and browser coverage reports stay as informational
+  CI artifacts. Tests are judged by the behavior, failure paths and races they assert.
+- **Production image:** `gcr.io/distroless/base-nossl-debian13:nonroot`, pinned by
+  digest, replaces `debian:trixie-slim`. The AOT executable links only glibc,
+  and Bun bundles its CA certificates and ICU time zone data. HTTPS to Mailtrap and
+  `Europe/Berlin` formatting were checked in that image. The image has no shell, so
+  the Compose migration and healthcheck call the executable directly. The image is
+  34.5 MB, down from 62.8 MB.
+
 ## Bun toolchain and runtime — 2026-12-22
 
 The owner decided to move the whole toolchain and the production runtime to Bun 1.5.
@@ -30,9 +44,8 @@ This replaces the earlier "pnpm and Node 24 LTS, not Bun" choice. The
   - One Bun release changes runtime, TypeScript version and all quality tools together.
   - Bun's tools have no language servers. Claude writes the code, so no editor
     integration is required.
-  - Bun coverage has no branch data and lists only loaded files. The changed-line
-    gate adds zero-hit lines for source files missing from both reports, so
-    untested files still count as uncovered.
+  - Bun coverage has no branch data and lists only loaded files.
+    Coverage is informational (see the entry below).
   - `bun --watch` in the Colima dev container may miss host edits. Restarting the
     dev server is the fallback until a better solution exists.
   - Playwright runs under Bun; Vite and drizzle-kit stay as libraries.
@@ -233,7 +246,7 @@ Fix the production editor's revision handling and retain the shared stack; see
 [Kunludo's decision](../apps/kunludo/docs/decisions.md#unrelated-revisions-during-editing--2026-11-23).
 A timed-out failing run is not a valid performance comparison.
 
-## Changed-line coverage gate — 2026-11-22
+## Changed-line coverage gate — 2026-11-22 (superseded)
 
 The owner requested the proposed 90% gate and instructions for agents. Require 90%
 of added/modified executable lines in each PR, using pinned, hash-verified diff-cover

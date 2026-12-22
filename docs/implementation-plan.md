@@ -10,8 +10,8 @@ Account lifecycle operations and deployment recovery work remain pending. See [a
 - Create one package per app plus server composition and shared modules.
 - Configure strict TypeScript, Solid 2 compilation, Oxlint, Oxfmt, and Vitest.
 - Collect V8 unit/integration and Istanbul browser coverage, with separate CI artifacts
-  and a native changed-file report. Enforce 90% combined Vitest/browser changed-line
-  coverage on PRs with diff-cover; historical test-gap analysis remains optional.
+  and a native changed-file report. A changed-line gate existed until the Bun migration
+  and was then dropped; reports remain informational.
 - Add explicit exports and resolved module-boundary enforcement.
 - Add root commands for development, checks, tests, builds, and migrations.
 - Integrate Drochsign after deciding how to consume and update it.
@@ -303,14 +303,14 @@ Docker images. The migration landed as one PR with one commit per step:
    7.1). oxfmt, oxlint, oxlint-tsgolint and typescript are removed. The `--threads=1`
    pin is gone after 40 clean default-thread runs in a Linux container.
 3. **Test runner.** `bun test` with a Solid JSX preload; tests keep importing
-   `vitest`, typed by `bun-types/vitest`. The changed-line gate adds zero-hit lines
-   for source files missing from both coverage reports.
+   `vitest`, typed by `bun-types/vitest`. The changed-line coverage gate is removed;
+   coverage reports stay informational.
 4. **Tooling and bundling.** Tooling scripts run with Bun; `Bun.build` bundles the
    service workers; `dev:server` uses `bun --watch`.
 5. **Runtime.** `bun:sqlite` and `Bun.serve` in production; Vite's dev middleware
    keeps Bun's `node:http`. `server/src/entry.ts` compiles with `--compile --aot
    --trim` into one executable that also runs migrations and the healthcheck. The
-   production image is `debian:trixie-slim` without a runtime or native build tools.
+   production image is distroless `base-nossl-debian13` without a shell or runtime.
 6. **Remove Node.** Node is gone from mise, `engines`, CI and the images; Playwright
    runs under Bun.
 

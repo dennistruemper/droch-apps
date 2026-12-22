@@ -59,18 +59,7 @@ The browser job requests pull-request write permission; fork and Dependabot runs
 without comments. Per-file details are ordered by branch coverage;
 long uncovered-line lists are omitted from comments.
 
-PRs additionally run `bun run test:coverage:gate <target-sha>` within the required
-`foundation` gate, through a separate changed-line coverage job. Pinned,
-hash-verified diff-cover combines line hits from the unit and browser LCOV reports and requires 90% of added/modified executable lines
-against the target merge base. Full checkout history makes that comparison available.
-Source files absent from both reports get zero-hit lines from
-`tooling/unloaded-coverage.py`, as Vitest's all-files mode did before.
-A line covered by either suite counts once; suite-specific statement/function/branch
-reports stay separate. Missing inputs and tool failures block CI. The unified patch
-result is published in the job summary and `coverage/patch/` artifact; main pushes
-skip this PR-only comparison. Python 3.11+ is a development/CI dependency only, with
-its isolated environment under `.local/coverage-gate/`. Agent obligations and the
-no-bypass policy are in `AGENTS.md`; local commands are in README.
+Coverage percentages are informational; no coverage gate is enforced.
 
 Exact versions are pinned in manifests and the lockfile. Bun 1.5.0 is pinned in
 mise and the Docker images. CI uses `jdx/mise-action` to install it from `mise.toml`
@@ -117,12 +106,13 @@ checking and compilation. `bun lint` passed repeated default-thread runs in a
 Docker copies only the workspace manifests, `bun.lock` and `bunfig.toml` into the
 dependency layer, so adding an app needs no Dockerfile change, then installs with
 `bun install --frozen-lockfile --backend=hardlink`. Files are created as the
-non-root `bun` user. The production stage is `debian:trixie-slim` with the compiled
-server executable, frontend assets and migrations; it contains no runtime,
-`node_modules` or package cache.
+non-root `bun` user. The production stage is distroless `base-nossl-debian13` (glibc only, pinned by
+digest) with the compiled server executable, frontend assets and migrations; it
+contains no shell, runtime, `node_modules` or package cache. The executable links
+only glibc, and Bun bundles its CA certificates and ICU time zone data.
 
 CI exposes type checking, lint/boundaries, formatting, unit/integration coverage,
-image building, functional browser coverage, accessibility and changed-line coverage
+image building, functional browser coverage, accessibility
 as named jobs in the workflow graph. Quality checks, unit tests and the image build
 start independently; matrices disable fail-fast so sibling failures remain visible.
 The instrumented production image is built once and transferred as a one-day artifact
@@ -133,12 +123,8 @@ while downloading the image, then starts its own Compose migration gate and disp
 project, cookie and disposable SQLite volume; cleanup does not affect development
 stacks. Worktree identity coverage remains in the ordinary unit tests.
 
-The PR-only changed-line job downloads the unit and browser artifacts from the
-same workflow run, including after test failures when reports exist. It runs the
-shell/Python gate directly without installing Bun or workspace dependencies.
-Missing inputs fail the gate. The final `foundation` job always runs, writes a compact result table,
-and fails on any failed, cancelled or unexpectedly skipped dependency. Only the
-changed-line job may skip on main pushes. This keeps branch protection tied to the
+The final `foundation` job always runs, writes a compact result table,
+and fails on any failed, cancelled or skipped dependency. This keeps branch protection tied to the
 complete workflow while exposing individual failures directly.
 
 The active [main protection policy](repository-protection.md) requires PRs,
