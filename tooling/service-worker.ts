@@ -1,6 +1,27 @@
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { relative, resolve, sep } from "node:path";
+import { transformWithOxc } from "vite";
 import { bunBundler } from "./bun-build.ts";
+
+/** Oldest syntax the shipped workers may use; Bun.build does not lower syntax. */
+export const serviceWorkerSyntaxTarget = "es2023";
+
+/**
+ * Reject a bundle that needs lowering for the syntax target. Oxc prints the same
+ * code for both targets unless it had to rewrite newer syntax. Syntax Oxc cannot
+ * lower, such as regex modifiers, prints unchanged and is not detected.
+ */
+export async function assertServiceWorkerSyntax(script: string, file: string) {
+  const [target, latest] = await Promise.all([
+    transformWithOxc(script, file, { target: serviceWorkerSyntaxTarget }),
+    transformWithOxc(script, file, { target: "esnext" }),
+  ]);
+
+  if (target.code !== latest.code)
+    throw new Error(
+      `${file} uses syntax newer than ${serviceWorkerSyntaxTarget}; rewrite it for older browsers`,
+    );
+}
 
 /** Every built file an app's worker should precache, as absolute URL paths. */
 export async function precacheList(outdir: string, appId: string) {
@@ -41,6 +62,8 @@ export async function buildServiceWorker(options: {
   });
 
   if (!result.success) throw new AggregateError(result.logs, "Service worker bundle failed");
+  const file = resolve(outdir, "sw.js");
+  await assertServiceWorkerSyntax(await readFile(file, "utf8"), file);
 
   return precache;
 }
