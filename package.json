@@ -35,7 +35,7 @@
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
     "@oxlint/plugins": "1.96.0",
-    "@playwright/test": "1.66.0",
+    "@playwright/test": "1.66.1",
     "@repo/server": "workspace:*",
     "@repo/shared": "workspace:*",
     "@solidjs/compiler": "2.0.2",
