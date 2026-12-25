@@ -54,7 +54,7 @@
         "@solidjs/router": "2.0.1",
         "@solidjs/web": "2.0.5",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "solid-js": "2.0.5",
         "valibot": "1.6.0",
       },
@@ -66,7 +66,7 @@
         "@solidjs/router": "2.0.1",
         "@solidjs/web": "2.0.5",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "solid-js": "2.0.5",
         "valibot": "1.6.0",
       },
@@ -86,7 +86,7 @@
         "@solidjs/router": "2.0.1",
         "@solidjs/web": "2.0.5",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "solid-js": "2.0.5",
         "valibot": "1.6.0",
       },
@@ -98,7 +98,7 @@
         "@solidjs/router": "2.0.1",
         "@solidjs/web": "2.0.5",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "solid-js": "2.0.5",
         "valibot": "1.6.0",
       },
@@ -115,7 +115,7 @@
         "@repo/shared": "workspace:*",
         "@repo/vigla": "workspace:*",
         "@repo/vortoj": "workspace:*",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "valibot": "1.6.0",
       },
     },
@@ -124,7 +124,7 @@
       "dependencies": {
         "@solidjs/web": "2.0.5",
         "drizzle-orm": "0.45.4",
-        "hono": "5.0.3",
+        "hono": "5.0.5",
         "solid-js": "2.0.5",
         "valibot": "1.6.0",
       },
@@ -414,7 +414,7 @@
 
     "has-flag": ["has-flag@4.0.0", "", {}, "sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ=="],
 
-    "hono": ["hono@5.0.3", "", {}, "sha512-2xMH6gh8+aX9cAOtx+IflNZIwEHP5tvs7ENACWW07kyAIAdSqKl3XkfcTvZLfIgmAuPvhOSVcCW6toMOMpHANw=="],
+    "hono": ["hono@5.0.5", "", {}, "sha512-mvf36xYOsOlniL5LK7y1wyFKoF3YjoMDn82/IXNgTsYy9XXkpgr3/sfasrgo+ezNMwFjdS9uTOIjiHvtSztumw=="],
 
     "html-escaper": ["html-escaper@2.0.2", "", {}, "sha512-H2iMtd0I4Mt5eYiapRdIDjp+XzelXQ0tFE4JS7YFwFevXXMmOp9myNrUvCg0D6ws8iqkRPBfKHgbwig1SmlLfg=="],
 
