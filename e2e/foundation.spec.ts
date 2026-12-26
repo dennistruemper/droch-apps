@@ -57,7 +57,7 @@ test("every app links to the privacy policy", async ({ page }) => {
     );
   }
 
-  for (const app of ["poker", "avantago"]) {
+  for (const app of ["poker", "avantago", "fiber-empire"]) {
     await page.goto(`/${app}/`);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     await page

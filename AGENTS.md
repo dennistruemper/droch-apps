@@ -78,6 +78,7 @@ migrations, external tests, or shared integrations:
 - [Enigmo](apps/enigmo/AGENTS.md)
 - [Kunludo](apps/kunludo/AGENTS.md)
 - [Avantaĝo](apps/avantago/AGENTS.md)
+- [Fiber Empire](apps/fiber-empire/AGENTS.md)
 
 App product rules, implementation details, decisions and verification history live
 in each app directory. Do not load every app's docs for unrelated work. For new apps,

@@ -1,0 +1,352 @@
+[data-theme="meadow"] {
+  --color-bg: #fff8f0;
+  --color-fg: #4a3728;
+}
+[data-theme="meadow-night"] {
+  --color-bg: #27233b;
+  --color-fg: #f7e9dc;
+  color-scheme: dark;
+}
+
+/* Rounded corners and the camera on phones; zero elsewhere. */
+:root {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --radius-md: 0.75rem;
+  /* Tints of the two theme colors, so every selectable theme works. */
+  --surface: color-mix(in srgb, var(--color-bg) 93%, var(--color-fg));
+  --line: color-mix(in srgb, var(--color-bg) 72%, var(--color-fg));
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The page fills the screen; only the shop list scrolls. */
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+}
+#app > header {
+  width: 100%;
+  max-width: none;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.5rem;
+  padding: calc(0.6rem + var(--safe-top)) max(1rem, var(--safe-right)) 0.6rem
+    max(1rem, var(--safe-left));
+  border-color: var(--line);
+}
+#app > header h1 {
+  font-size: 1.25rem;
+}
+#app > header nav {
+  gap: 0.75rem;
+  font-size: 0.875rem;
+}
+#app > main {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) calc(clamp(20rem, 34vw, 23rem) + var(--safe-right));
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  flex: 1;
+  width: 100%;
+  max-width: none;
+  min-height: 0;
+  padding: 0;
+}
+
+.resources {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0 auto 0 0;
+}
+.resource {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+.resource dt {
+  font-size: 0.875rem;
+}
+.resource dd {
+  min-width: 8rem;
+  margin: 0;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+.resource strong {
+  font-size: 1.25rem;
+}
+
+.farm {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  background: #cfe8f3;
+}
+[data-theme="meadow-night"] .farm {
+  background: #2b2a4a;
+}
+.farm canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.farm-message {
+  position: absolute;
+  inset: 1rem 1rem auto;
+  padding: 0.75rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+}
+.gather {
+  position: absolute;
+  bottom: calc(1rem + var(--farm-bottom, 0px));
+  left: 50%;
+  min-height: 44px;
+  border-radius: 2rem;
+  translate: -50% 0;
+  white-space: nowrap;
+  touch-action: manipulation;
+}
+.gather span {
+  margin-left: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.gains {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.gains span {
+  position: absolute;
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 800;
+  text-shadow:
+    0 0 4px #4a3728,
+    0 1px 3px #4a3728;
+  translate: -50% -120%;
+  animation: gain 900ms ease-out forwards;
+}
+@keyframes gain {
+  to {
+    translate: -50% -400%;
+    opacity: 0;
+  }
+}
+
+.shop {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding-right: var(--safe-right);
+  border-left: 1px solid var(--line);
+}
+/* The ID outranks the shared rule that wraps navigation links. */
+#app .sections {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+}
+.sections button {
+  min-height: 44px;
+  gap: 0.25rem;
+  padding: 0.5rem 0.2rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--color-fg);
+  /* System fonts differ in width; all four tabs must fit the narrowest shop. */
+  font-size: clamp(0.75rem, 3.6cqi, 0.875rem);
+}
+.sections button[aria-pressed="true"] {
+  border-bottom-color: var(--color-fg);
+}
+.sections button:focus-visible,
+.shop-list:focus-visible {
+  outline: 2px solid var(--color-fg);
+  outline-offset: -3px;
+}
+.ready {
+  display: inline-block;
+  min-width: 1.3rem;
+  border-radius: 1rem;
+  background: var(--color-fg);
+  color: var(--color-bg);
+  font-size: 0.75rem;
+  line-height: 1.3rem;
+  text-align: center;
+}
+.shop-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  padding: 0.75rem 0.75rem max(0.75rem, var(--safe-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.shop-list ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 2px solid var(--color-fg);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--color-fg);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.35;
+  text-align: left;
+  touch-action: manipulation;
+}
+.card[aria-disabled="true"] {
+  border: 2px dashed var(--line);
+  background: transparent;
+  cursor: default;
+}
+.card img {
+  flex: none;
+  width: 4rem;
+  height: 3rem;
+  object-fit: contain;
+}
+.card-body {
+  display: grid;
+  flex: 1;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.card-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.card-line > strong:first-child {
+  font-size: 1rem;
+}
+.owned {
+  font-weight: 700;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin: 0 0 1rem;
+}
+.stats dt {
+  font-size: 0.875rem;
+}
+.stats dd {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.achievement {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  font-size: 0.875rem;
+}
+.achievement.unlocked {
+  border-style: solid;
+  background: var(--surface);
+}
+.achievement progress {
+  width: 100%;
+  accent-color: var(--color-fg);
+}
+.amount {
+  font-variant-numeric: tabular-nums;
+}
+
+.messages {
+  position: absolute;
+  top: 0.75rem;
+  left: max(0.75rem, var(--safe-left));
+  display: grid;
+  gap: 0.5rem;
+  max-width: min(24rem, calc(100% - 1.5rem));
+  pointer-events: none;
+}
+.messages p {
+  padding: 0.6rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+/* Upright screens put the shop below the farm: phones, tablets and open foldables. */
+@media (orientation: landscape), (min-width: 64.01rem) {
+  .farm {
+    --farm-bottom: var(--safe-bottom);
+  }
+}
+@media (max-width: 64rem) and (orientation: portrait) {
+  #app > main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 11fr) minmax(0, 10fr);
+  }
+  #app > header {
+    padding-bottom: 0.4rem;
+  }
+  .resources {
+    order: 1;
+    width: 100%;
+    gap: 2.5rem;
+  }
+  .shop {
+    padding-right: 0;
+    border-top: 1px solid var(--line);
+    border-left: 0;
+  }
+  .shop-list {
+    padding-inline: max(0.75rem, var(--safe-left)) max(0.75rem, var(--safe-right));
+  }
+}
+@media (max-width: 30rem) and (orientation: portrait) {
+  .resources {
+    justify-content: space-between;
+  }
+  .resource {
+    display: block;
+  }
+  .resource dd {
+    min-width: 0;
+  }
+}
