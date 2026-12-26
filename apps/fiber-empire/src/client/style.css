@@ -151,6 +151,7 @@
 }
 
 .shop {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -173,7 +174,8 @@
   border-radius: 0;
   background: transparent;
   color: var(--color-fg);
-  font-size: 0.875rem;
+  /* System fonts differ in width; all four tabs must fit the narrowest shop. */
+  font-size: clamp(0.75rem, 3.6cqi, 0.875rem);
 }
 .sections button[aria-pressed="true"] {
   border-bottom-color: var(--color-fg);
@@ -346,8 +348,5 @@
   }
   .resource dd {
     min-width: 0;
-  }
-  #app .sections button {
-    font-size: clamp(0.75rem, 3.6vw, 0.875rem);
   }
 }
