@@ -34,7 +34,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@oxlint/plugins": "1.96.0",
+    "@oxlint/plugins": "1.99.0",
     "@playwright/test": "1.66.1",
     "@repo/server": "workspace:*",
     "@repo/shared": "workspace:*",
