@@ -238,6 +238,18 @@ describe("time away", () => {
     expect(advance({ ...farm, fibers: { ...farm.fibers, wool: 90 } }, 600).fibers.wool).toBe(90);
   });
 
+  test("says up to which amount the barn shears", () => {
+    const effect = (barn: number) =>
+      offers({ ...rested(), helpers: { ...newFarm().helpers, barn } }).find(
+        ({ id }) => id === "barn",
+      )!.effect;
+
+    const shears = "Shears sheep and alpacas for you while you have less than";
+    expect(effect(0)).toBe(`${shears} 40 of their fiber.`);
+    expect(effect(1)).toBe(`${shears} 40 of their fiber. One more barn makes it 80.`);
+    expect(effect(3)).toBe(`${shears} 120 of their fiber.`);
+  });
+
   test("ignores a clock that runs backwards", () => {
     const farm = newFarm();
     expect(advance(farm, -5)).toBe(farm);

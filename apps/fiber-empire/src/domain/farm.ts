@@ -571,7 +571,7 @@ const stalls: readonly {
   {
     id: "barn",
     name: "Shearing barn",
-    effect: "Shears sheep and alpacas for you, up to 40 more of each fiber.",
+    effect: "Shears sheep and alpacas for you.",
     price: 60,
     growth: 2.2,
     room: 3,
@@ -600,6 +600,14 @@ const stalls: readonly {
 
 const isAnimal = (id: OfferId): id is AnimalKindId => animalKinds.some((kind) => kind.id === id);
 
+/** Says when the barn rests, as it looks broken to players who have plenty. */
+function barnEffect(owned: number, room: number) {
+  const limit = Math.max(1, owned) * roomPerBarn;
+  const next = owned > 0 && owned < room ? ` One more barn makes it ${limit + roomPerBarn}.` : "";
+
+  return `Shears sheep and alpacas for you while you have less than ${limit} of their fiber.${next}`;
+}
+
 export function offers(farm: Farm): Offer[] {
   return stalls
     .filter(({ from }) => reached(farm, from))
@@ -612,7 +620,14 @@ export function offers(farm: Farm): Offer[] {
       const given = Object.values(newcomers).filter(({ kind }) => kind === id).length;
       const bought = Math.max(0, owned - given);
 
-      return { id, name, effect, owned, room, price: Math.round(price * growth ** bought) };
+      return {
+        id,
+        name,
+        effect: id === "barn" ? barnEffect(owned, room) : effect,
+        owned,
+        room,
+        price: Math.round(price * growth ** bought),
+      };
     });
 }
 
@@ -662,8 +677,10 @@ export const coatSeconds = ({ kind, fondness }: FarmAnimal) =>
 export const cropSeconds = (farm: Farm, id: CropId) =>
   byId(crops, id).seconds / (1 + farm.helpers["watering-can"] / 3);
 
+const roomPerBarn = 40;
+
 /** Up to how much of a fiber the barn shears on its own. */
-export const barnRoom = (farm: Farm) => farm.helpers.barn * 40;
+export const barnRoom = (farm: Farm) => farm.helpers.barn * roomPerBarn;
 
 /**
  * Lets time pass, whether a moment or a week with the page closed. Everything that grows
