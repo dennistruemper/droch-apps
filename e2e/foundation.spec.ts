@@ -67,3 +67,53 @@ test("every app links to the privacy policy", async ({ page }) => {
     await expect(page).toHaveURL(/\/datenschutz\/$/u);
   }
 });
+
+test("opening the settings never focuses a dropdown", async ({ browser }) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+
+  const page = await context.newPage();
+
+  for (const app of ["poker", "avantago", "fiber-empire"]) {
+    await page.goto(`/${app}/`);
+    const settings = page.getByRole("button", { name: "Settings", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Settings", exact: true });
+    const heading = dialog.getByRole("heading", { name: "Settings", exact: true });
+
+    const openings = {
+      touch: () => settings.tap(),
+      mouse: () => settings.click(),
+      keyboard: () => settings.press("Enter"),
+    };
+
+    // iOS opens the picker as soon as a tap focuses a select, even for a moment.
+    const root = page.locator("[data-app-settings]");
+    await root.evaluate((element) => {
+      element.addEventListener("focusin", (event) => {
+        if (event.target instanceof HTMLSelectElement) element.setAttribute("data-focused", "");
+      });
+    });
+
+    for (const [input, open] of Object.entries(openings)) {
+      await test.step(`${app} by ${input}`, async () => {
+        await root.evaluate((element) => element.removeAttribute("data-focused"));
+        await open();
+        await expect(heading).toBeFocused();
+        await expect(heading).toHaveCSS("outline-style", "none");
+        await expect(root).not.toHaveAttribute("data-focused");
+        await page.keyboard.press("Tab");
+        await expect(page.getByLabel("Your theme")).toBeFocused();
+
+        if (input === "touch")
+          await dialog.getByRole("button", { name: "Close settings", exact: true }).tap();
+        else await page.keyboard.press("Escape");
+        await expect(dialog).toBeHidden();
+        await expect(settings).toBeFocused();
+      });
+    }
+  }
+
+  await context.close();
+});

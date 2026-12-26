@@ -376,6 +376,7 @@ test("lost command responses retry once without duplicate teams; theme and narro
   await teams(page);
   await expect(page.getByTestId("team-card")).toHaveCount(1);
   await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeFocused();
   await page.getByLabel("Your theme", { exact: true }).selectOption("ink");
   await page.getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "ink");

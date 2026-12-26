@@ -297,7 +297,10 @@ export function AppSettings(props: {
         }}
       >
         <section>
-          <h2 id={headingId}>Settings</h2>
+          {/* showModal() would focus the first select, and iOS opens the picker of a select focused by a tap. */}
+          <h2 id={headingId} tabindex="-1" autofocus>
+            Settings
+          </h2>
           <section>
             <label for={themeId}>Your theme</label>
             <select
