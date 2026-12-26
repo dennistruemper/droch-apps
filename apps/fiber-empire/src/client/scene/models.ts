@@ -231,15 +231,19 @@ function panel(sky: Paint, picture: BufferGeometry[]) {
     rod("woodDark", 0.1, 3.5, [1.25, 1.75, 0]),
     rod("woodDark", 0.1, 3.5, [-1.25, 1.75, 0]),
     rod("woodDark", 0.09, 2.9, [0, 3.4, 0], [0, 0, Math.PI / 2]),
-    box("cream", [2.2, 2.7, 0.08], [0, 2, 0]),
+    // The cloth is thick enough to hide the backs of all the pieces on it.
+    box("cream", [2.2, 2.7, 0.14], [0, 2, -0.03]),
     box(sky, [2, 2.5, 0.1], [0, 2, 0]),
     ...picture,
     ...[-0.9, -0.54, -0.18, 0.18, 0.54, 0.9].map((x) => rod("rose", 0.05, 0.3, [x, 0.5, 0])),
   ]);
 }
 
-const ground = (paint: Paint, height: number) =>
-  box(paint, [2, height, 0.12], [0, 0.75 + height / 2, 0.01]);
+/** A strip across the cloth, a little wider than the sky so their edges never compete. */
+const strip = (paint: Paint, height: number, y: number, depth = 0.12) =>
+  box(paint, [2.02, height, depth], [0, y, 0.01]);
+
+const ground = (paint: Paint, height: number) => strip(paint, height, 0.75 + height / 2);
 
 const longRoad = () =>
   panel("blue", [
@@ -260,7 +264,7 @@ const longRoad = () =>
 const warmWindow = () =>
   panel("dark", [
     ground("snow", 0.5),
-    box("brick", [1.3, 1.5, 0.12], [0, 1.85, 0.01]),
+    box("brick", [1.3, 1.5, 0.12], [0, 1.85, 0.02]),
     box("cream", [0.86, 0.96, 0.14], [0, 1.9, 0.02]),
     box("yellow", [0.7, 0.8, 0.16], [0, 1.9, 0.02]),
     box("cream", [0.06, 0.8, 0.18], [0, 1.9, 0.02]),
@@ -278,7 +282,7 @@ const nightGarden = () =>
   panel("dark", [
     ball("cream", [0.3, 0.3, 0.08], [-0.55, 2.75, 0.05]),
     ...[0, 1, 2].flatMap((row) => [
-      box("leafDark", [2, 0.2, 0.12 + row * 0.01], [0, 1.95 - row * 0.45, 0.01]),
+      strip("leafDark", 0.2, 1.95 - row * 0.45, 0.12 + row * 0.01),
       ...[-0.6, 0, 0.6].flatMap((x) =>
         [-0.07, 0.07].map((side) =>
           ball(
@@ -294,9 +298,9 @@ const nightGarden = () =>
 const paintedRiver = () =>
   panel("orange", [
     ball("yellow", [0.4, 0.4, 0.08], [0.1, 2.5, 0.05]),
-    box("lavender", [2, 0.5, 0.11], [0, 2.1, 0.01]),
+    strip("lavender", 0.46, 2.12),
     ...(["blue", "sage", "blue", "lavender", "blue"] as const).map((paint, row) =>
-      box(paint, [2, 0.22, 0.13], [0, 1.78 - row * 0.21, 0.01]),
+      strip(paint, 0.21, 1.785 - row * 0.21),
     ),
     ...[-0.6, 0.1, 0.65].map((x, index) =>
       box("cream", [0.5, 0.05, 0.15], [x, 1.65 - index * 0.28, 0.02]),
@@ -329,7 +333,7 @@ const highPass = () =>
 const openDoor = () =>
   panel("lavender", [
     ground("sage", 0.4),
-    box("barn", [1.5, 1.75, 0.12], [0, 1.95, 0.01]),
+    box("barn", [1.5, 1.75, 0.12], [0, 1.95, 0.02]),
     box("cream", [0.86, 1.36, 0.14], [0, 1.76, 0.02]),
     box("yellow", [0.72, 1.26, 0.16], [0, 1.74, 0.02]),
     box("woodDark", [0.34, 1.26, 0.07], [0.52, 1.74, 0.13], [0, 0.6, 0]),
@@ -346,7 +350,7 @@ function socks() {
     rod("cream", 0.03, 1.8, [0, 2, 0], [0, 0, Math.PI / 2]),
     ...[-0.4, 0.35].flatMap((x) => [
       ...Array.from({ length: 5 }, (_, index) =>
-        box(paints[index % 3]!, [0.3, 0.19, 0.16], [x, 1.88 - index * 0.18, 0]),
+        box(paints[index % 3]!, [0.3, 0.18, 0.16], [x, 1.88 - index * 0.18, 0]),
       ),
       box("barn", [0.5, 0.24, 0.18], [x + 0.12, 0.98, 0]),
     ]),
@@ -355,15 +359,15 @@ function socks() {
 
 function shawl() {
   return solid([
-    rod("wood", 0.06, 2.2, [0, 1.1, 0]),
+    rod("wood", 0.06, 2.26, [0, 1.13, 0]),
     rod("woodDark", 0.45, 0.1, [0, 0.05, 0]),
     rod("wood", 0.05, 1.5, [0, 2.15, 0], [0, 0, Math.PI / 2]),
     part(new CylinderGeometry(0.95, 0.06, 1.5, 3), "blue", {
-      at: [0, 1.45, 0],
+      at: [0, 1.42, 0],
       size: [1, 1, 0.24],
     }),
     part(new CylinderGeometry(0.7, 0.04, 1.1, 3), "snow", {
-      at: [0, 1.62, 0.03],
+      at: [0, 1.6, 0.03],
       size: [1, 1, 0.26],
     }),
     ...[-0.55, -0.3, 0.3, 0.55].map((x) =>
@@ -530,6 +534,9 @@ const sources: Record<ModelId, Source[]> = {
   "yarn-ball": [yarnBall],
   tree: [tree],
 };
+
+// SAFETY: `sources` is a literal with exactly the keys of its type.
+export const modelIds = Object.keys(sources) as ModelId[];
 
 /** Creates a copy of a model, a different variant each time while there are any left. */
 export type Models = (id: ModelId) => Object3D;
