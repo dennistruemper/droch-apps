@@ -72,3 +72,13 @@ Implementation choices, adjustable:
 - A letter can always be swapped at no cost, so nobody gets stuck on one.
 - The story takes a brisk player roughly 90 minutes without the yarn ball.
 - The fiber mill is gone: neighbours and animals carry the story, not factories.
+
+## Normal phones — 2026-12-26
+
+The owner found the farm and the panel both too small on normal phones, while the open
+iPhone Duo is very good. Implementation choices, adjustable:
+
+- Phones show either a farm with a larger panel or the whole farm, one tap apart, instead of
+  two equal halves. The game starts with the panel, as the story is in it.
+- Whether the panel is folded is not saved.
+- Larger screens keep their layout.

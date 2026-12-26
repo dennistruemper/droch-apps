@@ -66,7 +66,15 @@ the panels stay responsive on devices without a usable graphics card, CI include
 Turning or unfolding a phone keeps the page and the player's camera angle; the distance
 is scaled so the farm fills the new shape (`viewDistance`). Upright screens up to 1024 px
 wide stack the farm above the panels, with two card columns when they fit; others place
-them side by side. iPhone Duo sizes are part of the browser test: about 466 points wide
+them side by side.
+
+Phones differ, up to `30rem` wide upright or `30rem` high sideways: the header is smaller and
+each animal, plant or craft takes one compact row. On upright phones the tabs are at the
+bottom edge and the panel takes three fifths of the space above them. The round button on
+the farm folds the panel away so the farm fills the screen; any tab brings it back. The
+query for upright phones is in both `index.tsx` and `style.css`.
+
+iPhone Duo sizes are part of the browser test: about 466 points wide
 folded, 669 × 951 open. These come from secondary sources, not from Apple.
 
 The camera always orbits the yarn ball, which keeps the ball in the middle of the view.

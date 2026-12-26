@@ -312,6 +312,110 @@ test("a section opens at its top", async ({ page }) => {
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
+/** A late farm: many animals, letters and every kind of fiber. */
+function lateFarm(): Farm {
+  const start = opened();
+  const [biscuit] = start.animals;
+
+  return {
+    ...start,
+    step: "silk-letters",
+    buttons: 123_456,
+    treats: 5,
+    fibers: { ...start.fibers, wool: 999, alpaca: 999, angora: 999, cashmere: 999, silk: 999 },
+    goods: { ...start.goods, scarf: 3, "granny-square": 3 },
+    helpers: { ...start.helpers, "yarn-shop": 1 },
+    letters: [{ id: 50, template: "twins-kite" }],
+    animals: (
+      ["sheep", "alpaca", "sheep", "alpaca", "sheep", "alpaca", "sheep", "angora", "goat"] as const
+    ).map((kind, id) => ({ ...biscuit!, id, kind, name: `Animal ${id}` })),
+    serial: 60,
+  };
+}
+
+/** How many of these buttons can be pressed without scrolling. */
+const reachable = (page: Page, name: RegExp) =>
+  page.getByRole("button", { name }).evaluateAll(
+    (buttons) =>
+      buttons.filter((button) => {
+        const list = button.closest(".shop-list")!.getBoundingClientRect();
+        const { top, bottom } = button.getBoundingClientRect();
+
+        return top >= list.top && bottom <= list.bottom;
+      }).length,
+  );
+
+// Below the bars of a phone's browser.
+for (const [width, height, animals, crafts] of [
+  [360, 560, 2, 2],
+  [390, 664, 3, 2],
+  [430, 800, 5, 4],
+  [667, 331, 2, 1],
+  [844, 390, 3, 2],
+] as const)
+  test(`common actions need little scrolling on a phone at ${width}×${height}`, async ({
+    page,
+  }) => {
+    await withoutFarm(page);
+    await page.setViewportSize({ width, height });
+    await openFarm(page, lateFarm());
+
+    for (const name of ["Buttons", "Wool", "Alpaca", "Angora", "Cashmere", "Silk"])
+      await expect(resource(page, name)).toBeInViewport({ ratio: 1 });
+
+    await section(page, "Animals");
+    await expect.poll(() => reachable(page, /^Shear, /)).toBeGreaterThanOrEqual(animals);
+    await section(page, "Craft");
+    await expect.poll(() => reachable(page, /^Craft /)).toBeGreaterThanOrEqual(crafts);
+
+    const small = await page
+      .locator(".shop button, .gather")
+      .evaluateAll((buttons) =>
+        buttons
+          .filter((button) => button.getBoundingClientRect().height < 44)
+          .map((button) => button.textContent),
+      );
+
+    expect(small).toEqual([]);
+  });
+
+test("on an upright phone the panel folds away for the whole farm", async ({ page }) => {
+  await withoutFarm(page);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await openFarm(page, opened());
+  const panel = page.locator(".shop-list");
+  const whole = page.getByRole("button", { name: "Whole farm" });
+  const height = async () => (await farmView(page).boundingBox())!.height;
+  const beside = await height();
+
+  await whole.click();
+  await expect(whole).toHaveAttribute("aria-pressed", "true");
+  await expect(panel).toBeHidden();
+  await expect.poll(height).toBeGreaterThan(beside * 1.8);
+  // Turning the phone makes room for both.
+  await page.setViewportSize({ width: 740, height: 360 });
+  await expect(panel).toBeVisible();
+  await expect(whole).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 664 });
+  await expect(panel).toBeHidden();
+
+  // Any tab brings the panel back, and so does the button.
+  await section(page, "Animals");
+  await expect(page.getByRole("button", { name: "Shear, Biscuit" })).toBeVisible();
+  await whole.click();
+  await expect(panel).toBeHidden();
+  await whole.click();
+  await expect(page.getByRole("button", { name: "Shear, Biscuit" })).toBeVisible();
+});
+
+test("larger screens show the farm and the panel without a button to fold it", async ({ page }) => {
+  await withoutFarm(page);
+  await page.setViewportSize({ width: 669, height: 840 });
+  await openFarm(page, opened());
+  await expect(page.locator(".shop-list")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Whole farm" })).toHaveCount(0);
+});
+
 for (const [width, height] of [
   [320, 568],
   [375, 812],

@@ -206,6 +206,9 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.shop-list[hidden] {
+  display: none;
+}
 .shop-list > ul {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
@@ -579,11 +582,208 @@
     padding-inline: max(0.75rem, var(--safe-left)) max(0.75rem, var(--safe-right));
   }
 }
-@media (max-width: 30rem) and (orientation: portrait) {
+
+/* Phones, upright or sideways: a small header and one compact line per animal or craft. */
+@media (max-width: 30rem) and (orientation: portrait),
+  (max-height: 30rem) and (orientation: landscape) {
+  #app > header {
+    gap: 0.1rem 1rem;
+    padding: calc(0.3rem + var(--safe-top)) max(0.75rem, var(--safe-right)) 0.3rem
+      max(0.75rem, var(--safe-left));
+  }
+  #app > header h1 {
+    font-size: 1.0625rem;
+  }
+  /* Names above the numbers, so even six of them fit; more would wrap, never be cut off. */
   .resources {
-    gap: 0.25rem 1rem;
+    flex-wrap: wrap;
+    gap: 0 clamp(0.4rem, 2.6vw, 1.25rem);
+  }
+  .resource {
+    display: block;
+  }
+  .resource dt {
+    font-size: 0.75rem;
+    line-height: 1.2;
   }
   .resource dd {
     min-width: 0;
+    font-size: 1rem;
+    line-height: 1.15;
+  }
+
+  .gather {
+    padding-inline: 1.1rem;
+    font-size: 0.9375rem;
+  }
+  .messages {
+    top: 0.5rem;
+    gap: 0.3rem;
+  }
+  .messages [role="status"] {
+    gap: 0.3rem;
+  }
+  .messages p {
+    padding: 0.35rem 0.7rem;
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+
+  .shop-list {
+    gap: 0.4rem;
+    padding: 0.5rem 0.5rem max(0.5rem, var(--safe-bottom));
+  }
+  .shop-list > ul {
+    gap: 0.4rem;
+  }
+  .shop-list > h2,
+  .book > h2:not(:first-child) {
+    margin: 0.5rem 0 0;
+  }
+  .treat-bar {
+    top: -0.5rem;
+    margin: -0.5rem -0.5rem 0;
+    padding: 0.15rem 0.5rem;
+  }
+  .shop-list .stock,
+  .bench {
+    margin-bottom: 0;
+  }
+  .story,
+  .letter {
+    gap: 0.45rem;
+    padding: 0.7rem;
+  }
+  .story p,
+  .letter p {
+    line-height: 1.4;
+  }
+  .row {
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.25rem 0.5rem;
+  }
+  .row > img {
+    width: 2.25rem;
+    height: 2.5rem;
+  }
+  /* The buttons stand beside the text and go below each other when they are too wide. */
+  .row-body {
+    grid-template-columns: minmax(5.25rem, 1fr) auto;
+    align-items: center;
+    gap: 0 0.5rem;
+  }
+  .row-body > * {
+    grid-column: 1;
+  }
+  .row-body h3 {
+    font-size: 0.9375rem;
+  }
+  .row-body p {
+    font-size: 0.8125rem;
+    line-height: 1.35;
+  }
+  .row-body .actions {
+    grid-row: 1 / span 4;
+    grid-column: 2;
+    justify-content: end;
+    gap: 0.35rem;
+  }
+  .row-body .actions button {
+    padding-inline: 0.65rem;
+  }
+  .row-body progress {
+    margin-top: 0.3rem;
+  }
+  /* Swapping stands beside the name and giving beside the goods. */
+  .letter {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    padding-block: 0.3rem 0.6rem;
+  }
+  .letter > p {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+  .letter .actions {
+    display: contents;
+  }
+  .letter .action {
+    grid-row: 3;
+    grid-column: 2;
+  }
+  .letter .quiet {
+    grid-row: 1;
+    grid-column: 2;
+    justify-self: end;
+    padding-inline: 0;
+  }
+}
+
+/* Upright phones: tabs in reach of the thumb, and a panel that folds away. */
+@media (max-width: 30rem) and (orientation: portrait) {
+  #app > main {
+    grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+  }
+  #app > main:has(> .shop.folded) {
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .shop {
+    position: relative;
+    flex-direction: column-reverse;
+  }
+  #app .sections {
+    padding-bottom: var(--safe-bottom);
+    border-top: 1px solid var(--line);
+    border-bottom: 0;
+  }
+  .shop.folded .sections {
+    border-top: 0;
+  }
+  .shop-list {
+    padding-bottom: 0.5rem;
+  }
+  .fold {
+    position: absolute;
+    right: max(0.5rem, var(--safe-right));
+    bottom: calc(100% + 0.5rem);
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border-radius: 50%;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    touch-action: manipulation;
+  }
+  .fold svg {
+    width: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+/* Phones held sideways: height is scarce, so everything on top fits in one line. */
+@media (max-height: 30rem) and (orientation: landscape) {
+  #app > header {
+    flex-wrap: nowrap;
+  }
+  #app > header h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  #app > header nav {
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .sections button {
+    min-height: 44px;
+    padding-top: 0.95rem;
   }
 }
