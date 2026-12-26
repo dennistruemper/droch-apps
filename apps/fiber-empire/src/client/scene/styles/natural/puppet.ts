@@ -1,6 +1,7 @@
 import { Quaternion, SkinnedMesh, Vector3, type Bone, type Object3D } from "three";
 import { angleBetween, type Animal } from "../../herd.ts";
 import type { AnimalId } from "../../layout.ts";
+import { wearLayers } from "./fleece.ts";
 import {
   boneNames,
   boneParents,
@@ -107,7 +108,11 @@ function bendToGround(joints: Map<BoneName, Joint>, tall: boolean) {
   return { bend: best, reach };
 }
 
-export function createPuppet(object: Object3D, id: AnimalId, random: () => number) {
+export function createPuppet(
+  object: Object3D,
+  id: Exclude<AnimalId, "angora">,
+  random: () => number,
+) {
   const joints = new Map<BoneName, Joint>();
 
   for (const name of boneNames) {
@@ -165,6 +170,11 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
   });
 
   let shownDetail: Detail | null = null;
+  let coat = 1;
+
+  for (const child of object.children)
+    if (child instanceof SkinnedMesh && child.name.startsWith("fleece"))
+      wearLayers(child, () => coat);
 
   const pose = {
     down: 0,
@@ -486,6 +496,9 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
       headWidth: 0.26 * size,
       reach,
       speed: 0.58 * (0.4 + 0.6 * size) * (tall ? 1.12 : 1),
+    },
+    groom(share: number) {
+      coat = share;
     },
     /** Takes a natural still pose at once. */
     hold(animal: Animal) {

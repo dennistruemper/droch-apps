@@ -5,7 +5,11 @@ import { beats, createGait, ease } from "../gait.ts";
 import type { Puppet } from "../style.ts";
 
 /** Poses one illustrated animal: big nods, hops and blinks rather than fine movement. */
-export function createPuppet(object: Object3D, id: AnimalId, random: () => number): Puppet {
+export function createPuppet(
+  object: Object3D,
+  id: Exclude<AnimalId, "angora">,
+  random: () => number,
+): Puppet {
   const tall = id === "alpaca";
   const node = (name: string) => object.getObjectByName(name)!;
 
@@ -131,6 +135,10 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
       headWidth: 0.34 * size,
       reach: reach * size,
       speed: (tall ? 0.72 : 0.62) * Math.sqrt(size),
+    },
+    groom(coat) {
+      const thick = 0.78 + 0.27 * coat;
+      body.scale.set(thick, thick, 0.88 + 0.14 * coat);
     },
     hold(animal) {
       gait.stand(animal);

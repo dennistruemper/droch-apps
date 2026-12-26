@@ -29,25 +29,40 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { AnimalStyleId } from "../../domain/index.ts";
 import { createHerd, type Animal } from "./herd.ts";
 import {
-  animalIds,
   badgePlace,
   characters,
-  dealer,
   fixedIds,
-  herdLimits,
   meadowRadius,
   shown,
   slots,
+  spotPlaces,
   viewDistance,
+  type AnimalId,
   type Counts,
 } from "./layout.ts";
 import { loadModels } from "./models.ts";
 import { loadStyle, type AnimalStyle, type Puppet } from "./styles/style.ts";
 
-export type { Counts } from "./layout.ts";
+/** Everything of the game that can be seen on the farm. */
+export type FarmScene = {
+  readonly animals: readonly {
+    readonly id: number;
+    readonly kind: AnimalId;
+    readonly character: number;
+    /** 0 is freshly shorn, 1 a full coat. */
+    readonly coat: number;
+    /** Shows a sign above the animal: its wool can be taken. */
+    readonly ready: boolean;
+  }[];
+  readonly counts: Counts;
+  /** Places to look at, by ID. */
+  readonly spots: readonly string[];
+};
+
+type Place = { x: number; y: number };
 
 export type Farm = {
-  show(counts: Counts): void;
+  show(scene: FarmScene): void;
   /** Squashes the yarn ball and throws wool. */
   bounce(): void;
   setNight(night: boolean): void;
@@ -58,11 +73,15 @@ export type Farm = {
 };
 
 type Member = {
+  readonly id: number;
+  readonly kind: AnimalId;
+  readonly sign: Sprite;
   readonly character: number;
   /** Some walk a little faster than others. */
   readonly vigor: number;
   readonly animal: Animal;
   puppet: Puppet;
+  coat: number;
 };
 
 const tuftCount = 80;
@@ -118,11 +137,76 @@ function createBadge() {
   };
 }
 
+/** A round sign that floats above something the player can tap. */
+function signMaterial(draw: (context: CanvasRenderingContext2D) => void) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const context = canvas.getContext("2d");
+
+  if (context) {
+    context.fillStyle = "#fff8f0";
+    context.strokeStyle = "#4a3728";
+    context.lineWidth = 6;
+    context.beginPath();
+    context.arc(64, 64, 56, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    draw(context);
+  }
+
+  const texture = new CanvasTexture(canvas);
+  texture.colorSpace = SRGBColorSpace;
+
+  return new SpriteMaterial({ map: texture, depthTest: false, fog: false });
+}
+
+/** A puff of wool. */
+function drawWool(context: CanvasRenderingContext2D) {
+  context.fillStyle = "#e07b39";
+
+  for (const [x, y, radius] of [
+    [44, 70, 17],
+    [64, 54, 20],
+    [85, 68, 17],
+    [64, 77, 18],
+  ] as const) {
+    context.beginPath();
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+/** A paw print. */
+function drawPaw(context: CanvasRenderingContext2D) {
+  context.fillStyle = "#4a3728";
+
+  for (const [x, y, width, height] of [
+    [64, 80, 21, 17],
+    [37, 56, 9, 12],
+    [54, 41, 9, 13],
+    [75, 41, 9, 13],
+    [92, 56, 9, 12],
+  ] as const) {
+    context.beginPath();
+    context.ellipse(x, y, width, height, 0, 0, Math.PI * 2);
+    context.fill();
+  }
+}
+
+/** Middle of the body and height of the sign above it. */
+const heights: Record<AnimalId, { body: number; sign: number }> = {
+  sheep: { body: 0.9, sign: 2.35 },
+  alpaca: { body: 1.2, sign: 3.3 },
+  angora: { body: 0.45, sign: 1.75 },
+};
+
 /** Throws when the browser cannot provide WebGL. */
 export async function createFarm(
   host: HTMLElement,
   options: {
-    onGather: (at: { x: number; y: number }) => void;
+    onGather: (at: Place) => void;
+    onAnimal: (id: number, at: Place) => void;
+    onSpot: (id: string) => void;
     reducedMotion: MediaQueryList;
     style: AnimalStyleId;
   },
@@ -252,20 +336,19 @@ export async function createFarm(
     return { id, badge, places: slots(id), objects };
   });
 
-  const flocks = animalIds.map((id, index) => {
-    const badge = createBadge();
-    badge.sprite.position.set(index ? 5.5 : -5.5, 4.2, -5.5);
-    scene.add(badge.sprite);
+  const members = new Map<number, Member>();
+  const woolSign = signMaterial(drawWool);
+  const pawSign = signMaterial(drawPaw);
+  const spots = new Map<string, Sprite>();
 
-    const members: Member[] = [];
+  function sign(material: SpriteMaterial) {
+    const sprite = new Sprite(material);
+    sprite.scale.setScalar(1.25);
+    sprite.renderOrder = 1;
+    scene.add(sprite);
 
-    const deal = dealer(
-      Array.from({ length: characters[id] }, (_, character) => character),
-      Math.random,
-    );
-
-    return { id, badge, members, deal };
-  });
+    return sprite;
+  }
 
   const spinners = new Set<Object3D>();
   const arriving = new Map<Object3D, number>();
@@ -293,7 +376,15 @@ export async function createFarm(
     scene.remove(object);
   }
 
-  function show(counts: Counts) {
+  function leave(member: Member) {
+    herd.remove(member.animal);
+    arriving.delete(member.puppet.object);
+    scene.remove(member.sign);
+    style.remove(member.puppet);
+    members.delete(member.id);
+  }
+
+  function show({ animals, counts, spots: searched }: FarmScene) {
     for (const item of fixed) {
       const { visible, badge } = shown(counts[item.id], item.places.length);
 
@@ -311,28 +402,57 @@ export async function createFarm(
       item.badge.set(badge);
     }
 
-    for (const flock of flocks) {
-      const { visible, badge } = shown(counts[flock.id], herdLimits[flock.id]);
+    for (const member of members.values())
+      if (!animals.some(({ id }) => id === member.id)) leave(member);
 
-      while (flock.members.length > visible) {
-        const { animal, puppet } = flock.members.pop()!;
-        herd.remove(animal);
-        arriving.delete(puppet.object);
-        style.remove(puppet);
+    for (const { id, kind, character, coat, ready } of animals) {
+      const known = members.get(id);
+
+      if (known) {
+        known.puppet.groom(coat);
+        known.sign.visible = ready;
+        known.coat = coat;
+        continue;
       }
 
-      while (flock.members.length < visible) {
-        const character = flock.deal();
-        const vigor = 0.88 + Math.random() * 0.24;
-        const puppet = style.add(flock.id, character);
-        const animal = herd.add(measured(puppet, vigor));
-        flock.members.push({ character, vigor, animal, puppet });
-        follow(puppet, animal);
-        puppet.hold(animal);
-        arrive(puppet.object);
+      const vigor = 0.88 + Math.random() * 0.24;
+      const body = character % characters[kind];
+      const puppet = style.add(kind, body);
+      const animal = herd.add(measured(puppet, vigor));
+
+      const member: Member = {
+        id,
+        kind,
+        character: body,
+        vigor,
+        animal,
+        puppet,
+        coat,
+        sign: sign(woolSign),
+      };
+
+      members.set(id, member);
+      member.sign.visible = ready;
+      puppet.groom(coat);
+      follow(member);
+      puppet.hold(animal);
+      arrive(puppet.object);
+    }
+
+    for (const [id, sprite] of spots)
+      if (!searched.includes(id)) {
+        scene.remove(sprite);
+        spots.delete(id);
       }
 
-      flock.badge.set(badge);
+    for (const id of searched) {
+      const place = spotPlaces[id];
+
+      if (!place || spots.has(id)) continue;
+      const sprite = sign(pawSign);
+      sprite.position.set(place.x, 1.6, place.z);
+      sprite.scale.setScalar(1.9);
+      spots.set(id, sprite);
     }
 
     if (options.reducedMotion.matches) standStill();
@@ -344,30 +464,29 @@ export async function createFarm(
     speed: build.speed * vigor,
   });
 
-  function follow({ object }: Puppet, { x, z, heading }: Animal) {
+  function follow({ kind, sign: above, puppet: { object }, animal: { x, z, heading } }: Member) {
     object.position.set(x, 0, z);
     object.rotation.y = heading;
+    above.position.set(x, heights[kind].sign, z);
   }
 
   /** Poses every animal without movement: some eat, some look around. */
   function standStill() {
     herd.settle();
 
-    for (const { members } of flocks)
-      for (const { puppet, animal } of members) {
-        follow(puppet, animal);
-        puppet.hold(animal);
-      }
+    for (const member of members.values()) {
+      follow(member);
+      member.puppet.hold(member.animal);
+    }
   }
 
   function moveAnimals(seconds: number) {
     herd.step(seconds);
 
-    for (const { members } of flocks)
-      for (const { puppet, animal } of members) {
-        follow(puppet, animal);
-        puppet.update(animal, seconds);
-      }
+    for (const member of members.values()) {
+      follow(member);
+      member.puppet.update(member.animal, seconds);
+    }
   }
 
   async function setStyle(id: AnimalStyleId) {
@@ -394,22 +513,22 @@ export async function createFarm(
       return;
     }
 
-    for (const { id: kind, members } of flocks)
-      for (const member of members) {
-        const puppet = next.add(kind, member.character);
-        const progress = arriving.get(member.puppet.object);
+    for (const member of members.values()) {
+      const puppet = next.add(member.kind, member.character);
+      const progress = arriving.get(member.puppet.object);
 
-        if (progress !== undefined) {
-          arriving.delete(member.puppet.object);
-          puppet.object.scale.copy(member.puppet.object.scale);
-          arriving.set(puppet.object, progress);
-        }
-
-        member.puppet = puppet;
-        herd.refit(member.animal, measured(puppet, member.vigor));
-        follow(puppet, member.animal);
-        puppet.hold(member.animal);
+      if (progress !== undefined) {
+        arriving.delete(member.puppet.object);
+        puppet.object.scale.copy(member.puppet.object.scale);
+        arriving.set(puppet.object, progress);
       }
+
+      member.puppet = puppet;
+      puppet.groom(member.coat);
+      herd.refit(member.animal, measured(puppet, member.vigor));
+      follow(member);
+      puppet.hold(member.animal);
+    }
 
     scene.remove(style.root);
     style.dispose();
@@ -418,11 +537,47 @@ export async function createFarm(
     scene.add(style.root);
   }
 
-  // Pointer: a press on the yarn ball gathers, anything else turns the camera.
+  // Pointer: a press on the yarn ball gathers, a tap on an animal or a sign uses it, and
+  // anything else turns the camera.
   const raycaster = new Raycaster();
+  const target = new Sphere();
+  const touched = new Vector3();
+  let pressed: { x: number; y: number; at: number } | null = null;
 
-  function onPointer(event: PointerEvent) {
-    if (event.button !== 0) return;
+  /** The nearest thing below the pointer, with a little room around it for fingers. */
+  function pick(): { kind: "animal"; id: number } | { kind: "spot"; id: string } | null {
+    let nearest = Infinity;
+    let found: ReturnType<typeof pick> = null;
+
+    const probe = (x: number, y: number, z: number, radius: number, hit: typeof found) => {
+      target.center.set(x, y, z);
+      target.radius = radius;
+
+      if (!raycaster.ray.intersectSphere(target, touched)) return;
+      const distance = touched.distanceTo(camera.position);
+
+      if (distance >= nearest) return;
+      nearest = distance;
+      found = hit;
+    };
+
+    for (const { id, kind, animal, sign: above } of members.values()) {
+      const { body } = heights[kind];
+      probe(animal.x, body, animal.z, kind === "angora" ? 0.75 : 1, { kind: "animal", id });
+
+      if (above.visible) {
+        const { x, y, z } = above.position;
+        probe(x, y, z, 0.75, { kind: "animal", id });
+      }
+    }
+
+    for (const [id, { position }] of spots)
+      probe(position.x, position.y, position.z, 1.3, { kind: "spot", id });
+
+    return found;
+  }
+
+  function aim(event: PointerEvent) {
     const bounds = canvas.getBoundingClientRect();
     const x = event.clientX - bounds.left;
     const y = event.clientY - bounds.top;
@@ -431,20 +586,48 @@ export async function createFarm(
       camera,
     );
 
-    if (event.type === "pointermove") {
-      canvas.style.cursor = raycaster.ray.intersectsSphere(ballHit) ? "pointer" : "grab";
+    return { x, y };
+  }
+
+  function onPointerDown(event: PointerEvent) {
+    if (event.button !== 0) return;
+    const at = aim(event);
+    pressed = null;
+
+    if (pick() || !raycaster.ray.intersectsSphere(ballHit)) {
+      pressed = { ...at, at: event.timeStamp };
 
       return;
     }
 
-    if (!raycaster.ray.intersectsSphere(ballHit)) return;
     // Registered before the camera controls, so they never see this press.
     event.stopImmediatePropagation();
-    options.onGather({ x, y });
+    options.onGather(at);
   }
 
-  canvas.addEventListener("pointerdown", onPointer);
-  canvas.addEventListener("pointermove", onPointer);
+  function onPointerUp(event: PointerEvent) {
+    const start = pressed;
+    pressed = null;
+
+    if (!start || event.timeStamp - start.at > 600) return;
+    const at = aim(event);
+
+    if (Math.hypot(at.x - start.x, at.y - start.y) > 10) return;
+    const hit = pick();
+
+    if (hit?.kind === "animal") options.onAnimal(hit.id, at);
+    else if (hit) options.onSpot(hit.id);
+  }
+
+  function onPointerMove(event: PointerEvent) {
+    if (event.pointerType !== "mouse" || event.buttons) return;
+    aim(event);
+    canvas.style.cursor = raycaster.ray.intersectsSphere(ballHit) || pick() ? "pointer" : "grab";
+  }
+
+  canvas.addEventListener("pointerdown", onPointerDown);
+  canvas.addEventListener("pointerup", onPointerUp);
+  canvas.addEventListener("pointermove", onPointerMove);
 
   const controls = new OrbitControls(camera, canvas);
   controls.target.copy(ballCenter);
@@ -578,6 +761,12 @@ export async function createFarm(
 
         if (object instanceof Sprite) object.material.map?.dispose();
       });
+
+      for (const material of [woolSign, pawSign]) {
+        material.map?.dispose();
+        material.dispose();
+      }
+
       renderer.dispose();
       canvas.remove();
     },

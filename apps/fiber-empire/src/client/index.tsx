@@ -1,59 +1,164 @@
 import { render } from "@solidjs/web";
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { AppAppearance, AppSettings } from "@repo/shared/settings";
 import { appDefinition } from "../contracts/index.ts";
 import {
-  achievements,
   animalStyle,
   animalStyles,
+  currentStep,
   defaultAnimalStyle,
-  fiberPerClick,
-  fiberPerSecond,
-  formatNumber,
-  stitchesPerSecond,
+  knownFibers,
+  panels,
   type AnimalStyleId,
-  type Game,
+  type Farm,
 } from "../domain/index.ts";
 import { FarmView } from "./farm-view.tsx";
+import { handGain, tapGain } from "./feedback.ts";
 import { execute } from "./game-commands.ts";
-import { init, update, type Hint, type Message } from "./game-model.ts";
-import { Shop } from "./shop.tsx";
+import { init, update, type FarmAction, type Message } from "./game-model.ts";
+import { AnimalsPanel, BookPanel, CraftPanel, MarketPanel, StoryPanel } from "./panels.tsx";
+import type { FarmScene } from "./scene/index.ts";
 import "@repo/shared/styles";
 import "./style.css";
 
-function Resource(props: { name: string; amount: number; rate: number }) {
+function Resource(props: { name: string; amount: number }) {
   return (
     <div class="resource">
       <dt>{props.name}</dt>
-      <dd>
-        <strong>{formatNumber(props.amount)}</strong> <span>+{formatNumber(props.rate)}/s</span>
-      </dd>
+      <dd>{props.amount}</dd>
     </div>
   );
 }
 
+/** What the 3D farm shows. Coats are rounded, so growing ones rarely reach the scene. */
+function sceneOf(farm: Farm): FarmScene {
+  const { task } = currentStep(farm);
+
+  return {
+    animals: farm.animals.map(({ id, kind, character, home, coat }) => ({
+      id,
+      kind,
+      character,
+      coat: Math.floor(coat * 10) / 10,
+      ready: home && coat === 1,
+    })),
+    counts: {
+      "spinning-wheel": farm.helpers["spinning-wheel"],
+      "yarn-shop": farm.helpers["yarn-shop"],
+      "fiber-farm": farm.helpers.barn,
+      "granny-square": farm.goods["granny-square"],
+      scarf: farm.goods.scarf,
+      beanie: farm.goods.beanie,
+      sweater: farm.goods.sweater,
+      blanket: farm.goods.blanket,
+      tapestry: panels(farm).length,
+    },
+    spots:
+      task.kind === "search"
+        ? task.spots.map(({ id }) => id).filter((id) => !farm.found.includes(id))
+        : [],
+  };
+}
+
+const sections = ["Story", "Animals", "Craft", "Market", "Book"] as const;
+
+type Section = (typeof sections)[number];
+
 function Play(props: {
-  game: Game;
+  farm: Farm;
   animalStyle: AnimalStyleId;
   gatherButton: boolean;
-  dispatch: (message: Message) => void;
+  dispatch: (action: FarmAction) => void;
 }) {
-  // These keep their identity between purchases, so ticks do not reach the 3D farm.
-  const ownedProducers = createMemo(() => props.game.producers);
-  const ownedProjects = createMemo(() => props.game.projects);
-  const counts = createMemo(() => ({ ...ownedProducers(), ...ownedProjects() }));
+  let list: HTMLElement | undefined;
+  const [section, setSection] = createSignal<Section>("Story");
   const chosenStyle = createMemo(() => props.animalStyle);
+
+  // Ticks change the farm ten times a second, but rarely what the scene shows of it.
+  const scene = createMemo(() => sceneOf(props.farm), {
+    equals: (before, after) => JSON.stringify(before) === JSON.stringify(after),
+  });
+
+  const ready = createMemo(
+    () => props.farm.animals.filter(({ home, coat }) => home && coat === 1).length,
+  );
+
+  const handLabel = createMemo(() =>
+    props.farm.bench.length ? "Lend a hand" : "Gather loose wool",
+  );
 
   return (
     <>
       <FarmView
-        counts={counts()}
+        scene={scene()}
         animalStyle={chosenStyle()}
         gatherButton={props.gatherButton}
-        perClick={fiberPerClick(props.game)}
-        onGather={() => props.dispatch({ kind: "gather" })}
+        label={handLabel()}
+        onGather={() => {
+          const gain = handGain(props.farm);
+          props.dispatch({ kind: "lend-hand" });
+
+          return gain;
+        }}
+        onAnimal={(id) => {
+          const gain = tapGain(props.farm, id);
+          props.dispatch({ kind: "tend", animal: id });
+
+          return gain;
+        }}
+        onSpot={(spot) => props.dispatch({ kind: "search", spot })}
       />
-      <Shop game={props.game} dispatch={props.dispatch} />
+      <div class="shop">
+        <nav class="sections" aria-label="Farm book">
+          <For each={sections}>
+            {(name) => (
+              <button
+                type="button"
+                aria-pressed={section() === name ? "true" : "false"}
+                onClick={() => {
+                  setSection(name);
+                  list?.scrollTo(0, 0);
+                }}
+              >
+                {name}
+                <Show when={name === "Animals" && ready()}>
+                  <span class="ready">
+                    {ready()}
+                    <span class="sr-only"> ready</span>
+                  </span>
+                </Show>
+              </button>
+            )}
+          </For>
+        </nav>
+        {/* Focusable, so the list can be scrolled with the keyboard. */}
+        <section
+          ref={(element) => {
+            list = element;
+          }}
+          class="shop-list"
+          aria-label={section()}
+          tabindex="0"
+        >
+          <Switch>
+            <Match when={section() === "Story"}>
+              <StoryPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+            <Match when={section() === "Animals"}>
+              <AnimalsPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+            <Match when={section() === "Craft"}>
+              <CraftPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+            <Match when={section() === "Market"}>
+              <MarketPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+            <Match when={section() === "Book"}>
+              <BookPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+          </Switch>
+        </section>
+      </div>
     </>
   );
 }
@@ -106,15 +211,6 @@ function App() {
     return screen.kind === "playing" ? screen : null;
   };
 
-  const notice = () => {
-    const id = playing()?.notice?.achievement;
-
-    return achievements.find((item) => item.id === id)?.name;
-  };
-
-  const hinted = (about: Hint["about"]) =>
-    playing()?.hints.some((hint) => hint.about === about) ?? false;
-
   return (
     <>
       <header>
@@ -122,16 +218,10 @@ function App() {
         <Show when={playing()}>
           {(screen) => (
             <dl class="resources">
-              <Resource
-                name="Fiber"
-                amount={screen().game.fiber}
-                rate={fiberPerSecond(screen().game)}
-              />
-              <Resource
-                name="Stitches"
-                amount={screen().game.stitches}
-                rate={stitchesPerSecond(screen().game)}
-              />
+              <Resource name="Buttons" amount={screen().farm.buttons} />
+              <For each={knownFibers(screen().farm)}>
+                {({ id, name }) => <Resource name={name} amount={screen().farm.fibers[id]} />}
+              </For>
             </dl>
           )}
         </Show>
@@ -178,7 +268,7 @@ function App() {
         <Show when={playing()}>
           {(screen) => (
             <Play
-              game={screen().game}
+              farm={screen().farm}
               animalStyle={screen().chosenStyle ?? defaultAnimalStyle}
               gatherButton={screen().gatherButton ?? true}
               dispatch={dispatch}
@@ -190,13 +280,7 @@ function App() {
             <p role="alert">{model().warning}</p>
           </Show>
           <div role="status">
-            <Show when={notice()}>{(name) => <p>★ Achievement: {name()}</p>}</Show>
-            <Show when={hinted("animal-style")}>
-              <p>You can change the animal style in Settings.</p>
-            </Show>
-            <Show when={hinted("gather-button")}>
-              <p>The yarn ball gathers too. You can hide the button in Settings.</p>
-            </Show>
+            <For each={playing()?.notices ?? []}>{({ text }) => <p>{text}</p>}</For>
           </div>
         </div>
       </main>

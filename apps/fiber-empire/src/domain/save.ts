@@ -1,41 +1,79 @@
 import * as v from "valibot";
-import { achievements, upgrades } from "./catalog.ts";
+import { fondest, newFarm, treatRoom, type Farm } from "./farm.ts";
+import { animalKinds, fibers, people, recipes, treats } from "./goods.ts";
+import { keepsakes } from "./keepsakes.ts";
+import { letterTemplates } from "./letters.ts";
+import { story } from "./story.ts";
 
 const amount = v.pipe(v.number(), v.finite(), v.minValue(0));
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const share = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
 
-const knownIds = (items: readonly { id: string }[]) =>
+const idOf = <Id extends string>(list: readonly { readonly id: Id }[]) =>
+  v.picklist(list.map(({ id }) => id));
+
+const unique = <Id extends string>(id: v.GenericSchema<Id>) =>
   v.pipe(
-    v.array(v.string()),
+    v.array(id),
     v.check((ids) => new Set(ids).size === ids.length, "Duplicate ID"),
-    v.everyItem((id) => items.some((item) => item.id === id), "Unknown ID"),
   );
 
-export const savedSchema = v.object({
-  version: v.literal(1),
-  game: v.object({
-    fiber: amount,
-    stitches: amount,
-    producers: v.object({
-      sheep: count,
-      alpaca: count,
-      "spinning-wheel": count,
-      "yarn-shop": count,
-      "fiber-farm": count,
-      "fiber-mill": count,
+const counts = <Id extends string>(list: readonly { readonly id: Id }[]) =>
+  // SAFETY: every ID of the list becomes a key.
+  v.object(Object.fromEntries(list.map(({ id }) => [id, count])) as Record<Id, typeof count>);
+
+const farm = v.object({
+  animals: v.array(
+    v.object({
+      id: count,
+      kind: idOf(animalKinds),
+      name: v.string(),
+      character: count,
+      likes: idOf(treats),
+      home: v.boolean(),
+      coat: share,
+      strokes: count,
+      fondness: v.pipe(count, v.maxValue(fondest)),
+      tried: unique(idOf(treats)),
     }),
-    projects: v.object({
-      "granny-square": count,
-      scarf: count,
-      beanie: count,
-      sweater: count,
-      blanket: count,
-      tapestry: count,
-    }),
-    upgrades: knownIds(upgrades),
-    achievements: knownIds(achievements),
-    totalFiber: amount,
-    totalStitches: amount,
-    clicks: count,
-  }),
+  ),
+  fibers: counts(fibers),
+  goods: counts(recipes),
+  buttons: count,
+  treats: v.pipe(count, v.maxValue(treatRoom)),
+  treatGrowth: amount,
+  bench: v.array(v.object({ recipe: idOf(recipes), left: amount })),
+  fluff: count,
+  helpers: v.object({ "spinning-wheel": count, barn: count, "yarn-shop": count }),
+  step: idOf(story),
+  progress: amount,
+  found: unique(v.string()),
+  letters: v.array(v.object({ id: count, template: idOf(letterTemplates) })),
+  serial: count,
+  helped: counts(people),
+  made: counts(recipes),
+  tended: counts(animalKinds),
+  clicks: count,
+  keepsakes: unique(idOf(keepsakes)),
 });
+
+const current = v.object({ version: v.literal(2), savedAt: amount, farm });
+
+/** The first version was another game; only its achievements move over. */
+const first = v.object({
+  version: v.literal(1),
+  game: v.object({ achievements: unique(idOf(keepsakes)) }),
+});
+
+export type Saved = { savedAt: number | null; farm: Farm };
+
+/** Reads what storage holds. Throws when it is neither version. */
+export function readSave(value: unknown): Saved {
+  const saved = v.parse(v.variant("version", [current, first]), value);
+
+  return saved.version === 2
+    ? { savedAt: saved.savedAt, farm: saved.farm }
+    : { savedAt: null, farm: newFarm(saved.game.achievements) };
+}
+
+export const writeSave = (state: Farm, now: number) => ({ version: 2, savedAt: now, farm: state });

@@ -12,6 +12,7 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
+import { buildRabbit, type Blob, type Palette } from "../rabbit.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const ink = 0x613e39,
@@ -292,3 +293,49 @@ export function illustrated(look: Look) {
 
   return root;
 }
+
+const pink = { inner: 0xf69993, eye: 0x482d2b, nose: 0xee8a86, glint: white };
+
+const warren: readonly Palette<number>[] = [
+  { ...pink, coat: white, face: 0xfff1e2 },
+  { ...pink, coat: 0xd9d4e4, face: 0xb8aabd },
+  { ...pink, coat: 0xf4d699, face: 0xe8b583 },
+  { ...pink, coat: 0xb58264, face: cocoa, size: 0.85 },
+];
+
+function draw(blobs: Blob<number>[]) {
+  const shapes = blobs.flatMap(({ kind, tint, at: [x, y, z], size: [w, h, d] }) => {
+    if (kind === "bead") return [oval(tint, [x, y, z], [w, h, d], 0, 0)];
+
+    if (kind === "skin" || w < 0.3)
+      return [oval(tint, [x, y, z], [w, h, d], 0, tint === pink.inner ? 0 : 0.014, 11)];
+
+    // The big coat is a cloud of overlapping puffs.
+    return [
+      oval(tint, [x, y, z], [w, h, d], 0, 0.016, 13),
+      ...Array.from({ length: 9 }, (_, index) => {
+        const angle = (index / 9) * Math.PI * 2;
+
+        return oval(
+          tint,
+          [
+            x + Math.sin(angle) * w * 0.72,
+            y + (index % 2 ? 0.12 : -0.08),
+            z + Math.cos(angle) * d * 0.72,
+          ],
+          [w * 0.46, h * 0.5, d * 0.42],
+          0,
+          0.013,
+          8,
+        );
+      }),
+    ];
+  });
+
+  const mesh = new Mesh(mergeGeometries(shapes), toon);
+  mesh.castShadow = true;
+
+  return mesh;
+}
+
+export const rabbits = warren.map((look) => () => buildRabbit(look, draw));

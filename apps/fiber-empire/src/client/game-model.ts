@@ -1,63 +1,89 @@
 import {
   advance,
-  buyProducer,
-  buyProject,
-  buyUpgrade,
-  gather,
-  newGame,
+  answerLetter,
+  buy,
+  craft,
+  deliver,
+  giveTreat,
+  lendHand,
+  newFarm,
+  passLetter,
+  readOn,
+  search,
+  sell,
+  tend,
   type AnimalStyleId,
-  type Game,
-  type ProducerId,
-  type ProjectId,
+  type Farm,
+  type OfferId,
+  type RecipeId,
+  type TreatId,
 } from "../domain/index.ts";
+import { describe, whileAway } from "./feedback.ts";
 
 export const saveInterval = 5_000;
-export const noticeDuration = 5_000;
+export const noticeDuration = 9_000;
 
 /** A herd of this size shows that the animals can look different. */
 export const styleHintHerd = 5;
 
 /** After so many clicks a player knows how to gather and may not need the button. */
 export const buttonHintClicks = 100;
-export const hintDuration = 10_000;
 
-/** Points to a setting the player has not touched yet. */
-export type Hint = { about: "animal-style" | "gather-button"; until: number };
+/** Shorter breaks need no summary. */
+const awayAfter = 60_000;
+const mostNotices = 3;
 
-export type Model = {
-  screen:
-    | { kind: "loading" }
-    | {
-        kind: "playing";
-        game: Game;
-        /** Null until the player picks one; the default is on show until then. */
-        chosenStyle: AnimalStyleId | null;
-        /** Null until the player decides; the button is on show until then. */
-        gatherButton: boolean | null;
-        /** When production was last added. */
-        tickedAt: number;
-        savedAt: number;
-        /** The latest unlocked achievement, until it has been shown long enough. */
-        notice: { achievement: string; until: number } | null;
-        hints: readonly Hint[];
-      };
-  warning: string;
+export type Notice = {
+  id: number;
+  text: string;
+  until: number;
+  /** The setting it points to; using that setting ends the notice. */
+  about?: "animal-style" | "gather-button";
 };
 
+export type Playing = {
+  kind: "playing";
+  farm: Farm;
+  /** Null until the player picks one; the default is on show until then. */
+  chosenStyle: AnimalStyleId | null;
+  /** Null until the player decides; the button is on show until then. */
+  gatherButton: boolean | null;
+  /** When the farm last moved on. */
+  tickedAt: number;
+  savedAt: number;
+  notices: readonly Notice[];
+  noticeCount: number;
+};
+
+export type Model = { screen: { kind: "loading" } | Playing; warning: string };
+
+/** Everything a player can do on the farm. */
+export type FarmAction =
+  | { kind: "lend-hand" }
+  | { kind: "tend"; animal: number }
+  | { kind: "give-treat"; animal: number; treat: TreatId }
+  | { kind: "craft"; recipe: RecipeId }
+  | { kind: "sell"; recipe: RecipeId }
+  | { kind: "buy"; offer: OfferId }
+  | { kind: "answer-letter"; letter: number }
+  | { kind: "pass-letter"; letter: number }
+  | { kind: "read-on" }
+  | { kind: "deliver" }
+  | { kind: "search"; spot: string };
+
 export type Message =
+  | FarmAction
   | {
       kind: "loaded";
-      game: Game;
+      farm: Farm;
+      /** When the farm was saved; null for one that starts now. */
+      savedAt: number | null;
       chosenStyle: AnimalStyleId | null;
       gatherButton: boolean | null;
       warning: string;
       now: number;
     }
   | { kind: "tick"; now: number }
-  | { kind: "gather" }
-  | { kind: "buy-producer"; id: ProducerId }
-  | { kind: "buy-project"; id: ProjectId }
-  | { kind: "buy-upgrade"; id: string }
   | { kind: "choose-style"; style: AnimalStyleId }
   | { kind: "show-button"; shown: boolean }
   | { kind: "page-hidden" }
@@ -67,7 +93,7 @@ export type Message =
 
 export type Command =
   | { kind: "load" }
-  | { kind: "save"; game: Game }
+  | { kind: "save"; farm: Farm; now: number }
   | { kind: "save-style"; style: AnimalStyleId }
   | { kind: "save-button"; shown: boolean }
   | { kind: "confirm-reset" };
@@ -78,10 +104,81 @@ export function init(): Transition {
   return { model: { screen: { kind: "loading" }, warning: "" }, commands: [{ kind: "load" }] };
 }
 
-const herdSize = ({ producers }: Game) => producers.sheep + producers.alpaca;
+function act(farm: Farm, action: FarmAction): Farm {
+  switch (action.kind) {
+    case "lend-hand":
+      return lendHand(farm);
+    case "tend":
+      return tend(farm, action.animal);
+    case "give-treat":
+      return giveTreat(farm, action.animal, action.treat);
+    case "craft":
+      return craft(farm, action.recipe);
+    case "sell":
+      return sell(farm, action.recipe);
+    case "buy":
+      return buy(farm, action.offer);
+    case "answer-letter":
+      return answerLetter(farm, action.letter);
+    case "pass-letter":
+      return passLetter(farm, action.letter);
+    case "read-on":
+      return readOn(farm);
+    case "deliver":
+      return deliver(farm);
+    case "search":
+      return search(farm, action.spot);
+    default:
+      return action satisfies never;
+  }
+}
 
-const without = (hints: readonly Hint[], about: Hint["about"]) =>
-  hints.filter((hint) => hint.about !== about);
+function announce(screen: Playing, text: string, about?: Notice["about"]): Playing {
+  const notice: Notice = {
+    id: screen.noticeCount,
+    text,
+    until: screen.tickedAt + noticeDuration,
+    ...(about && { about }),
+  };
+
+  return {
+    ...screen,
+    noticeCount: screen.noticeCount + 1,
+    notices: [...screen.notices, notice].slice(-mostNotices),
+  };
+}
+
+const without = (notices: readonly Notice[], about: Notice["about"]) =>
+  notices.filter((notice) => notice.about !== about);
+
+const herdSize = ({ animals }: Farm) => animals.filter(({ home }) => home).length;
+
+/** Goes on with a changed farm and says what the change was. */
+function proceed(screen: Playing, farm: Farm): Playing {
+  let next: Playing = { ...screen, farm };
+
+  for (const text of describe(screen.farm, farm)) next = announce(next, text);
+
+  if (
+    screen.chosenStyle === null &&
+    herdSize(screen.farm) < styleHintHerd &&
+    herdSize(farm) >= styleHintHerd
+  )
+    next = announce(next, "You can change the animal style in Settings.", "animal-style");
+
+  if (
+    screen.gatherButton === null &&
+    screen.farm.clicks < buttonHintClicks &&
+    farm.clicks >= buttonHintClicks
+  )
+    next = announce(
+      next,
+      "The yarn ball does the same as its button. You can hide the button in Settings.",
+      "gather-button",
+    );
+
+  return next;
+}
 
 export function update(model: Model, message: Message): Transition {
   const unchanged: Transition = { model, commands: [] };
@@ -89,136 +186,100 @@ export function update(model: Model, message: Message): Transition {
 
   if (message.kind === "storage-failed")
     return {
-      model: { ...model, warning: "Your progress can't be saved in this browser." },
+      model: { ...model, warning: "Your progress can’t be saved in this browser." },
       commands: [],
     };
 
-  if (screen.kind === "loading")
-    return message.kind === "loaded"
-      ? {
-          model: {
-            screen: {
-              kind: "playing",
-              game: message.game,
-              chosenStyle: message.chosenStyle,
-              gatherButton: message.gatherButton,
-              tickedAt: message.now,
-              savedAt: message.now,
-              notice: null,
-              hints: [],
-            },
-            warning: message.warning,
-          },
-          commands: [],
-        }
-      : unchanged;
+  if (screen.kind === "loading") {
+    if (message.kind !== "loaded") return unchanged;
+    const { farm, savedAt, chosenStyle, gatherButton, warning, now } = message;
+    const away = savedAt === null ? 0 : Math.max(0, now - savedAt);
+    const rested = advance(farm, away / 1000);
+    const summary = away > awayAfter ? whileAway(farm, rested) : null;
 
-  /** Continues with a changed game and announces an achievement it unlocked. */
-  const play = (game: Game, commands: Command[] = []): Transition => {
-    if (game === screen.game) return unchanged;
-    const until = screen.tickedAt + hintDuration;
-    const hints = [...screen.hints];
-
-    if (
-      screen.chosenStyle === null &&
-      herdSize(screen.game) < styleHintHerd &&
-      herdSize(game) >= styleHintHerd
-    )
-      hints.push({ about: "animal-style", until });
-
-    if (
-      screen.gatherButton === null &&
-      screen.game.clicks < buttonHintClicks &&
-      game.clicks >= buttonHintClicks
-    )
-      hints.push({ about: "gather-button", until });
-
-    const unlocked = game.achievements.length > screen.game.achievements.length;
+    const playing: Playing = {
+      kind: "playing",
+      farm: rested,
+      chosenStyle,
+      gatherButton,
+      tickedAt: now,
+      savedAt: now,
+      notices: [],
+      noticeCount: 0,
+    };
 
     return {
-      model: {
-        ...model,
-        screen: {
-          ...screen,
-          game,
-          notice: unlocked
-            ? { achievement: game.achievements.at(-1)!, until: screen.tickedAt + noticeDuration }
-            : screen.notice,
-          hints,
-        },
-      },
-      commands,
+      model: { screen: summary ? announce(playing, summary) : playing, warning },
+      commands: [],
     };
-  };
+  }
+
+  const go = (next: Playing, commands: Command[] = []): Transition => ({
+    model: { ...model, screen: next },
+    commands,
+  });
 
   switch (message.kind) {
     case "loaded":
       return unchanged;
     case "tick": {
       const { now } = message;
-      const advanced = play(advance(screen.game, (now - screen.tickedAt) / 1000)).model.screen;
-
-      if (advanced.kind !== "playing") return unchanged;
       const save = Math.abs(now - screen.savedAt) >= saveInterval;
+      const farm = advance(screen.farm, (now - screen.tickedAt) / 1000);
+      const next = proceed({ ...screen, tickedAt: now }, farm);
 
-      return {
-        model: {
-          ...model,
-          screen: {
-            ...advanced,
-            tickedAt: now,
-            savedAt: save ? now : screen.savedAt,
-            notice: advanced.notice && advanced.notice.until > now ? advanced.notice : null,
-            hints: advanced.hints.filter(({ until }) => until > now),
-          },
+      return go(
+        {
+          ...next,
+          savedAt: save ? now : screen.savedAt,
+          notices: next.notices.filter(({ until }) => until > now),
         },
-        commands: save ? [{ kind: "save", game: advanced.game }] : [],
-      };
+        save ? [{ kind: "save", farm, now }] : [],
+      );
     }
 
-    case "gather":
-      return play(gather(screen.game));
-    case "buy-producer":
-      return play(buyProducer(screen.game, message.id));
-    case "buy-project":
-      return play(buyProject(screen.game, message.id));
-    case "buy-upgrade":
-      return play(buyUpgrade(screen.game, message.id));
     case "choose-style":
-      return {
-        model: {
-          ...model,
-          screen: {
-            ...screen,
-            chosenStyle: message.style,
-            hints: without(screen.hints, "animal-style"),
-          },
+      return go(
+        {
+          ...screen,
+          chosenStyle: message.style,
+          notices: without(screen.notices, "animal-style"),
         },
-        commands: [{ kind: "save-style", style: message.style }],
-      };
+        [{ kind: "save-style", style: message.style }],
+      );
     case "show-button":
-      return {
-        model: {
-          ...model,
-          screen: {
-            ...screen,
-            gatherButton: message.shown,
-            hints: without(screen.hints, "gather-button"),
-          },
+      return go(
+        {
+          ...screen,
+          gatherButton: message.shown,
+          notices: without(screen.notices, "gather-button"),
         },
-        commands: [{ kind: "save-button", shown: message.shown }],
-      };
+        [{ kind: "save-button", shown: message.shown }],
+      );
     case "page-hidden":
-      return { model, commands: [{ kind: "save", game: screen.game }] };
+      return { model, commands: [{ kind: "save", farm: screen.farm, now: screen.tickedAt }] };
     case "reset":
       return { model, commands: [{ kind: "confirm-reset" }] };
     case "reset-confirmed": {
-      const game = newGame();
+      const farm = newFarm();
 
-      return {
-        model: { ...model, screen: { ...screen, game, notice: null, hints: [] } },
-        commands: [{ kind: "save", game }],
-      };
+      return go({ ...screen, farm, notices: [] }, [{ kind: "save", farm, now: screen.tickedAt }]);
+    }
+
+    case "lend-hand":
+    case "tend":
+    case "give-treat":
+    case "craft":
+    case "sell":
+    case "buy":
+    case "answer-letter":
+    case "pass-letter":
+    case "read-on":
+    case "deliver":
+    case "search": {
+      const farm = act(screen.farm, message);
+
+      return farm === screen.farm ? unchanged : go(proceed(screen, farm));
     }
   }
 }

@@ -5,9 +5,9 @@ import type { AnimalId } from "../layout.ts";
 export async function buildCast<Model>(
   recipes: Record<AnimalId, readonly (() => Model)[]>,
 ): Promise<Record<AnimalId, Model[]>> {
-  const cast: Record<AnimalId, Model[]> = { sheep: [], alpaca: [] };
+  const cast: Record<AnimalId, Model[]> = { sheep: [], alpaca: [], angora: [] };
 
-  for (const id of ["sheep", "alpaca"] as const)
+  for (const id of ["sheep", "alpaca", "angora"] as const)
     for (const recipe of recipes[id]) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       cast[id].push(recipe());

@@ -1,3 +1,4 @@
+import { newFarm, readOn, writeSave } from "../../apps/fiber-empire/src/domain/index.ts";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
@@ -69,13 +70,20 @@ test("Avantaĝo calculated plan, invalid rating and expanded rules", async ({ pa
   await scan(page, info, "calculator-settings");
 });
 
-test("Fiber Empire shop sections and settings", async ({ page }, info) => {
+test("Fiber Empire sections and settings", async ({ page }, info) => {
+  // Late in the story every section has all its controls.
+  const farm = { ...readOn(newFarm()), step: "mitten-letters", buttons: 60 };
+  await page.goto("/fiber-empire/missing.txt");
+  await page.evaluate(
+    (saved) => localStorage.setItem("droch:fiber-empire:game", saved),
+    JSON.stringify(writeSave(farm, Date.now())),
+  );
   await page.goto("/fiber-empire/");
   await expect(page.locator(".farm")).toHaveAttribute("data-farm", "ready");
-  await page.getByRole("button", { name: /^Gather fiber/ }).click();
+  const sections = page.getByRole("navigation", { name: "Farm book" });
 
-  for (const section of ["Producers", "Projects", "Upgrades", "Progress"]) {
-    await page.getByRole("button", { name: section, exact: true }).click();
+  for (const section of ["Story", "Animals", "Craft", "Market", "Book"]) {
+    await sections.getByRole("button", { name: section }).click();
     await expect(page.getByRole("region", { name: section, exact: true })).toBeVisible();
     await scan(page, info, `fiber-empire-${section.toLowerCase()}`);
   }

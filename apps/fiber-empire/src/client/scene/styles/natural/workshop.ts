@@ -23,6 +23,7 @@ import {
 } from "./anatomy.ts";
 import type { Breed } from "./breeds.ts";
 import { bodyMaterial, curlTexture, fleeceMaterial } from "./fleece.ts";
+import { rabbitLayers, rabbits } from "./rabbits.ts";
 import { add, createMesher, cross, unit, rigid } from "./mesh.ts";
 import { createBody, type Body, type Skin, type Surface, type Triple } from "./sculpt.ts";
 
@@ -584,10 +585,20 @@ export function createWorkshop() {
     return animal;
   }
 
+  const fluff = fleeceMaterial(curls, {
+    layers: rabbitLayers,
+    density: [3.4, 1.7, 3.4],
+    droop: 0.35,
+    depth: 0.72,
+    relief: 0.5,
+    rigid: true,
+  });
+
   return {
     make,
+    rabbits: rabbits(fluff),
     dispose() {
-      for (const material of [skin, ...Object.values(fleeces).flatMap(Object.values)])
+      for (const material of [skin, fluff, ...Object.values(fleeces).flatMap(Object.values)])
         material.dispose();
     },
   };

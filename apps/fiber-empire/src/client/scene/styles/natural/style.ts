@@ -1,6 +1,8 @@
-import { Group } from "three";
+import { Group, Mesh } from "three";
 import type { CreateStyle } from "../style.ts";
+import { createRabbitPuppet } from "../rabbit.ts";
 import { buildCast, freeShapes, freeSkeletons } from "../workshop.ts";
+import { wearLayers } from "./fleece.ts";
 import { createGrass } from "./grass.ts";
 import { createPuppet } from "./puppet.ts";
 import { copyAnimal, createWorkshop, detailAt, flock, herd } from "./workshop.ts";
@@ -12,6 +14,7 @@ export const createStyle: CreateStyle = async (tufts) => {
   const cast = await buildCast({
     sheep: flock.map((breed) => () => workshop.make(breed)),
     alpaca: herd.map((breed) => () => workshop.make(breed)),
+    angora: workshop.rabbits,
   });
 
   const grass = createGrass(tufts);
@@ -22,6 +25,19 @@ export const createStyle: CreateStyle = async (tufts) => {
   return {
     root,
     add(id, character) {
+      if (id === "angora") {
+        const model = cast[id][character]!.clone();
+        let coat = 1;
+        model.traverse((child) => {
+          if (child instanceof Mesh && child.name === "fluff") wearLayers(child, () => coat);
+        });
+        root.add(model);
+
+        return createRabbitPuppet(model, Math.random, (share) => {
+          coat = share;
+        });
+      }
+
       const puppet = createPuppet(copyAnimal(cast[id][character]!), id, Math.random);
       puppets.add(puppet);
       root.add(puppet.object);
@@ -43,7 +59,7 @@ export const createStyle: CreateStyle = async (tufts) => {
       freeShapes(root);
       grass.mesh.material.dispose();
 
-      for (const model of [...cast.sheep, ...cast.alpaca]) freeShapes(model);
+      for (const model of Object.values(cast).flat()) freeShapes(model);
       workshop.dispose();
     },
   };

@@ -1,6 +1,5 @@
 import {
   CatmullRomCurve3,
-  ConeGeometry,
   CylinderGeometry,
   Group,
   SphereGeometry,
@@ -129,50 +128,6 @@ function fiberFarm() {
     ball("wool", [0.4, 0.34, 0.5], [-1.4, 0.55, 2.2]),
     ball("skin", 0.18, [-1.4, 0.7, 2.7]),
   ]);
-}
-
-function fiberMill() {
-  const sails = Array.from({ length: 4 }, (_, index) => {
-    const angle = (index * Math.PI) / 2;
-
-    return [
-      box(
-        "woodDark",
-        [0.09, 1.9, 0.07],
-        [-Math.sin(angle) * 0.95, Math.cos(angle) * 0.95, 0],
-        [0, 0, angle],
-      ),
-      box(
-        "cream",
-        [0.5, 1.35, 0.04],
-        [
-          -Math.sin(angle) * 1.15 + Math.cos(angle) * 0.24,
-          Math.cos(angle) * 1.15 + Math.sin(angle) * 0.24,
-          0.02,
-        ],
-        [0, 0, angle],
-      ),
-    ];
-  }).flat();
-
-  return group(
-    solid([
-      rod("stone", 1.6, 0.5, [0, 0.25, 0], [0, 0, 0], 1.5),
-      rod("brick", 1.4, 3.1, [0, 2, 0], [0, 0, 0], 1),
-      part(new TorusGeometry(1.24, 0.07, 6, 20), "brickDark", {
-        at: [0, 1.75, 0],
-        turn: [Math.PI / 2, 0, 0],
-      }),
-      part(new ConeGeometry(1.3, 1.3, 10), "sage", { at: [0, 4.2, 0] }),
-      box("woodDark", [0.7, 1.3, 0.2], [0, 0.9, 1.33]),
-      box("yellow", [0.42, 0.42, 0.16], [0, 2.3, 1.16]),
-      rod("woodDark", 0.1, 0.8, [0, 3.3, 1.2], [Math.PI / 2, 0, 0]),
-      ball("lavender", 0.36, [1.3, 0.36, 1.2]),
-      ball("orange", 0.32, [1.75, 0.32, 0.75]),
-      ball("rose", 0.3, [1.5, 0.75, 0.95]),
-    ]),
-    spinning(solid([...sails, ball("woodDark", 0.17, [0, 0, 0.05])]), [0, 3.3, 1.62]),
-  );
 }
 
 function grannySquare() {
@@ -348,7 +303,6 @@ const sources: Record<ModelId, Source[]> = {
   "spinning-wheel": [spinningWheel],
   "yarn-shop": [yarnShop],
   "fiber-farm": [fiberFarm],
-  "fiber-mill": [fiberMill],
   "granny-square": [grannySquare],
   scarf: [scarf],
   beanie: [beanie],

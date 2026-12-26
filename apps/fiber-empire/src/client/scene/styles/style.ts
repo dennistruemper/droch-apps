@@ -7,6 +7,8 @@ import type { AnimalId } from "../layout.ts";
 export type Puppet = {
   readonly object: Object3D;
   readonly build: Build;
+  /** Shows how much wool it wears: 0 is freshly shorn, 1 a full coat. */
+  groom(coat: number): void;
   /** Takes a natural pose at once, without movement. */
   hold(animal: Animal): void;
   /** Follows the animal, which has already moved. */
