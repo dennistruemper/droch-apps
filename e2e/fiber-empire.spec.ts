@@ -163,6 +163,37 @@ test("footprints are found and shy bunnies won over with treats", async ({ page 
   await expect(page.getByRole("heading", { name: "Everybody wants mittens" })).toBeVisible();
 });
 
+test("a treat can be chosen for the last animal of a long list", async ({ page }) => {
+  await withoutFarm(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const [biscuit] = opened().animals;
+  await openFarm(
+    page,
+    opened({
+      animals: Array.from({ length: 12 }, (_, id) => ({ ...biscuit!, id, name: `Sheep ${id}` })),
+      serial: 20,
+    }),
+  );
+  await section(page, "Animals");
+  const apple = page.getByRole("radio", { name: "Apple" });
+  const treat = page.getByRole("button", { name: /^Treat Sheep 11 / });
+  await treat.scrollIntoViewIfNeeded();
+  await expect(apple).toBeInViewport({ ratio: 1 });
+  await apple.check();
+  await expect(treat).toBeInViewport({ ratio: 1 });
+  await expect(treat).toHaveAccessibleName("Treat Sheep 11 to apple");
+
+  // Going back with the keyboard, no button ends up behind the choice of treats.
+  const bar = (await page.locator(".treat-bar").boundingBox())!;
+  await treat.focus();
+
+  for (let step = 0; step < 6; step++) {
+    await page.keyboard.press("Shift+Tab");
+    const button = (await page.locator(":focus").boundingBox())!;
+    expect(button.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  }
+});
+
 test("the garden gives dyes for the colours Linnea asks for", async ({ page }) => {
   await withoutFarm(page);
   await openFarm(page, opened({ step: "dye-garden" }));

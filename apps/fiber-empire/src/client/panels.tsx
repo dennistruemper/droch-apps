@@ -60,6 +60,9 @@ const pictures = new Map([
   ["woad", "woad.svg"],
   ["mulberry", "mulberry.svg"],
   ["watering-can", "watering-can.svg"],
+  ["clover", "clover.svg"],
+  ["apple", "apple.svg"],
+  ["carrot", "carrot.svg"],
   ["barn", "fiber-farm.png"],
 ]);
 
@@ -432,10 +435,11 @@ export function AnimalsPanel(props: PanelProps) {
   return (
     <>
       <h2 class="sr-only">Animals</h2>
-      <fieldset class="choices">
-        <legend>
-          Treats: {props.farm.treats} of {treatRoom}
-        </legend>
+      <fieldset class="treat-bar">
+        <legend class="sr-only">Treat to give</legend>
+        <p>
+          Treats <strong>{`${props.farm.treats} of ${treatRoom}`}</strong>
+        </p>
         <For each={treats}>
           {({ id, name }) => (
             <label>
@@ -445,6 +449,7 @@ export function AnimalsPanel(props: PanelProps) {
                 checked={treat() === id}
                 onChange={() => setTreat(id)}
               />
+              <img src={image(id)} alt="" width="24" height="24" />
               {name}
             </label>
           )}
