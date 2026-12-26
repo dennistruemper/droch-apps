@@ -457,6 +457,11 @@ development Compose override adds source mounts and hot reload.
 Vorgabe calculator at `/avantago/`. Its registry entry adds common hosting and
 builds without API routes, a database or deployment configuration changes.
 
+## Fiber Empire
+
+[Fiber Empire](../apps/fiber-empire/docs/architecture.md) is a browser-only 3D idle
+game at `/fiber-empire/`. It is the only app that uses Three.js.
+
 ## Retired apps
 
 Observo is removed from hosting, APIs, database registration and migration runs.

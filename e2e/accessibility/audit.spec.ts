@@ -46,6 +46,7 @@ for (const route of [
   "/enigmo/",
   "/avantago/",
   "/vigla/",
+  "/fiber-empire/",
   "/datenschutz/",
 ]) {
   test(`entry ${route}`, async ({ page }, info) => {
@@ -66,6 +67,22 @@ test("Avantaĝo calculated plan, invalid rating and expanded rules", async ({ pa
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
   await scan(page, info, "calculator-settings");
+});
+
+test("Fiber Empire shop sections and settings", async ({ page }, info) => {
+  await page.goto("/fiber-empire/");
+  await expect(page.locator(".farm")).toHaveAttribute("data-farm", "ready");
+  await page.getByRole("button", { name: /^Gather fiber/ }).click();
+
+  for (const section of ["Producers", "Projects", "Upgrades", "Progress"]) {
+    await page.getByRole("button", { name: section, exact: true }).click();
+    await expect(page.getByRole("region", { name: section, exact: true })).toBeVisible();
+    await scan(page, info, `fiber-empire-${section.toLowerCase()}`);
+  }
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
+  await scan(page, info, "fiber-empire-settings");
 });
 
 test("Poker room and shared settings", async ({ page }, info) => {

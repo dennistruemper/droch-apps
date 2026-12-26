@@ -10,6 +10,7 @@ const pages = [
   "/vigla/",
   "/schlezaz/",
   "/avantago/",
+  "/fiber-empire/",
   "/enigmo/?code=YMIR",
 ];
 

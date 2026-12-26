@@ -26,6 +26,7 @@ Product rules, app architecture and implementation status live with each app:
 - [Kunludo](apps/kunludo/AGENTS.md): team schedules and player availability across clubs.
 - [Vigla](apps/vigla/AGENTS.md): offline-first movement and strength goals with test
   days, installable as a PWA.
+- [Fiber Empire](apps/fiber-empire/AGENTS.md): 3D idle game about a wool farm.
 
 ## Local development
 
