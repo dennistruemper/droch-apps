@@ -721,6 +721,8 @@ export async function createFarm(
       .multiplyScalar(distance / framedFrom)
       .add(ballCenter);
     framedFrom = distance;
+    // Resizing clears the picture after this frame was drawn, which would flash.
+    renderer.render(scene, camera);
   }
 
   const observer = new ResizeObserver(resize);

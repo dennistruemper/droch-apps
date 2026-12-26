@@ -357,6 +357,30 @@ for (const [width, height] of [
     expect(layout).toEqual({ right: 0, bottom: 0, rows: 1, clipped: 0 });
   });
 
+test("the farm stays visible while its size changes", async ({ page }) => {
+  await openFarm(page, opened());
+  await drawn(page);
+
+  // This observer runs after the farm's own one, right before the browser shows the frame.
+  const seen = page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        const farm = document.querySelector(".farm")!;
+        const width = farm.clientWidth;
+        const height = farm.clientHeight;
+        new ResizeObserver(() => {
+          if (farm.clientWidth === width && farm.clientHeight === height) return;
+          const copy = document.createElement("canvas").getContext("2d")!;
+          copy.drawImage(farm.querySelector("canvas")!, 0, 0, 1, 1);
+          resolve(copy.getImageData(0, 0, 1, 1).data[3]!);
+        }).observe(farm);
+        document.querySelector<HTMLElement>("#app")!.style.height = "400px";
+      }),
+  );
+
+  expect(await seen).toBe(255);
+});
+
 /** A slow computer without a graphics card needs a while to draw a new style. */
 const wears = (page: Page, style: string) =>
   expect(farmView(page)).toHaveAttribute("data-animals", style, { timeout: 15_000 });

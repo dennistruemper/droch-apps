@@ -166,9 +166,9 @@
   border-bottom: 1px solid var(--line);
 }
 .sections button {
-  min-height: 44px;
-  gap: 0.25rem;
-  padding: 0.5rem 0.2rem;
+  position: relative;
+  min-height: 52px;
+  padding: 1.1rem 0.2rem 0.4rem;
   border: 0;
   border-bottom: 3px solid transparent;
   border-radius: 0;
@@ -185,14 +185,17 @@
   outline: 2px solid var(--color-fg);
   outline-offset: -3px;
 }
+/* Above the label, so the counts take no width from six tabs. */
 .ready {
-  display: inline-block;
-  min-width: 1.3rem;
+  position: absolute;
+  top: 0.15rem;
+  right: 0.2rem;
+  min-width: 1.1rem;
   border-radius: 1rem;
   background: var(--color-fg);
   color: var(--color-bg);
   font-size: 0.75rem;
-  line-height: 1.3rem;
+  line-height: 1.1rem;
   text-align: center;
 }
 .shop-list {

@@ -79,7 +79,8 @@ test("Fiber Empire sections and settings", async ({ page }, info) => {
     JSON.stringify(writeSave(farm, Date.now())),
   );
   await page.goto("/fiber-empire/");
-  await expect(page.locator(".farm")).toHaveAttribute("data-farm", "ready");
+  // Without a graphics card the first picture of the farm takes a while.
+  await expect(page.locator(".farm")).toHaveAttribute("data-farm", "ready", { timeout: 15_000 });
   const sections = page.getByRole("navigation", { name: "Farm book" });
 
   for (const section of ["Story", "Animals", "Garden", "Craft", "Market", "Book"]) {
