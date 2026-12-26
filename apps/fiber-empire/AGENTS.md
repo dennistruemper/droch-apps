@@ -3,10 +3,13 @@
 The [root instructions](../../AGENTS.md) also apply, including to
 `e2e/fiber-empire.spec.ts`.
 
-- Browser-only 3D idle game with a story at `/fiber-empire/`, in English; no accounts, API
-  or database.
+- Browser-only 3D idle game with a story at `/fiber-empire/`, in English and German; no
+  accounts, API or database.
 - The mood is warm and cozy: nothing is lost, nobody is angry for long, no timers that
   punish. Write new letters and steps in that voice, short and a little dry.
+- Every text a player sees or hears is a `Localized` with both languages next to each other.
+  Write natural German with "du", not a literal translation, and use the terms of
+  [the glossary](docs/decisions.md#german--2026-12-26). Never store a translated text in the save.
 - The player must never be forced to watch the screen. Coats, crops, treats and the workbench go
   on while the page is closed, always up to a limit, so waiting has an end.
 - Every story step must be reachable with what the player has learned by then.

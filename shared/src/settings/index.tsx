@@ -9,22 +9,20 @@ import {
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { createAppStorage } from "../storage/index.ts";
+import { settingsTexts, type SettingsLanguage } from "./texts.ts";
 
 /** Fonts of the custom theme. */
 export const fonts = [
   {
     value: "sans",
-    label: "System sans-serif",
     stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
   },
   {
     value: "serif",
-    label: "Serif",
     stack: '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif',
   },
   {
     value: "mono",
-    label: "Monospace",
     stack: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
   },
 ] as const;
@@ -81,13 +79,13 @@ function nativeScheme(background: string) {
 
 /** Theme choices; "system" follows the app defaults. */
 export const themes = [
-  { value: "system", label: "System" },
-  { value: "paper", label: "Paper" },
-  { value: "antique-paper", label: "Antique paper" },
-  { value: "ink", label: "Ink" },
-  { value: "gamegirl", label: "Gamegirl" },
-  { value: "ocean", label: "Ocean" },
-  { value: "custom", label: "Custom" },
+  { value: "system" },
+  { value: "paper" },
+  { value: "antique-paper" },
+  { value: "ink" },
+  { value: "gamegirl" },
+  { value: "ocean" },
+  { value: "custom" },
 ] as const;
 
 export type ThemeDefaults = { light: string; dark: string };
@@ -272,10 +270,12 @@ export function PrivacyLink() {
 
 export function AppSettings(props: {
   appId: string;
+  language?: SettingsLanguage;
   children?: Element;
   trigger?: (open: () => void) => JSX.Element;
 }) {
   const { theme, customTheme, chooseTheme, saveCustomTheme } = useContext(AppearanceContext);
+  const texts = () => settingsTexts[props.language ?? "en"];
   let dialog: HTMLDialogElement | undefined;
   const headingId = `${props.appId}-settings-title`;
   const themeId = `${props.appId}-theme`;
@@ -286,7 +286,7 @@ export function AppSettings(props: {
         props.trigger(() => dialog?.showModal())
       ) : (
         <button type="button" onClick={() => dialog?.showModal()}>
-          Settings
+          {texts().settings}
         </button>
       )}
       <dialog
@@ -299,24 +299,24 @@ export function AppSettings(props: {
         <section>
           {/* showModal() would focus the first select, and iOS opens the picker of a select focused by a tap. */}
           <h2 id={headingId} tabindex="-1" autofocus>
-            Settings
+            {texts().settings}
           </h2>
           <section>
-            <label for={themeId}>Your theme</label>
+            <label for={themeId}>{texts().theme}</label>
             <select
               id={themeId}
               value={theme()}
               onChange={(event) => chooseTheme(event.currentTarget.value)}
             >
               <For each={themes}>
-                {(choice) => <option value={choice.value}>{choice.label}</option>}
+                {(choice) => <option value={choice.value}>{texts().themes[choice.value]}</option>}
               </For>
             </select>
           </section>
           <Show when={theme() === "custom"}>
             <fieldset data-custom-theme>
-              <legend>Custom theme</legend>
-              <label for={`${props.appId}-background`}>Background color</label>
+              <legend>{texts().customTheme}</legend>
+              <label for={`${props.appId}-background`}>{texts().background}</label>
               <input
                 id={`${props.appId}-background`}
                 type="color"
@@ -325,7 +325,7 @@ export function AppSettings(props: {
                   saveCustomTheme({ ...customTheme(), background: event.currentTarget.value })
                 }
               />
-              <label for={`${props.appId}-foreground`}>Text and border color</label>
+              <label for={`${props.appId}-foreground`}>{texts().foreground}</label>
               <input
                 id={`${props.appId}-foreground`}
                 type="color"
@@ -334,7 +334,7 @@ export function AppSettings(props: {
                   saveCustomTheme({ ...customTheme(), foreground: event.currentTarget.value })
                 }
               />
-              <label for={`${props.appId}-font`}>Font</label>
+              <label for={`${props.appId}-font`}>{texts().font}</label>
               <select
                 id={`${props.appId}-font`}
                 value={customTheme().font}
@@ -344,20 +344,19 @@ export function AppSettings(props: {
                   if (font) saveCustomTheme({ ...customTheme(), font: font.value });
                 }}
               >
-                <For each={fonts}>{(font) => <option value={font.value}>{font.label}</option>}</For>
+                <For each={fonts}>
+                  {(font) => <option value={font.value}>{texts().fonts[font.value]}</option>}
+                </For>
               </select>
-              <small>
-                Changes preview immediately and are saved for this app. Buttons use the same two
-                colors.
-              </small>
+              <small>{texts().customHint}</small>
               <button type="button" onClick={() => chooseTheme("system")}>
-                Use app default
+                {texts().useDefault}
               </button>
             </fieldset>
           </Show>
           {props.children}
           <button type="button" onClick={() => dialog?.close()}>
-            Close settings
+            {texts().close}
           </button>
           <small>
             <PrivacyLink />

@@ -1,6 +1,8 @@
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
-import { animalStyles, type AnimalStyleId } from "../domain/index.ts";
+import { animalStyles, byId, type AnimalStyleId } from "../domain/index.ts";
 import type { Farm, FarmScene } from "./scene/index.ts";
+import { useText } from "./language.ts";
+import { texts } from "./texts.ts";
 
 /** The 3D farm. The game stays playable through the button when it cannot start. */
 export function FarmView(props: {
@@ -16,6 +18,8 @@ export function FarmView(props: {
   onCrop: (id: string) => string;
   onSpot: (id: string) => void;
 }) {
+  const t = useText();
+
   const [state, setState] = createSignal<
     { kind: "loading" } | { kind: "ready"; farm: Farm } | { kind: "unavailable" }
   >({ kind: "loading" });
@@ -126,7 +130,7 @@ export function FarmView(props: {
   return (
     <section
       class="farm"
-      aria-label="Farm"
+      aria-label={t(texts.farm)}
       data-farm={state().kind}
       data-animals={worn()}
       ref={(element) => {
@@ -134,13 +138,12 @@ export function FarmView(props: {
       }}
     >
       <Show when={state().kind === "unavailable"}>
-        <p class="farm-message">The 3D farm needs WebGL, which this browser doesn’t provide.</p>
+        <p class="farm-message">{t(texts.noFarm)}</p>
       </Show>
       <Show when={failed()}>
         {(id) => (
           <p class="farm-message" role="alert">
-            {animalStyles.find((style) => style.id === id())?.name} animals couldn’t be loaded.
-            Check your connection, then choose them again.
+            {t(texts.styleFailed(byId(animalStyles, id()).name))}
           </p>
         )}
       </Show>

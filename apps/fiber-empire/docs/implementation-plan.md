@@ -3,7 +3,7 @@
 Implemented: all six chapters of the story with sheep, alpacas, angora bunnies, cashmere
 goats, plant dyes and silk, letters,
 treats, the workbench, the market, the Book, growth while the page is closed, saving, reset,
-day and night, phone layouts, and a walking and grazing herd in four animal styles.
+day and night, English and German, phone layouts, and a walking and grazing herd in four animal styles.
 
 Possible next steps, none agreed:
 

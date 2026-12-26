@@ -1,23 +1,37 @@
 import { render } from "@solidjs/web";
-import { createMemo, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
 import { AppAppearance, AppSettings } from "@repo/shared/settings";
 import { appDefinition } from "../contracts/index.ts";
 import {
   animalStyle,
+  amount,
   animalStyles,
   crops,
   currentStep,
   defaultAnimalStyle,
   knownCrops,
   knownFibers,
+  language,
+  languages,
   panels,
   type AnimalStyleId,
   type Farm,
+  type Localized,
 } from "../domain/index.ts";
 import { FarmView } from "./farm-view.tsx";
 import { handGain, pickGain, tapGain } from "./feedback.ts";
-import { execute } from "./game-commands.ts";
+import { execute, readLanguage } from "./game-commands.ts";
 import { init, update, type FarmAction, type Message } from "./game-model.ts";
+import { LanguageContext, useText } from "./language.ts";
 import {
   AnimalsPanel,
   BookPanel,
@@ -27,14 +41,17 @@ import {
   StoryPanel,
 } from "./panels.tsx";
 import type { FarmScene } from "./scene/index.ts";
+import { sectionNames, texts } from "./texts.ts";
 import "@repo/shared/styles";
 import "./style.css";
 
-function Resource(props: { name: string; amount: number }) {
+function Resource(props: { name: Localized; amount: number }) {
+  const t = useText();
+
   return (
     <div class="resource">
-      <dt>{props.name}</dt>
-      <dd>{props.amount}</dd>
+      <dt>{t(props.name)}</dt>
+      <dd>{t(amount(props.amount))}</dd>
     </div>
   );
 }
@@ -88,6 +105,7 @@ function Play(props: {
   gatherButton: boolean;
   dispatch: (action: FarmAction) => void;
 }) {
+  const t = useText();
   let list: HTMLElement | undefined;
   const [section, setSection] = createSignal<Section>("Story");
   const phone = window.matchMedia(uprightPhone);
@@ -120,9 +138,7 @@ function Play(props: {
     sections.filter((name) => name !== "Garden" || knownCrops(props.farm).length),
   );
 
-  const handLabel = createMemo(() =>
-    props.farm.bench.length ? "Lend a hand" : "Gather loose wool",
-  );
+  const handLabel = createMemo(() => t(props.farm.bench.length ? texts.lendHand : texts.gather));
 
   return (
     <>
@@ -135,13 +151,13 @@ function Play(props: {
           const gain = handGain(props.farm);
           props.dispatch({ kind: "lend-hand" });
 
-          return gain;
+          return t(gain);
         }}
         onAnimal={(id) => {
           const gain = tapGain(props.farm, id);
           props.dispatch({ kind: "tend", animal: id });
 
-          return gain;
+          return t(gain);
         }}
         onCrop={(name) => {
           const crop = crops.find(({ id }) => id === name);
@@ -150,12 +166,12 @@ function Play(props: {
           const gain = pickGain(props.farm, crop.id);
           props.dispatch({ kind: "pick", crop: crop.id });
 
-          return gain;
+          return t(gain);
         }}
         onSpot={(spot) => props.dispatch({ kind: "search", spot })}
       />
       <div class={["shop", { folded: !open() }]}>
-        <nav class="sections" aria-label="Farm book">
+        <nav class="sections" aria-label={t(texts.farmBook)}>
           <For each={known()}>
             {(name) => (
               <button
@@ -167,11 +183,11 @@ function Play(props: {
                   list?.scrollTo(0, 0);
                 }}
               >
-                {name}
+                {t(sectionNames[name])}
                 <Show when={waiting(name)}>
                   <span class="ready">
                     {waiting(name)}
-                    <span class="sr-only"> ready</span>
+                    <span class="sr-only"> {t(texts.waiting)}</span>
                   </span>
                 </Show>
               </button>
@@ -184,7 +200,7 @@ function Play(props: {
             list = element;
           }}
           class="shop-list"
-          aria-label={section()}
+          aria-label={t(sectionNames[section()])}
           tabindex="0"
           hidden={!open()}
         >
@@ -213,7 +229,7 @@ function Play(props: {
           <button
             type="button"
             class="fold"
-            aria-label="Whole farm"
+            aria-label={t(texts.wholeFarm)}
             aria-pressed={open() ? "false" : "true"}
             onClick={() => setFolded(open())}
           >
@@ -228,7 +244,7 @@ function Play(props: {
 }
 
 function App() {
-  const initial = init();
+  const initial = init(readLanguage());
 
   let current = initial.model,
     disposed = false;
@@ -247,6 +263,13 @@ function App() {
       if (response) dispatch(response);
     }
   }
+
+  const currentLanguage = createMemo(() => model().language);
+  const t = (text: Localized) => text[currentLanguage()];
+
+  createEffect(currentLanguage, (used) => {
+    document.documentElement.lang = used;
+  });
 
   onSettled(() => {
     for (const command of initial.commands) {
@@ -276,26 +299,46 @@ function App() {
   };
 
   return (
-    <>
+    <LanguageContext value={currentLanguage}>
       <header>
         <h1>{appDefinition.title}</h1>
         <Show when={playing()}>
           {(screen) => (
             <dl class="resources">
-              <Resource name="Buttons" amount={screen().farm.buttons} />
+              <Resource name={texts.buttons} amount={screen().farm.buttons} />
               <For each={knownFibers(screen().farm)}>
                 {({ id, name }) => <Resource name={name} amount={screen().farm.fibers[id]} />}
               </For>
             </dl>
           )}
         </Show>
-        <nav aria-label="App navigation">
-          <a href="/">All apps</a>
-          <AppSettings appId={appDefinition.id}>
+        <nav aria-label={t(texts.navigation)}>
+          <a href="/">{t(texts.allApps)}</a>
+          <AppSettings appId={appDefinition.id} language={currentLanguage()}>
+            <section>
+              <label for="language">{t(texts.language)}</label>
+              <select
+                id="language"
+                value={currentLanguage()}
+                onChange={(event) => {
+                  const chosen = language(event.currentTarget.value);
+
+                  if (chosen) dispatch({ kind: "choose-language", language: chosen });
+                }}
+              >
+                <For each={languages}>
+                  {({ id, name }) => (
+                    <option value={id} lang={id}>
+                      {name}
+                    </option>
+                  )}
+                </For>
+              </select>
+            </section>
             <Show when={playing()}>
               {(screen) => (
                 <section>
-                  <label for="animal-style">Animal style</label>
+                  <label for="animal-style">{t(texts.animalStyle)}</label>
                   <select
                     id="animal-style"
                     value={screen().chosenStyle ?? defaultAnimalStyle}
@@ -306,7 +349,7 @@ function App() {
                     }}
                   >
                     <For each={animalStyles}>
-                      {(style) => <option value={style.id}>{style.name}</option>}
+                      {(style) => <option value={style.id}>{t(style.name)}</option>}
                     </For>
                   </select>
                   <label class="check">
@@ -317,13 +360,13 @@ function App() {
                         dispatch({ kind: "show-button", shown: event.currentTarget.checked })
                       }
                     />
-                    Show gather button
+                    {t(texts.showGatherButton)}
                   </label>
                 </section>
               )}
             </Show>
             <button type="button" onClick={() => dispatch({ kind: "reset" })}>
-              Reset game
+              {t(texts.resetGame)}
             </button>
           </AppSettings>
         </nav>
@@ -340,15 +383,13 @@ function App() {
           )}
         </Show>
         <div class="messages">
-          <Show when={model().warning}>
-            <p role="alert">{model().warning}</p>
-          </Show>
+          <Show when={model().warning}>{(warning) => <p role="alert">{t(warning())}</p>}</Show>
           <div role="status">
-            <For each={playing()?.notices ?? []}>{({ text }) => <p>{text}</p>}</For>
+            <For each={playing()?.notices ?? []}>{({ text }) => <p>{t(text)}</p>}</For>
           </div>
         </div>
       </main>
-    </>
+    </LanguageContext>
   );
 }
 

@@ -6,7 +6,7 @@ The owner asked for a 3D browser version of their own wool idle game in this
 repository, and chose:
 
 - A living farm diorama with the original idle gameplay, not a walkable farm.
-- English.
+- English. German followed later, see [German](#german--2026-12-26).
 - A fresh start: saves of the original at `fiber-empire.droch.dev` are not imported.
 - Models that can be replaced by high-quality ones later.
 - Several models per animal, used at random.
@@ -82,3 +82,37 @@ iPhone Duo is very good. Implementation choices, adjustable:
   two equal halves. The game starts with the panel, as the story is in it.
 - Whether the panel is folded is not saved.
 - Larger screens keep their layout.
+
+## German — 2026-12-26
+
+The owner asked for German when the browser's locale matches German, English otherwise, and
+a language selection in the settings.
+
+Implementation choices, adjustable:
+
+- Only the browser's first language counts. The choice in the settings wins over it, applies
+  at once and survives a reset, like the animal style.
+- The title stays "Fiber Empire". People keep their names; animals get German ones.
+- These terms are used everywhere:
+
+| English                         | German                         |
+| ------------------------------- | ------------------------------ |
+| Nana                            | Oma                            |
+| farm, barn, pasture             | Hof, Scheune, Weide            |
+| tapestry, panel                 | Wandteppich, Bild              |
+| painting                        | Gemälde                        |
+| buttons (money)                 | Knöpfe                         |
+| treats                          | Leckerli                       |
+| coat, shear, brush, comb        | Fell, scheren, bürsten, kämmen |
+| Craft (section), craft (button) | Werkeln, anfertigen            |
+| workbench, pattern book         | Werkbank, Musterbuch           |
+| yarn ball                       | Wollknäuel                     |
+| granny square, beanie           | Häkelquadrat, Mütze            |
+| mittens, striped socks          | Fäustlinge, Ringelsocken       |
+| shawl, ribbon                   | Kaschmirtuch, Seidenband       |
+| madder, weld, woad              | Krapp, Wau, Waid               |
+| shearing barn, yarn shop        | Schurscheune, Wollladen        |
+| Biscuit, Pebble                 | Keks, Kiesel                   |
+| Duchess, Earl, Pepper           | Gräfin, Baron, Pfeffer         |
+| Puff, Nettle, Thimble           | Flocke, Nessel, Fingerhut      |
+| Bramble, Professor, Clementine  | Distel, Professor, Clementine  |

@@ -9,6 +9,10 @@
 | `src/domain/save.ts`          | Runtime schema of the saved game                                    |
 | `src/domain/keepsakes.ts`     | Achievement names of the first version                              |
 | `src/domain/animal-styles.ts` | The animal styles a player can choose                               |
+| `src/domain/language.ts`      | The languages, bilingual texts and number formats                   |
+| `src/domain/animal-names.ts`  | German names of the animals                                         |
+| `src/client/texts.ts`         | The words around the game: controls, notices, accessible names      |
+| `src/client/language.ts`      | Shows a text in the language in use                                 |
 | `src/client/game-model.ts`    | Model, messages, pure `update` and commands                         |
 | `src/client/game-commands.ts` | Storage and the reset confirmation                                  |
 | `src/client/feedback.ts`      | Turns the difference between two farms into short messages          |
@@ -47,6 +51,22 @@ Step IDs are stored in saves: do not rename or remove them.
 
 The chosen animal style is stored on its own under `droch:fiber-empire:animal-style`, so
 resetting the game keeps it. An unknown value means the first style.
+
+## Languages
+
+A text is a `Localized`: an object with English and German, so a missing translation is a
+type error. The rules and the game model pass both along and never need to know the
+language; `useText()` picks one while drawing. Changing the language therefore also changes
+notices that are already on the screen.
+
+`readLanguage` in `game-commands.ts` takes the choice under `droch:fiber-empire:language`,
+or else German when `navigator.language` is any German locale and English for the rest. The
+model holds the language in use, and the page's `lang` attribute follows it.
+
+Animals are saved with their English name, which also identifies those of the story;
+`animalName` translates it for display.
+
+The settings dialog is shared by all apps. It is English unless an app passes `language`.
 
 ## Scene
 
