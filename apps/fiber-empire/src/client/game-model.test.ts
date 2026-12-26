@@ -4,6 +4,7 @@ import {
   init,
   noticeDuration,
   saveInterval,
+  hintDuration,
   update,
   type Message,
   type Model,
@@ -13,7 +14,8 @@ function start(game: Game = newGame()) {
   return update(init().model, {
     kind: "loaded",
     game,
-    animalStyle: "paper",
+    chosenStyle: null,
+    gatherButton: null,
     warning: "",
     now: 1_000,
   }).model;
@@ -48,7 +50,8 @@ test("a second load cannot replace a running game", () => {
     run(model, {
       kind: "loaded",
       game: newGame(),
-      animalStyle: "natural",
+      chosenStyle: "paper",
+      gatherButton: false,
       warning: "",
       now: 9,
     }),
@@ -99,5 +102,47 @@ test("reset needs a confirmation and is saved at once", () => {
 test("a chosen animal style is saved at once and survives a reset", () => {
   const chosen = update(start(), { kind: "choose-style", style: "knitted" });
   expect(chosen.commands).toEqual([{ kind: "save-style", style: "knitted" }]);
-  expect(playing(run(chosen.model, { kind: "reset-confirmed" })).animalStyle).toBe("knitted");
+  expect(playing(run(chosen.model, { kind: "reset-confirmed" })).chosenStyle).toBe("knitted");
+});
+
+test("the fifth animal points to the animal styles until the hint has been read", () => {
+  const four = { ...newGame().producers, sheep: 3, alpaca: 1 };
+  const model = start({ ...newGame(), fiber: 1_000, producers: four });
+  expect(playing(run(model, { kind: "gather" })).hints).toEqual([]);
+
+  const five = run(model, { kind: "buy-producer", id: "sheep" });
+  expect(playing(five).hints).toMatchObject([{ about: "animal-style" }]);
+  const read = run(five, { kind: "tick", now: 1_000 + hintDuration });
+  expect(playing(read).hints).toEqual([]);
+  // A sixth animal does not bring it back.
+  expect(playing(run(read, { kind: "buy-producer", id: "sheep" })).hints).toEqual([]);
+});
+
+test("a player who has chosen a style, even the default one, gets no hint", () => {
+  const four = { ...newGame().producers, sheep: 4 };
+  const model = start({ ...newGame(), fiber: 1_000, producers: four });
+  const buy = { kind: "buy-producer", id: "alpaca" } as const;
+  const choose = { kind: "choose-style", style: "natural" } as const;
+  expect(playing(run(model, choose, buy)).hints).toEqual([]);
+  expect(playing(run(model, buy, choose)).hints).toEqual([]);
+});
+
+test("the hundredth click points to the gather button setting unless it was used", () => {
+  const model = start({ ...newGame(), clicks: 98 });
+  const click = { kind: "gather" } as const;
+  expect(playing(run(model, click)).hints).toEqual([]);
+
+  const hundred = run(model, click, click);
+  expect(playing(hundred).hints).toMatchObject([{ about: "gather-button" }]);
+  expect(playing(run(hundred, click)).hints).toHaveLength(1);
+
+  const hide = { kind: "show-button", shown: false } as const;
+  expect(playing(run(hundred, hide)).hints).toEqual([]);
+  expect(playing(run(model, hide, click, click)).hints).toEqual([]);
+});
+
+test("hiding the gather button is saved at once and survives a reset", () => {
+  const hidden = update(start(), { kind: "show-button", shown: false });
+  expect(hidden.commands).toEqual([{ kind: "save-button", shown: false }]);
+  expect(playing(run(hidden.model, { kind: "reset-confirmed" })).gatherButton).toBe(false);
 });

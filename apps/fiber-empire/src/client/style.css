@@ -114,13 +114,19 @@
 }
 .gather {
   position: absolute;
-  bottom: calc(1rem + var(--farm-bottom, 0px));
+  /* The camera always looks at the yarn ball, so it stays behind the button. */
+  top: 50%;
   left: 50%;
   min-height: 44px;
   border-radius: 2rem;
-  translate: -50% 0;
+  translate: -50% -50%;
   white-space: nowrap;
   touch-action: manipulation;
+}
+/* Hidden from view, but the keyboard still reaches it and brings it back. */
+.gather.tucked:not(:focus-visible) {
+  opacity: 0;
+  pointer-events: none;
 }
 .gather span {
   margin-left: 0.4rem;
@@ -303,6 +309,10 @@
   max-width: min(24rem, calc(100% - 1.5rem));
   pointer-events: none;
 }
+.messages [role="status"] {
+  display: grid;
+  gap: 0.5rem;
+}
 .messages p {
   padding: 0.6rem 0.9rem;
   border-radius: var(--radius-md);
@@ -312,11 +322,6 @@
 }
 
 /* Upright screens put the shop below the farm: phones, tablets and open foldables. */
-@media (orientation: landscape), (min-width: 64.01rem) {
-  .farm {
-    --farm-bottom: var(--safe-bottom);
-  }
-}
 @media (max-width: 64rem) and (orientation: portrait) {
   #app > main {
     grid-template-columns: minmax(0, 1fr);

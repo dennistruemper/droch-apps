@@ -32,8 +32,15 @@ Implementation choices, adjustable:
 The owner asked for more detailed animals that walk around and eat grass, saw four
 versions, and chose to keep all four behind a setting. Naming and defaults, adjustable:
 
-- The setting is called "Animal style", with Paper (default), Natural, Knitted and
-  Storybook.
+- The setting is called "Animal style", with Natural (default), Paper, Knitted and
+  Storybook. The owner chose Natural as the default.
+- At the owner's request, a notification points to the setting when the herd reaches five
+  animals (sheep and alpacas together), unless the player has already chosen a style.
+- The owner wants the gather button in the middle of the farm, on top of the yarn ball.
+  As the ball gathers too, a setting hides the button. It is on by default, and a
+  notification points to the setting at 100 clicks unless the player has used it.
+- A hidden gather button still appears on keyboard focus, and stays when there is no 3D
+  farm, so the game is always playable.
 - The choice is a device preference: it applies at once, without a reload, and resetting
   the game keeps it.
 - All styles share one herd and one cast. The cost is that a new animal or accessory has

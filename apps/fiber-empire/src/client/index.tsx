@@ -6,6 +6,7 @@ import {
   achievements,
   animalStyle,
   animalStyles,
+  defaultAnimalStyle,
   fiberPerClick,
   fiberPerSecond,
   formatNumber,
@@ -15,7 +16,7 @@ import {
 } from "../domain/index.ts";
 import { FarmView } from "./farm-view.tsx";
 import { execute } from "./game-commands.ts";
-import { init, update, type Message } from "./game-model.ts";
+import { init, update, type Hint, type Message } from "./game-model.ts";
 import { Shop } from "./shop.tsx";
 import "@repo/shared/styles";
 import "./style.css";
@@ -34,6 +35,7 @@ function Resource(props: { name: string; amount: number; rate: number }) {
 function Play(props: {
   game: Game;
   animalStyle: AnimalStyleId;
+  gatherButton: boolean;
   dispatch: (message: Message) => void;
 }) {
   // These keep their identity between purchases, so ticks do not reach the 3D farm.
@@ -47,6 +49,7 @@ function Play(props: {
       <FarmView
         counts={counts()}
         animalStyle={chosenStyle()}
+        gatherButton={props.gatherButton}
         perClick={fiberPerClick(props.game)}
         onGather={() => props.dispatch({ kind: "gather" })}
       />
@@ -109,6 +112,9 @@ function App() {
     return achievements.find((item) => item.id === id)?.name;
   };
 
+  const hinted = (about: Hint["about"]) =>
+    playing()?.hints.some((hint) => hint.about === about) ?? false;
+
   return (
     <>
       <header>
@@ -138,18 +144,27 @@ function App() {
                   <label for="animal-style">Animal style</label>
                   <select
                     id="animal-style"
-                    value={screen().animalStyle}
-                    onChange={(event) =>
-                      dispatch({
-                        kind: "choose-style",
-                        style: animalStyle(event.currentTarget.value),
-                      })
-                    }
+                    value={screen().chosenStyle ?? defaultAnimalStyle}
+                    onChange={(event) => {
+                      const style = animalStyle(event.currentTarget.value);
+
+                      if (style) dispatch({ kind: "choose-style", style });
+                    }}
                   >
                     <For each={animalStyles}>
                       {(style) => <option value={style.id}>{style.name}</option>}
                     </For>
                   </select>
+                  <label class="check">
+                    <input
+                      type="checkbox"
+                      checked={screen().gatherButton ?? true}
+                      onChange={(event) =>
+                        dispatch({ kind: "show-button", shown: event.currentTarget.checked })
+                      }
+                    />
+                    Show gather button
+                  </label>
                 </section>
               )}
             </Show>
@@ -162,7 +177,12 @@ function App() {
       <main>
         <Show when={playing()}>
           {(screen) => (
-            <Play game={screen().game} animalStyle={screen().animalStyle} dispatch={dispatch} />
+            <Play
+              game={screen().game}
+              animalStyle={screen().chosenStyle ?? defaultAnimalStyle}
+              gatherButton={screen().gatherButton ?? true}
+              dispatch={dispatch}
+            />
           )}
         </Show>
         <div class="messages">
@@ -171,6 +191,12 @@ function App() {
           </Show>
           <div role="status">
             <Show when={notice()}>{(name) => <p>★ Achievement: {name()}</p>}</Show>
+            <Show when={hinted("animal-style")}>
+              <p>You can change the animal style in Settings.</p>
+            </Show>
+            <Show when={hinted("gather-button")}>
+              <p>The yarn ball gathers too. You can hide the button in Settings.</p>
+            </Show>
           </div>
         </div>
       </main>

@@ -40,7 +40,8 @@ them side by side. iPhone Duo sizes are part of the browser test: about 466 poin
 folded, 669 × 951 open. These come from secondary sources, not from Apple.
 
 The camera always orbits the yarn ball, which keeps the ball in the middle of the view.
-A press on the ball gathers; any other drag turns the camera.
+The gather button sits in the middle of the farm, on top of the ball, at every size and
+zoom. A press on the ball gathers too; any other drag turns the camera.
 
 ## Animals and their styles
 

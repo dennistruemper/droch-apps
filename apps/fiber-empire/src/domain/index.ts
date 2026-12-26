@@ -1,4 +1,9 @@
-export { animalStyle, animalStyles, type AnimalStyleId } from "./animal-styles.ts";
+export {
+  animalStyle,
+  animalStyles,
+  defaultAnimalStyle,
+  type AnimalStyleId,
+} from "./animal-styles.ts";
 
 export {
   achievements,
