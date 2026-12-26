@@ -5,18 +5,27 @@ import { appDefinition } from "../contracts/index.ts";
 import {
   animalStyle,
   animalStyles,
+  crops,
   currentStep,
   defaultAnimalStyle,
+  knownCrops,
   knownFibers,
   panels,
   type AnimalStyleId,
   type Farm,
 } from "../domain/index.ts";
 import { FarmView } from "./farm-view.tsx";
-import { handGain, tapGain } from "./feedback.ts";
+import { handGain, pickGain, tapGain } from "./feedback.ts";
 import { execute } from "./game-commands.ts";
 import { init, update, type FarmAction, type Message } from "./game-model.ts";
-import { AnimalsPanel, BookPanel, CraftPanel, MarketPanel, StoryPanel } from "./panels.tsx";
+import {
+  AnimalsPanel,
+  BookPanel,
+  CraftPanel,
+  GardenPanel,
+  MarketPanel,
+  StoryPanel,
+} from "./panels.tsx";
 import type { FarmScene } from "./scene/index.ts";
 import "@repo/shared/styles";
 import "./style.css";
@@ -52,7 +61,13 @@ function sceneOf(farm: Farm): FarmScene {
       sweater: farm.goods.sweater,
       blanket: farm.goods.blanket,
       tapestry: panels(farm).length,
+      socks: farm.goods.socks,
+      shawl: farm.goods.shawl,
     },
+    garden: knownCrops(farm).map(({ id }) => ({
+      id,
+      grown: Math.floor(farm.garden[id] * 10) / 10,
+    })),
     spots:
       task.kind === "search"
         ? task.spots.map(({ id }) => id).filter((id) => !farm.found.includes(id))
@@ -60,7 +75,7 @@ function sceneOf(farm: Farm): FarmScene {
   };
 }
 
-const sections = ["Story", "Animals", "Craft", "Market", "Book"] as const;
+const sections = ["Story", "Animals", "Garden", "Craft", "Market", "Book"] as const;
 
 type Section = (typeof sections)[number];
 
@@ -79,8 +94,15 @@ function Play(props: {
     equals: (before, after) => JSON.stringify(before) === JSON.stringify(after),
   });
 
-  const ready = createMemo(
-    () => props.farm.animals.filter(({ home, coat }) => home && coat === 1).length,
+  const ready = createMemo(() => ({
+    Animals: props.farm.animals.filter(({ home, coat }) => home && coat === 1).length,
+    Garden: knownCrops(props.farm).filter(({ id }) => props.farm.garden[id] === 1).length,
+  }));
+
+  const waiting = (name: Section) => (name === "Animals" || name === "Garden" ? ready()[name] : 0);
+
+  const known = createMemo(() =>
+    sections.filter((name) => name !== "Garden" || knownCrops(props.farm).length),
   );
 
   const handLabel = createMemo(() =>
@@ -106,11 +128,20 @@ function Play(props: {
 
           return gain;
         }}
+        onCrop={(name) => {
+          const crop = crops.find(({ id }) => id === name);
+
+          if (!crop) return "";
+          const gain = pickGain(props.farm, crop.id);
+          props.dispatch({ kind: "pick", crop: crop.id });
+
+          return gain;
+        }}
         onSpot={(spot) => props.dispatch({ kind: "search", spot })}
       />
       <div class="shop">
         <nav class="sections" aria-label="Farm book">
-          <For each={sections}>
+          <For each={known()}>
             {(name) => (
               <button
                 type="button"
@@ -121,9 +152,9 @@ function Play(props: {
                 }}
               >
                 {name}
-                <Show when={name === "Animals" && ready()}>
+                <Show when={waiting(name)}>
                   <span class="ready">
-                    {ready()}
+                    {waiting(name)}
                     <span class="sr-only"> ready</span>
                   </span>
                 </Show>
@@ -146,6 +177,9 @@ function Play(props: {
             </Match>
             <Match when={section() === "Animals"}>
               <AnimalsPanel farm={props.farm} dispatch={props.dispatch} />
+            </Match>
+            <Match when={section() === "Garden"}>
+              <GardenPanel farm={props.farm} dispatch={props.dispatch} />
             </Match>
             <Match when={section() === "Craft"}>
               <CraftPanel farm={props.farm} dispatch={props.dispatch} />

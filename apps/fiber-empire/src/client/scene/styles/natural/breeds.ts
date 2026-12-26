@@ -21,6 +21,8 @@ export type Breed = {
   build?: Partial<Proportions>;
   coat: Coat;
   horns?: boolean;
+  /** Upright horns and a beard, on the frame of a slim sheep. */
+  goat?: boolean;
   scarf?: readonly [string, string];
   /** A striped blanket on the back. */
   blanket?: readonly string[];
@@ -116,5 +118,36 @@ export const herd: readonly Breed[] = [
     size: 0.62,
     build: { cap: 1.1, head: 1.22, girth: 0.86, leg: 1.1 },
     coat: { wool: "#e5cda2", cap: "#fbf3e2", face: "#f0ddbb", muzzle: "#fbf0dc", legs: "#e5cda2" },
+  },
+];
+
+const slim = { girth: 0.84, leg: 1.12, shaggy: true };
+
+export const trip: readonly Breed[] = [
+  {
+    species: "sheep",
+    goat: true,
+    build: slim,
+    coat: { wool: snow, face: "#f3e6d8", muzzle: "#e3b9a6", legs: "#e9dccb" },
+  },
+  {
+    species: "sheep",
+    goat: true,
+    build: slim,
+    coat: { wool: "#b9b3b0", face: "#8f8885", muzzle: "#cfc8c3", legs: "#4a4240" },
+  },
+  {
+    species: "sheep",
+    goat: true,
+    size: 1.05,
+    build: slim,
+    coat: { wool: "#7d5440", face: cocoaDark, muzzle: "#cdb39c", legs: dark },
+  },
+  {
+    species: "sheep",
+    goat: true,
+    size: 0.68,
+    build: { girth: 0.76, leg: 1.22, head: 1.2 },
+    coat: { wool: "#e2c79a", face: "#ecd3b1", muzzle: "#f5e4cf", legs: "#dcc09a" },
   },
 ];

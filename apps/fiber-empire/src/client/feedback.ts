@@ -2,12 +2,15 @@ import {
   animalKinds,
   byId,
   counted,
+  crops,
   currentStep,
   handful,
+  knownCrops,
   letterTemplate,
   people,
   recipes,
   treats,
+  type CropId,
   type Farm,
 } from "../domain/index.ts";
 
@@ -36,8 +39,10 @@ export function describe(before: Farm, after: Farm): string[] {
 
   const { task } = currentStep(before);
 
-  if (task.kind === "search")
-    for (const { id, found } of task.spots)
+  const finds = task.kind === "search" ? task.spots : task.kind === "mix" ? task.colors : [];
+
+  if (finds.length)
+    for (const { id, found } of finds)
       if (!before.found.includes(id) && (after.found.includes(id) || after.step !== before.step))
         texts.push(found);
 
@@ -75,6 +80,9 @@ export function whileAway(before: Farm, after: Farm): string | null {
     if (made) parts.push(`${counted(id, made)} got finished`);
   }
 
+  if (knownCrops(before).some(({ id }) => before.garden[id] < 1 && after.garden[id] === 1))
+    parts.push("the garden is ready to be picked");
+
   for (const { id, name, home } of after.animals)
     if (home && !before.animals.some((other) => other.id === id)) parts.push(`${name} moved in`);
 
@@ -95,8 +103,15 @@ export function tapGain({ animals }: Farm, id: number) {
   if (!animal) return "";
 
   if (!animal.home || animal.coat < 1) return animal.name;
-  const { strokes, fleece, fiber } = byId(animalKinds, animal.kind);
+  const { strokes, fleece, fiber, verb } = byId(animalKinds, animal.kind);
   const left = strokes - animal.strokes - 1;
 
-  return left ? "Brush, brush" : `+${fleece} ${fiber}`;
+  return left ? `${verb}, ${verb.toLowerCase()}` : `+${fleece} ${fiber}`;
+}
+
+/** What picking a plant does now. */
+export function pickGain({ garden }: Farm, id: CropId) {
+  const { name, amount, gives } = byId(crops, id);
+
+  return garden[id] < 1 ? name : `+${amount} ${gives}`;
 }

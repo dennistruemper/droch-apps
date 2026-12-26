@@ -72,7 +72,7 @@ test("Avantaĝo calculated plan, invalid rating and expanded rules", async ({ pa
 
 test("Fiber Empire sections and settings", async ({ page }, info) => {
   // Late in the story every section has all its controls.
-  const farm = { ...readOn(newFarm()), step: "mitten-letters", buttons: 60 };
+  const farm = { ...readOn(newFarm()), step: "home", buttons: 60 };
   await page.goto("/fiber-empire/missing.txt");
   await page.evaluate(
     (saved) => localStorage.setItem("droch:fiber-empire:game", saved),
@@ -82,7 +82,7 @@ test("Fiber Empire sections and settings", async ({ page }, info) => {
   await expect(page.locator(".farm")).toHaveAttribute("data-farm", "ready");
   const sections = page.getByRole("navigation", { name: "Farm book" });
 
-  for (const section of ["Story", "Animals", "Craft", "Market", "Book"]) {
+  for (const section of ["Story", "Animals", "Garden", "Craft", "Market", "Book"]) {
     await sections.getByRole("button", { name: section }).click();
     await expect(page.getByRole("region", { name: section, exact: true })).toBeVisible();
     await scan(page, info, `fiber-empire-${section.toLowerCase()}`);

@@ -6,15 +6,20 @@ import {
   byId,
   canCraft,
   canGive,
+  canMix,
   chapters,
   counted,
+  cropSeconds,
   currentStep,
-  fibers,
+  dyes,
   fondest,
   hasLetters,
   keepsakes,
+  knownCrops,
   knownRecipes,
   letterTemplate,
+  materials,
+  mixed,
   offers,
   panels,
   people,
@@ -27,13 +32,16 @@ import {
   tapestrySize,
   treatRoom,
   treats,
+  wantedColor,
   workSpeed,
   type Bundle,
+  type DyeId,
   type Farm,
   type FarmAnimal,
   type Letter,
   type RecipeId,
   type TreatId,
+  type WantedColor,
 } from "../domain/index.ts";
 import type { FarmAction } from "./game-model.ts";
 
@@ -42,6 +50,16 @@ type PanelProps = { farm: Farm; dispatch: (action: FarmAction) => void };
 const pictures = new Map([
   ["angora", "angora.svg"],
   ["mittens", "mittens.svg"],
+  ["goat", "goat.svg"],
+  ["socks", "socks.svg"],
+  ["shawl", "shawl.svg"],
+  ["ribbon", "ribbon.svg"],
+  ["sixth-panel", "sixth-panel.svg"],
+  ["madder", "madder.svg"],
+  ["weld", "weld.svg"],
+  ["woad", "woad.svg"],
+  ["mulberry", "mulberry.svg"],
+  ["watering-can", "watering-can.svg"],
   ["barn", "fiber-farm.png"],
 ]);
 
@@ -131,7 +149,65 @@ const taskNames = {
   sheep: "Shear sheep",
   alpaca: "Shear alpacas",
   angora: "Brush a bunny",
+  goat: "Comb goats",
 } as const;
+
+/** Two dyes make a colour, which is shown before anything is used up. */
+function Pots(props: PanelProps & { color: WantedColor }) {
+  const [first, setFirst] = createSignal<DyeId>("red");
+  const [second, setSecond] = createSignal<DyeId>("red");
+  const [answer, setAnswer] = createSignal("");
+  const mixture = () => mixed(first(), second());
+
+  const choices = [
+    { name: "First pot", value: first, set: setFirst },
+    { name: "Second pot", value: second, set: setSecond },
+  ];
+
+  const show = () => {
+    if (mixture().id === props.color.id) {
+      setAnswer("");
+      props.dispatch({ kind: "mix", first: first(), second: second() });
+    } else setAnswer(`“A lovely ${mixture().name.toLowerCase()},” says Linnea. “But no.”`);
+  };
+
+  return (
+    <div class="pots">
+      <p>{props.color.wish}</p>
+      <For each={choices}>
+        {({ name, value, set }) => (
+          <fieldset class="choices">
+            <legend>{name}</legend>
+            <For each={dyes}>
+              {(dye) => (
+                <label>
+                  <input
+                    type="radio"
+                    name={name}
+                    checked={value() === dye.id}
+                    onChange={() => {
+                      set(dye.id);
+                      setAnswer("");
+                    }}
+                  />
+                  {dye.name} ({props.farm.fibers[dye.id]})
+                </label>
+              )}
+            </For>
+          </fieldset>
+        )}
+      </For>
+      <p class="mixture">
+        <span class="swatch" style={{ background: mixture().shade }} />
+        {mixture().name}
+      </p>
+      <Action ready={canMix(props.farm, first(), second())} onPress={show}>
+        Show Linnea
+      </Action>
+      <p role="status">{answer()}</p>
+    </div>
+  );
+}
 
 function StoryTask(props: PanelProps) {
   const task = () => currentStep(props.farm).task;
@@ -148,8 +224,14 @@ function StoryTask(props: PanelProps) {
         return "Win their trust with treats";
       case "search":
         return "Look around the farm";
+      case "pick":
+        return now.crops.length > 1 ? "Pick the dye plants" : "Collect empty cocoons";
+      case "make":
+        return `Make ${byId(recipes, now.recipe).name.toLowerCase()}`;
       case "wait":
         return "Give it time";
+      case "mix":
+        return "Mix the colours";
       case "read":
       case "deliver":
       case "end":
@@ -219,6 +301,7 @@ function StoryTask(props: PanelProps) {
           />
         </div>
       </Show>
+      <Show when={wantedColor(props.farm)}>{(color) => <Pots {...props} color={color()} />}</Show>
       <Show when={spots().length}>
         <ul class="spots">
           <For each={spots()}>
@@ -280,9 +363,9 @@ function AnimalCard(props: PanelProps & { animal: FarmAnimal; treat: TreatId }) 
   const kind = () => byId(animalKinds, props.animal.kind);
 
   const work = () => {
-    const { strokes } = kind();
+    const { strokes, verb } = kind();
 
-    return strokes > 1 ? `Brush ${props.animal.strokes}/${strokes}` : "Shear";
+    return strokes > 1 ? `${verb} ${props.animal.strokes}/${strokes}` : verb;
   };
 
   const taste = () => {
@@ -349,7 +432,7 @@ export function AnimalsPanel(props: PanelProps) {
   return (
     <>
       <h2 class="sr-only">Animals</h2>
-      <fieldset class="treats">
+      <fieldset class="choices">
         <legend>
           Treats: {props.farm.treats} of {treatRoom}
         </legend>
@@ -392,15 +475,64 @@ const minutes = (seconds: number) =>
     .map((part) => part.join(" "))
     .join(" ");
 
+export function GardenPanel(props: PanelProps) {
+  return (
+    <>
+      <h2 class="sr-only">Garden</h2>
+      <p class="stock">
+        <For each={dyes}>
+          {(dye) => (
+            <span>
+              {dye.name} <strong>{props.farm.fibers[dye.id]}</strong>
+            </span>
+          )}
+        </For>
+      </p>
+      <ul>
+        <For each={knownCrops(props.farm)}>
+          {({ id, name, gives, amount }) => (
+            <li class="row">
+              <Picture id={id} />
+              <div class="row-body">
+                <h3>
+                  {name}{" "}
+                  <span class="amount">
+                    {amount} {gives}
+                  </span>
+                </h3>
+                <progress aria-label={`${name}, grown`} value={props.farm.garden[id]} max="1" />
+                <div class="actions">
+                  <Action
+                    ready={props.farm.garden[id] === 1}
+                    label={`Pick, ${name.toLowerCase()}`}
+                    onPress={() => props.dispatch({ kind: "pick", crop: id })}
+                  >
+                    Pick
+                  </Action>
+                  <Show when={props.farm.garden[id] < 1}>
+                    <span class="amount wait">
+                      {minutes((1 - props.farm.garden[id]) * cropSeconds(props.farm, id))}
+                    </span>
+                  </Show>
+                </div>
+              </div>
+            </li>
+          )}
+        </For>
+      </ul>
+    </>
+  );
+}
+
 export function CraftPanel(props: PanelProps) {
   const speed = () => workSpeed(props.farm);
 
   const needs = (id: RecipeId) => {
     const wanted: Partial<Record<string, number>> = byId(recipes, id).needs;
 
-    return fibers
-      .filter((fiber) => wanted[fiber.id])
-      .map((fiber) => `${wanted[fiber.id]} ${fiber.name.toLowerCase()}`)
+    return materials
+      .filter((material) => wanted[material.id])
+      .map((material) => `${wanted[material.id]} ${material.name.toLowerCase()}`)
       .join(", ");
   };
 
@@ -459,7 +591,7 @@ export function CraftPanel(props: PanelProps) {
                   >
                     Craft
                   </Action>
-                  <Show when={props.farm.helpers["yarn-shop"]}>
+                  <Show when={props.farm.helpers["yarn-shop"] && salePrice(props.farm, id)}>
                     <Action
                       ready={props.farm.goods[id] > 0}
                       label={`Sell · ${salePrice(props.farm, id)} buttons, ${name.toLowerCase()}`}

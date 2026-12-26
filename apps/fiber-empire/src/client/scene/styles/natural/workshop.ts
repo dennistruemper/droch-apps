@@ -27,7 +27,7 @@ import { rabbitLayers, rabbits } from "./rabbits.ts";
 import { add, createMesher, cross, unit, rigid } from "./mesh.ts";
 import { createBody, type Body, type Skin, type Surface, type Triple } from "./sculpt.ts";
 
-export { flock, herd, type Breed } from "./breeds.ts";
+export { flock, herd, trip, type Breed } from "./breeds.ts";
 
 export { boneNames, boneParents, eyeDirection, type BoneName, type LegId } from "./anatomy.ts";
 
@@ -362,6 +362,50 @@ function addHorns(mesher: Mesher, plan: Plan, fine: boolean) {
   }
 }
 
+/** Two horns that rise and bend back, and a beard that moves with the jaw. */
+function addGoat(mesher: Mesher, plan: Plan, { coat }: Breed, fine: boolean) {
+  const steps = fine ? 24 : 10;
+  const root = tone("#6f5b45");
+  const tip = tone("#b9a486");
+
+  for (const side of [1, -1])
+    mesher.tube(
+      Array.from({ length: steps + 1 }, (_, index) => {
+        const share = index / steps;
+
+        return plan.onHead(
+          side * (0.045 + share * 0.12),
+          0.09 + Math.sin(share * 1.8) * 0.34,
+          0.06 - share * share * 0.36,
+        );
+      }),
+      (share) => {
+        const ridge = fine ? 1 + 0.06 * Math.sin(share * 90) : 1;
+
+        return (0.042 * (1 - share) ** 0.7 + 0.006) * ridge * plan.headSize;
+      },
+      fine ? 12 : 6,
+      (share) => ({
+        color: root.clone().lerp(tip, share),
+        bound: rigid(boneIndex("head")),
+        gloss: 0.3,
+      }),
+    );
+
+  for (const [x, z, length] of [
+    [0, 0.33, 0.24],
+    [0.022, 0.31, 0.2],
+    [-0.022, 0.31, 0.2],
+    [0, 0.28, 0.18],
+  ] as const)
+    mesher.tube(
+      [0, 0.5, 1].map((share) => plan.onHead(x * (1 - share), -0.08 - share * length, z)),
+      (share) => (0.024 * (1 - share) + 0.004) * plan.headSize,
+      fine ? 8 : 5,
+      () => ({ color: tone(coat.wool), bound: rigid(boneIndex("jaw")) }),
+    );
+}
+
 /** Distance from a point inside the body to its skin in a direction. */
 function depth(body: Body, from: Triple, along: Triple) {
   let far = 0.7;
@@ -563,6 +607,8 @@ export function createWorkshop() {
       addBite(mesher, plan);
 
       if (breed.horns) addHorns(mesher, plan, fine);
+
+      if (breed.goat) addGoat(mesher, plan, breed, fine);
 
       if (breed.scarf) addScarf(mesher, body, plan, breed.scarf, fine);
 

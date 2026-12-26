@@ -6,13 +6,17 @@ import {
   deliver,
   giveTreat,
   lendHand,
+  mix,
   newFarm,
   passLetter,
+  pick,
   readOn,
   search,
   sell,
   tend,
   type AnimalStyleId,
+  type CropId,
+  type DyeId,
   type Farm,
   type OfferId,
   type RecipeId,
@@ -69,7 +73,9 @@ export type FarmAction =
   | { kind: "pass-letter"; letter: number }
   | { kind: "read-on" }
   | { kind: "deliver" }
-  | { kind: "search"; spot: string };
+  | { kind: "search"; spot: string }
+  | { kind: "pick"; crop: CropId }
+  | { kind: "mix"; first: DyeId; second: DyeId };
 
 export type Message =
   | FarmAction
@@ -128,6 +134,10 @@ function act(farm: Farm, action: FarmAction): Farm {
       return deliver(farm);
     case "search":
       return search(farm, action.spot);
+    case "pick":
+      return pick(farm, action.crop);
+    case "mix":
+      return mix(farm, action.first, action.second);
     default:
       return action satisfies never;
   }
@@ -276,7 +286,9 @@ export function update(model: Model, message: Message): Transition {
     case "pass-letter":
     case "read-on":
     case "deliver":
-    case "search": {
+    case "search":
+    case "pick":
+    case "mix": {
       const farm = act(screen.farm, message);
 
       return farm === screen.farm ? unchanged : go(proceed(screen, farm));

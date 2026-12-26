@@ -13,6 +13,7 @@ export function FarmView(props: {
   /** These do something and return a few words that float up from there. */
   onGather: () => string;
   onAnimal: (id: number) => string;
+  onCrop: (id: string) => string;
   onSpot: (id: string) => void;
 }) {
   const [state, setState] = createSignal<
@@ -63,6 +64,7 @@ export function FarmView(props: {
         const created = await createFarm(host, {
           onGather: gather,
           onAnimal: (id, at) => float(props.onAnimal(id), at),
+          onCrop: (id, at) => float(props.onCrop(id), at),
           onSpot: (id) => props.onSpot(id),
           style,
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)"),
@@ -132,12 +134,12 @@ export function FarmView(props: {
       }}
     >
       <Show when={state().kind === "unavailable"}>
-        <p class="farm-message">The 3D farm needs WebGL, which this browser doesn't provide.</p>
+        <p class="farm-message">The 3D farm needs WebGL, which this browser doesn’t provide.</p>
       </Show>
       <Show when={failed()}>
         {(id) => (
           <p class="farm-message" role="alert">
-            {animalStyles.find((style) => style.id === id())?.name} animals couldn't be loaded.
+            {animalStyles.find((style) => style.id === id())?.name} animals couldn’t be loaded.
             Check your connection, then choose them again.
           </p>
         )}

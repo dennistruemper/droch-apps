@@ -5,7 +5,7 @@ import { buildCast, freeShapes, freeSkeletons } from "../workshop.ts";
 import { wearLayers } from "./fleece.ts";
 import { createGrass } from "./grass.ts";
 import { createPuppet } from "./puppet.ts";
-import { copyAnimal, createWorkshop, detailAt, flock, herd } from "./workshop.ts";
+import { copyAnimal, createWorkshop, detailAt, flock, herd, trip } from "./workshop.ts";
 
 /** Smooth bodies with curly wool. */
 export const createStyle: CreateStyle = async (tufts) => {
@@ -15,6 +15,7 @@ export const createStyle: CreateStyle = async (tufts) => {
     sheep: flock.map((breed) => () => workshop.make(breed)),
     alpaca: herd.map((breed) => () => workshop.make(breed)),
     angora: workshop.rabbits,
+    goat: trip.map((breed) => () => workshop.make(breed)),
   });
 
   const grass = createGrass(tufts);

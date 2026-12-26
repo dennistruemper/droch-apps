@@ -2,22 +2,29 @@ import { describe, expect, test } from "vitest";
 import { letterTemplates } from "./letters.ts";
 import {
   advance,
+  animalKinds,
   answerLetter,
   benchRoom,
   buy,
+  byId,
   canCraft,
   canGive,
   craft,
   currentStep,
   deliver,
   giveTreat,
+  knownCrops,
   knownRecipes,
   lendHand,
   letterTemplate,
+  materials,
+  mix,
+  mixtures,
   newFarm,
   offers,
   panels,
   passLetter,
+  pick,
   readOn,
   readSave,
   recipes,
@@ -25,8 +32,11 @@ import {
   sell,
   stepIndex,
   story,
+  tapestrySize,
   tend,
   treatRoom,
+  wantedColor,
+  workSpeed,
   writeSave,
   type Bundle,
   type Farm,
@@ -51,7 +61,7 @@ function glance(farm: Farm): Farm {
   let next = farm;
 
   for (const { id, kind } of farm.animals)
-    for (let stroke = 0; stroke < (kind === "angora" ? 3 : 1); stroke++) next = tend(next, id);
+    for (let stroke = 0; stroke < byId(animalKinds, kind).strokes; stroke++) next = tend(next, id);
 
   const { task } = currentStep(next);
 
@@ -64,6 +74,17 @@ function glance(farm: Farm): Farm {
 
     if (shy) next = giveTreat(next, shy.id, shy.likes);
   }
+
+  for (const { id } of knownCrops(next)) next = pick(next, id);
+
+  const wanted = wantedColor(next);
+
+  if (wanted) {
+    const [first, second] = mixtures.find(({ id }) => id === wanted.id)!.of;
+    next = mix(next, first, second);
+  }
+
+  if (task.kind === "make") next = craft(next, task.recipe);
 
   if (task.kind === "deliver") next = deliver(craftFor(next, task.goods));
 
@@ -101,9 +122,9 @@ function playUntil(step: string, limit = 6 * 3600) {
 describe("story", () => {
   test("can be finished without the yarn ball at a relaxed pace", () => {
     const { farm, seconds } = playUntil(story.at(-1)!.id);
-    expect(panels(farm)).toHaveLength(3);
-    expect(seconds).toBeGreaterThan(30 * 60);
-    expect(seconds).toBeLessThan(90 * 60);
+    expect(panels(farm)).toHaveLength(tapestrySize);
+    expect(seconds).toBeGreaterThan(70 * 60);
+    expect(seconds).toBeLessThan(150 * 60);
   });
 
   test("only ever asks for what the player has learned to make", () => {
@@ -177,7 +198,12 @@ describe("time away", () => {
   const rested = () => {
     const { farm } = playUntil("inn-letters");
 
-    return { ...farm, fibers: { wool: 40, alpaca: 20, angora: 0 }, bench: [], buttons: 1_000 };
+    return {
+      ...farm,
+      fibers: { ...newFarm().fibers, wool: 40, alpaca: 20, angora: 0 },
+      bench: [],
+      buttons: 1_000,
+    };
   };
 
   test("fills coats, treats and the bench, and then stops", () => {
@@ -203,7 +229,7 @@ describe("time away", () => {
   });
 
   test("lets the barn work only up to its room", () => {
-    const farm = { ...buy(rested(), "barn"), fibers: { wool: 0, alpaca: 0, angora: 0 } };
+    const farm = { ...buy(rested(), "barn"), fibers: { ...newFarm().fibers } };
     const week = advance(farm, 7 * 86_400);
     expect(week.fibers.wool).toBeGreaterThanOrEqual(40);
     expect(week.fibers.wool).toBeLessThan(44);
@@ -219,11 +245,54 @@ describe("time away", () => {
   });
 });
 
+describe("the garden and its colours", () => {
+  const found = () => ({ ...newFarm(), step: "dye-garden" });
+
+  test("a plant is picked when it is grown, and only after it was found", () => {
+    expect(pick(newFarm(), "weld").fibers.yellow).toBe(0);
+    const picked = pick(found(), "weld");
+    expect(picked.fibers.yellow).toBe(2);
+    expect(pick(picked, "weld")).toBe(picked);
+    expect(pick(advance(picked, 90), "weld").fibers.yellow).toBe(4);
+    expect(pick(picked, "mulberry")).toBe(picked);
+  });
+
+  test("a wrong mixture uses nothing up, a right one counts once", () => {
+    const farm = {
+      ...found(),
+      step: "mixing",
+      fibers: { ...newFarm().fibers, yellow: 2, blue: 1 },
+    };
+
+    expect(wantedColor(farm)?.id).toBe("green");
+    expect(mix(farm, "yellow", "yellow")).toBe(farm);
+    const green = mix(farm, "blue", "yellow");
+    expect(green.fibers).toMatchObject({ yellow: 1, blue: 0 });
+    expect(wantedColor(green)?.id).toBe("orange");
+    // There is no red to mix with.
+    expect(mix(green, "red", "yellow")).toBe(green);
+  });
+
+  test("the sixth panel is made only once, also when the player works along", () => {
+    const { farm } = playUntil("sixth");
+    const rich: Farm = { ...farm, bench: [], fibers: { ...farm.fibers } };
+
+    for (const { id } of materials) rich.fibers[id] = 99;
+    const working = craft(rich, "sixth-panel");
+    expect(craft(working, "sixth-panel")).toBe(working);
+    let done = advance(working, 419 / workSpeed(working));
+
+    for (let press = 0; press < 3; press++) done = lendHand(done);
+    expect(done.step).toBe("knock");
+    expect(canCraft(done, "sixth-panel")).toBe(false);
+  });
+});
+
 describe("crafting and neighbours", () => {
   const stocked = () => {
     const { farm } = playUntil("satchel");
 
-    return { ...farm, bench: [], fibers: { wool: 100, alpaca: 0, angora: 0 } };
+    return { ...farm, bench: [], fibers: { ...newFarm().fibers, wool: 100 } };
   };
 
   test("a piece needs its material, a known pattern and room at the bench", () => {
@@ -302,6 +371,21 @@ describe("saved games", () => {
     const { farm, savedAt } = readSave({ version: 1, game });
     expect(savedAt).toBeNull();
     expect(farm).toEqual(newFarm(["shepherd", "first-fiber"]));
+  });
+
+  test("a save from before the garden goes on without a loss", () => {
+    const { farm } = playUntil("evening");
+    const { wool, alpaca, angora } = farm.fibers;
+    const { "spinning-wheel": wheels, barn, "yarn-shop": shops } = farm.helpers;
+    const { garden: _, ...rest } = farm;
+
+    const older = {
+      ...rest,
+      fibers: { wool, alpaca, angora },
+      helpers: { "spinning-wheel": wheels, barn, "yarn-shop": shops },
+    };
+
+    expect(readSave({ version: 2, savedAt: 1, farm: older }).farm).toEqual(farm);
   });
 
   test("impossible values are refused", () => {

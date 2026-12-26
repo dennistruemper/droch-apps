@@ -125,6 +125,8 @@ type SheepLook = {
   /** Tight curls, soft clumps or long locks. */
   coat?: "tight" | "soft" | "locks";
   horns?: boolean;
+  /** Upright horns, a beard and a raised tail. */
+  goat?: boolean;
   /** Woolly legs. */
   boots?: boolean;
   scarf?: Paint;
@@ -161,6 +163,26 @@ function horn() {
     7,
   );
 }
+
+/** A horn that rises from the forehead and bends back. */
+const goatHorn = () =>
+  sweep(
+    "horn",
+    Array.from({ length: 8 }, (_, index) => {
+      const share = index / 7;
+
+      return {
+        at: [
+          0.07 + share * 0.13,
+          0.13 + Math.sin(share * 1.9) * 0.42,
+          0.04 - share * share * 0.42,
+        ] as const,
+        radius: 0.055 * (1 - share) + 0.012,
+        paint: index % 2 ? ("horn" as const) : ("hornDark" as const),
+      };
+    }),
+    7,
+  );
 
 function sheepHead(look: SheepLook) {
   const { face, muzzle, curls } = look;
@@ -209,10 +231,22 @@ function sheepHead(look: SheepLook) {
 
   if (look.horns) shapes.push(horn(), ...mirrored([horn()]));
 
+  if (look.goat) shapes.push(goatHorn(), ...mirrored([goatHorn()]));
+
   const jaw = joint(
     "jaw",
     [0, -0.085, 0.09],
     [
+      ...(look.goat
+        ? fleece(look.wool, {
+            at: [0, -0.12, 0.27],
+            size: [0.035, 0.1, 0.035],
+            clumps: 10,
+            clump: 0.05,
+            locks: 1.6,
+            seed: 12,
+          })
+        : []),
       sweep(
         face,
         [
@@ -400,7 +434,7 @@ function sheepModel(look: SheepLook) {
     [0, 0.1, (young ? -0.5 : -0.6) * core],
     [
       ...fleece(wool, {
-        at: [0, -0.07, -0.08],
+        at: look.goat ? [0, 0.1, -0.05] : [0, -0.07, -0.08],
         size: [0.07, 0.13, 0.07],
         clumps: 14,
         clump: 0.075,
@@ -745,6 +779,33 @@ const herd: AlpacaLook[] = [
   // The baby.
   { coat: "oat", muzzle: "snow", tuft: "snow", mop: 1.2, size: 0.62, young: true },
 ];
+
+const trip: SheepLook[] = [
+  { wool: "snow", face: "cream", muzzle: "blush", legs: "cream", fluff: 0.88, coat: "locks" },
+  { wool: "ashLight", face: "ash", muzzle: "ashLight", legs: "coal", fluff: 0.92, coat: "locks" },
+  {
+    wool: "cocoa",
+    face: "cocoaDark",
+    muzzle: "cream",
+    legs: "coal",
+    fluff: 0.86,
+    coat: "locks",
+    size: 1.06,
+  },
+  // The kid.
+  {
+    wool: "oat",
+    face: "alpacaLight",
+    muzzle: "cream",
+    legs: "oat",
+    size: 0.7,
+    head: 1.2,
+    coat: "tight",
+    young: true,
+  },
+];
+
+export const goats = trip.map((look) => () => sheepModel({ ...look, goat: true }));
 
 export const sheep = flock.map((look) => () => sheepModel(look));
 

@@ -1,12 +1,13 @@
 import * as v from "valibot";
 import { fondest, newFarm, treatRoom, type Farm } from "./farm.ts";
-import { animalKinds, fibers, people, recipes, treats } from "./goods.ts";
+import { animalKinds, crops, materials, people, recipes, treats, type CropId } from "./goods.ts";
 import { keepsakes } from "./keepsakes.ts";
 import { letterTemplates } from "./letters.ts";
 import { story } from "./story.ts";
 
 const amount = v.pipe(v.number(), v.finite(), v.minValue(0));
 const count = v.pipe(v.number(), v.safeInteger(), v.minValue(0));
+const added = v.optional(count, 0);
 const share = v.pipe(v.number(), v.minValue(0), v.maxValue(1));
 
 const idOf = <Id extends string>(list: readonly { readonly id: Id }[]) =>
@@ -18,9 +19,10 @@ const unique = <Id extends string>(id: v.GenericSchema<Id>) =>
     v.check((ids) => new Set(ids).size === ids.length, "Duplicate ID"),
   );
 
+/** What later chapters added is missing in earlier saves. */
 const counts = <Id extends string>(list: readonly { readonly id: Id }[]) =>
   // SAFETY: every ID of the list becomes a key.
-  v.object(Object.fromEntries(list.map(({ id }) => [id, count])) as Record<Id, typeof count>);
+  v.object(Object.fromEntries(list.map(({ id }) => [id, added])) as Record<Id, typeof added>);
 
 const farm = v.object({
   animals: v.array(
@@ -37,14 +39,26 @@ const farm = v.object({
       tried: unique(idOf(treats)),
     }),
   ),
-  fibers: counts(fibers),
+  fibers: counts(materials),
+  garden: v.optional(
+    // SAFETY: every ID of the list becomes a key.
+    v.object(
+      Object.fromEntries(crops.map(({ id }) => [id, share])) as Record<CropId, typeof share>,
+    ),
+    newFarm().garden,
+  ),
   goods: counts(recipes),
   buttons: count,
   treats: v.pipe(count, v.maxValue(treatRoom)),
   treatGrowth: amount,
   bench: v.array(v.object({ recipe: idOf(recipes), left: amount })),
   fluff: count,
-  helpers: v.object({ "spinning-wheel": count, barn: count, "yarn-shop": count }),
+  helpers: v.object({
+    "spinning-wheel": count,
+    barn: count,
+    "yarn-shop": count,
+    "watering-can": added,
+  }),
   step: idOf(story),
   progress: amount,
   found: unique(v.string()),

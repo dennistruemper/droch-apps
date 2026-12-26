@@ -26,12 +26,13 @@ import {
   type Object3D,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import type { AnimalStyleId } from "../../domain/index.ts";
+import type { AnimalStyleId, CropId } from "../../domain/index.ts";
 import { createHerd, type Animal } from "./herd.ts";
 import {
   badgePlace,
   characters,
   fixedIds,
+  gardenPlaces,
   meadowRadius,
   shown,
   slots,
@@ -40,7 +41,8 @@ import {
   type AnimalId,
   type Counts,
 } from "./layout.ts";
-import { loadModels } from "./models.ts";
+import { loadModels, panelIds } from "./models.ts";
+import { createSharpness } from "./sharpness.ts";
 import { loadStyle, type AnimalStyle, type Puppet } from "./styles/style.ts";
 
 /** Everything of the game that can be seen on the farm. */
@@ -55,6 +57,8 @@ export type FarmScene = {
     readonly ready: boolean;
   }[];
   readonly counts: Counts;
+  /** What grows in the garden; 1 can be picked. */
+  readonly garden: readonly { readonly id: CropId; readonly grown: number }[];
   /** Places to look at, by ID. */
   readonly spots: readonly string[];
 };
@@ -193,11 +197,29 @@ function drawPaw(context: CanvasRenderingContext2D) {
   }
 }
 
+/** Two leaves. */
+function drawLeaf(context: CanvasRenderingContext2D) {
+  context.fillStyle = "#5c9a48";
+
+  for (const [x, turn] of [
+    [48, -0.6],
+    [80, 0.6],
+  ] as const) {
+    context.beginPath();
+    context.ellipse(x, 58, 14, 28, turn, 0, Math.PI * 2);
+    context.fill();
+  }
+
+  context.fillStyle = "#4a3728";
+  context.fillRect(61, 72, 6, 26);
+}
+
 /** Middle of the body and height of the sign above it. */
 const heights: Record<AnimalId, { body: number; sign: number }> = {
   sheep: { body: 0.9, sign: 2.35 },
   alpaca: { body: 1.2, sign: 3.3 },
   angora: { body: 0.45, sign: 1.75 },
+  goat: { body: 0.9, sign: 2.55 },
 };
 
 /** Throws when the browser cannot provide WebGL. */
@@ -206,6 +228,7 @@ export async function createFarm(
   options: {
     onGather: (at: Place) => void;
     onAnimal: (id: number, at: Place) => void;
+    onCrop: (id: CropId, at: Place) => void;
     onSpot: (id: string) => void;
     reducedMotion: MediaQueryList;
     style: AnimalStyleId;
@@ -339,7 +362,9 @@ export async function createFarm(
   const members = new Map<number, Member>();
   const woolSign = signMaterial(drawWool);
   const pawSign = signMaterial(drawPaw);
+  const leafSign = signMaterial(drawLeaf);
   const spots = new Map<string, Sprite>();
+  const plants = new Map<CropId, { object: Object3D; sign: Sprite }>();
 
   function sign(material: SpriteMaterial) {
     const sprite = new Sprite(material);
@@ -384,7 +409,7 @@ export async function createFarm(
     members.delete(member.id);
   }
 
-  function show({ animals, counts, spots: searched }: FarmScene) {
+  function show({ animals, counts, garden, spots: searched }: FarmScene) {
     for (const item of fixed) {
       const { visible, badge } = shown(counts[item.id], item.places.length);
 
@@ -392,7 +417,11 @@ export async function createFarm(
 
       while (item.objects.length < visible) {
         const { x, z, rotation } = item.places[item.objects.length]!;
-        const object = models(item.id);
+
+        const object = models(
+          item.id === "tapestry" ? (panelIds[item.objects.length] ?? item.id) : item.id,
+        );
+
         object.position.set(x, 0, z);
         object.rotation.y = rotation;
         item.objects.push(object);
@@ -439,6 +468,30 @@ export async function createFarm(
       arrive(puppet.object);
     }
 
+    for (const [id, { object, sign: above }] of plants)
+      if (!garden.some((crop) => crop.id === id)) {
+        remove(object);
+        scene.remove(above);
+        plants.delete(id);
+      }
+
+    for (const { id, grown } of garden) {
+      const { x, z, sign: height } = gardenPlaces[id];
+      let plant = plants.get(id);
+
+      if (!plant) {
+        const object = models(id);
+        object.position.set(x, 0, z);
+        add(object);
+        plant = { object, sign: sign(leafSign) };
+        plant.sign.position.set(x, height, z);
+        plants.set(id, plant);
+      }
+
+      plant.sign.visible = grown === 1;
+      plant.object.getObjectByName("grows")?.scale.setScalar(0.25 + 0.75 * grown);
+    }
+
     for (const [id, sprite] of spots)
       if (!searched.includes(id)) {
         scene.remove(sprite);
@@ -450,7 +503,7 @@ export async function createFarm(
 
       if (!place || spots.has(id)) continue;
       const sprite = sign(pawSign);
-      sprite.position.set(place.x, 1.6, place.z);
+      sprite.position.set(place.x, place.y ?? 1.6, place.z);
       sprite.scale.setScalar(1.9);
       spots.set(id, sprite);
     }
@@ -545,7 +598,11 @@ export async function createFarm(
   let pressed: { x: number; y: number; at: number } | null = null;
 
   /** The nearest thing below the pointer, with a little room around it for fingers. */
-  function pick(): { kind: "animal"; id: number } | { kind: "spot"; id: string } | null {
+  function pick():
+    | { kind: "animal"; id: number }
+    | { kind: "crop"; id: CropId }
+    | { kind: "spot"; id: string }
+    | null {
     let nearest = Infinity;
     let found: ReturnType<typeof pick> = null;
 
@@ -569,6 +626,13 @@ export async function createFarm(
         const { x, y, z } = above.position;
         probe(x, y, z, 0.75, { kind: "animal", id });
       }
+    }
+
+    for (const [id, { object, sign: above }] of plants) {
+      const { x, z } = object.position;
+      probe(x, 0.6, z, 1.3, { kind: "crop", id });
+
+      if (above.visible) probe(x, above.position.y, z, 0.9, { kind: "crop", id });
     }
 
     for (const [id, { position }] of spots)
@@ -616,6 +680,7 @@ export async function createFarm(
     const hit = pick();
 
     if (hit?.kind === "animal") options.onAnimal(hit.id, at);
+    else if (hit?.kind === "crop") options.onCrop(hit.id, at);
     else if (hit) options.onSpot(hit.id);
   }
 
@@ -721,7 +786,12 @@ export async function createFarm(
   }
 
   let last = performance.now();
+  const sharpness = createSharpness(renderer.getPixelRatio());
   renderer.setAnimationLoop((now) => {
+    const ratio = sharpness(now - last);
+
+    if (ratio !== renderer.getPixelRatio()) renderer.setPixelRatio(ratio);
+
     // A hidden tab pauses the loop; continue without a jump.
     animate(Math.min(0.1, Math.max(0, now - last) / 1000));
     last = now;
@@ -762,7 +832,7 @@ export async function createFarm(
         if (object instanceof Sprite) object.material.map?.dispose();
       });
 
-      for (const material of [woolSign, pawSign]) {
+      for (const material of [woolSign, pawSign, leafSign]) {
         material.map?.dispose();
         material.dispose();
       }

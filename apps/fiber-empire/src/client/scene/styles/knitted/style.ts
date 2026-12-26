@@ -6,7 +6,7 @@ import { buildCast, freeShapes, freeSkeletons } from "../workshop.ts";
 import { createGrass } from "./grass.ts";
 import { createPuppet } from "./puppet.ts";
 import { rabbits, showDetail } from "./rabbits.ts";
-import { alpaca, flock, pack, sheep } from "./toys.ts";
+import { alpaca, flock, pack, sheep, trip } from "./toys.ts";
 import { yarnMaterial } from "./yarn.ts";
 
 /** Toys made of yarn. */
@@ -17,6 +17,7 @@ export const createStyle: CreateStyle = async (tufts) => {
     sheep: flock.map((look) => () => sheep(look, yarn.animals)),
     alpaca: pack.map((look) => () => alpaca(look, yarn.animals)),
     angora: rabbits(yarn.pieces),
+    goat: trip.map((look) => () => sheep(look, yarn.animals)),
   });
 
   const grass = createGrass(tufts, yarn.grass);

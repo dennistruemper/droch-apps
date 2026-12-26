@@ -20,6 +20,15 @@ async function openWith(page: Page, value: unknown) {
 const openFarm = (page: Page, farm: Farm, awaySeconds = 0) =>
   openWith(page, writeSave(farm, Date.now() - awaySeconds * 1000));
 
+// Software rendering in CI takes its time for every pixel of these detailed animals.
+test.use({ viewport: { width: 480, height: 480 } });
+
+/** For tests of the panels alone: without a graphics card the farm takes most of the time. */
+const withoutFarm = (page: Page) =>
+  page.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+
 const farmView = (page: Page) => page.locator(".farm");
 
 const hand = (page: Page) =>
@@ -38,6 +47,7 @@ const drawn = (page: Page) =>
 const almostWool = opened({ fluff: 9 });
 
 test("the story leads from the letter to the first gift", async ({ page }) => {
+  await withoutFarm(page);
   await page.goto("/fiber-empire/");
   await expect(page.getByRole("heading", { name: "Chapter 1: The Empty Barn" })).toBeVisible();
   await page.getByRole("button", { name: "Open the gate" }).click();
@@ -70,6 +80,7 @@ test("the story leads from the letter to the first gift", async ({ page }) => {
 });
 
 test("the yarn ball gathers wool and turning the farm does not", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
   await openFarm(page, opened({ fluff: 8 }));
   await drawn(page);
 
@@ -88,6 +99,7 @@ test("the yarn ball gathers wool and turning the farm does not", async ({ page }
 });
 
 test("coats and crafts go on while the page is closed", async ({ page }) => {
+  await withoutFarm(page);
   const start = opened({ step: "neighbours", bench: [{ recipe: "scarf", left: 30 }] });
   const shorn = { ...start, animals: start.animals.map((animal) => ({ ...animal, coat: 0 })) };
   await openFarm(page, shorn, 3600);
@@ -100,6 +112,7 @@ test("coats and crafts go on while the page is closed", async ({ page }) => {
 });
 
 test("a letter is answered, and the farm survives a reload", async ({ page }) => {
+  await withoutFarm(page);
   await openFarm(
     page,
     opened({
@@ -118,6 +131,7 @@ test("a letter is answered, and the farm survives a reload", async ({ page }) =>
 });
 
 test("footprints are found and shy bunnies won over with treats", async ({ page }) => {
+  await withoutFarm(page);
   await openFarm(page, opened({ step: "tracks" }));
 
   for (const place of [
@@ -147,6 +161,60 @@ test("footprints are found and shy bunnies won over with treats", async ({ page 
   await expect(page.getByRole("button", { name: /^Brush .*Nettle$/ })).toBeVisible();
   await section(page, "Story");
   await expect(page.getByRole("heading", { name: "Everybody wants mittens" })).toBeVisible();
+});
+
+test("the garden gives dyes for the colours Linnea asks for", async ({ page }) => {
+  await withoutFarm(page);
+  await openFarm(page, opened({ step: "dye-garden" }));
+  await section(page, "Garden");
+
+  for (const plant of ["madder", "weld", "woad"])
+    await page.getByRole("button", { name: `Pick, ${plant}` }).click();
+  await expect(page.getByRole("button", { name: "Pick, weld" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  );
+  await section(page, "Story");
+  await expect(page.getByRole("heading", { name: "Three pots on the fire" })).toBeVisible();
+
+  const pot = (name: string, dye: string) =>
+    page.getByRole("group", { name }).getByRole("radio", { name: dye }).check();
+
+  const show = page.getByRole("button", { name: "Show Linnea" });
+
+  await pot("First pot", "Blue");
+  await show.click();
+  await expect(page.getByText("“A lovely purple,” says Linnea. “But no.”")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Blue (2)" })).toHaveCount(2);
+
+  for (const [first, second] of [
+    ["Blue", "Yellow"],
+    ["Red", "Yellow"],
+    ["Red", "Blue"],
+  ] as const) {
+    await pot("First pot", first);
+    await pot("Second pot", second);
+    await show.click();
+  }
+
+  await expect(page.getByRole("heading", { name: "Colour gets out" })).toBeVisible();
+});
+
+test("the last panel is made once and Nana comes home", async ({ page }) => {
+  await withoutFarm(page);
+  const plenty = { wool: 30, alpaca: 30, angora: 30, cashmere: 30, silk: 30 };
+  const start = opened({ step: "sixth", fibers: { ...plenty, red: 9, yellow: 9, blue: 9 } });
+  await openFarm(page, start);
+  await section(page, "Craft");
+  const craft = page.getByRole("button", { name: "Craft the sixth panel" });
+  await craft.click();
+  await expect(craft).toHaveAttribute("aria-disabled", "true");
+  await openFarm(page, { ...start, bench: [{ recipe: "sixth-panel", left: 420 }] }, 600);
+  await page.getByRole("button", { name: "See who it is" }).click();
+  await page.getByRole("button", { name: "Put the kettle on" }).click();
+  await expect(page.getByRole("heading", { name: "The farm is yours" })).toBeVisible();
+  await section(page, "Book");
+  await expect(page.getByRole("heading", { name: "Nana’s tapestry 6 of 6" })).toBeVisible();
 });
 
 test("a save of the first version starts the story and keeps its achievements", async ({
@@ -182,8 +250,8 @@ test("a damaged save starts a new game with a warning", async ({ page }) => {
 });
 
 test("the game stays playable without WebGL and without storage", async ({ page }) => {
+  await withoutFarm(page);
   await page.addInitScript(() => {
-    HTMLCanvasElement.prototype.getContext = () => null;
     Storage.prototype.setItem = () => {
       throw new DOMException("Blocked", "QuotaExceededError");
     };
@@ -204,6 +272,7 @@ test("the game stays playable without WebGL and without storage", async ({ page 
 });
 
 test("a section opens at its top", async ({ page }) => {
+  await withoutFarm(page);
   await openFarm(page, opened({ step: "evening" }));
   await section(page, "Craft");
   const list = page.locator(".shop-list");
@@ -212,22 +281,39 @@ test("a section opens at its top", async ({ page }) => {
   await expect.poll(() => list.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
-test("the page never scrolls and all sections stay in one row", async ({ page }) => {
-  await openFarm(
+for (const [width, height] of [
+  [320, 568],
+  [375, 812],
+  [740, 360],
+  // iPhone Duo: folded, open upright and open sideways below browser bars.
+  [466, 560],
+  [669, 840],
+  [951, 580],
+  [1280, 800],
+] as const)
+  test(`the page never scrolls and all sections stay in one row at ${width}×${height}`, async ({
     page,
-    opened({ step: "evening", buttons: 123_456, fibers: { wool: 999, alpaca: 999, angora: 999 } }),
-  );
+  }) => {
+    await openFarm(
+      page,
+      opened({
+        step: "home",
+        buttons: 123_456,
+        fibers: {
+          wool: 999,
+          alpaca: 999,
+          angora: 999,
+          cashmere: 999,
+          silk: 999,
+          red: 9,
+          yellow: 9,
+          blue: 9,
+        },
+      }),
+    );
 
-  for (const [width, height] of [
-    [320, 568],
-    [375, 812],
-    [740, 360],
-    // iPhone Duo: folded, open upright and open sideways below browser bars.
-    [466, 560],
-    [669, 840],
-    [951, 580],
-    [1280, 800],
-  ] as const) {
+    await drawn(page);
+    // Resizes a running farm, as unfolding a phone does.
     await page.setViewportSize({ width, height });
     await expect(hand(page)).toBeInViewport({ ratio: 1 });
 
@@ -268,9 +354,8 @@ test("the page never scrolls and all sections stay in one row", async ({ page })
       ).length,
     }));
 
-    expect(layout, `${width}×${height}`).toEqual({ right: 0, bottom: 0, rows: 1, clipped: 0 });
-  }
-});
+    expect(layout).toEqual({ right: 0, bottom: 0, rows: 1, clipped: 0 });
+  });
 
 /** A slow computer without a graphics card needs a while to draw a new style. */
 const wears = (page: Page, style: string) =>
@@ -282,9 +367,6 @@ async function chooseStyle(page: Page, name: string) {
   await page.getByRole("button", { name: "Close settings" }).click();
 }
 
-// Software rendering in CI takes its time for every pixel of these detailed animals.
-const smallWindow = { width: 480, height: 480 };
-
 for (const [name, id] of [
   ["Paper", "paper"],
   ["Knitted", "knitted"],
@@ -293,7 +375,6 @@ for (const [name, id] of [
   test(`the ${name} style replaces the animals and stays after a reload`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    await page.setViewportSize(smallWindow);
     await openFarm(page, opened());
     await wears(page, "natural");
     await chooseStyle(page, name);
@@ -304,7 +385,6 @@ for (const [name, id] of [
   });
 
 test("the last chosen style wins and a reset keeps it", async ({ page }) => {
-  await page.setViewportSize(smallWindow);
   await page.goto("/fiber-empire/");
   await wears(page, "natural");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -319,13 +399,12 @@ test("the last chosen style wins and a reset keeps it", async ({ page }) => {
 });
 
 test("a style that cannot be loaded leaves the animals as they are", async ({ page }) => {
-  await page.setViewportSize(smallWindow);
   await page.goto("/fiber-empire/");
   await wears(page, "natural");
   await page.route(/\/assets\/style-/, (route) => route.abort());
   await chooseStyle(page, "Knitted");
   await expect(farmView(page).getByRole("alert")).toContainText(
-    "Knitted animals couldn't be loaded",
+    "Knitted animals couldn’t be loaded",
   );
   await wears(page, "natural");
   await chooseStyle(page, "Natural");
@@ -333,7 +412,6 @@ test("a style that cannot be loaded leaves the animals as they are", async ({ pa
 });
 
 test("the fifth animal points to the styles in the settings", async ({ page }) => {
-  await page.setViewportSize(smallWindow);
   const [biscuit] = opened().animals;
   await openFarm(
     page,
@@ -355,9 +433,8 @@ test("the fifth animal points to the styles in the settings", async ({ page }) =
   await expect(hint).toHaveCount(0);
 });
 
-test("the gather button can be hidden and the yarn ball still gathers", async ({ page }) => {
+test("the hundredth press points to the setting that hides the gather button", async ({ page }) => {
   await openFarm(page, { ...almostWool, clicks: 99 });
-  await drawn(page);
   const hint = page.getByRole("status").getByText("hide the button in Settings");
   await hand(page).click();
   await expect(resource(page, "Wool")).toHaveText("1");
@@ -368,7 +445,14 @@ test("the gather button can be hidden and the yarn ball still gathers", async ({
   await page.getByRole("button", { name: "Close settings" }).click();
   await expect(hint).toHaveCount(0);
   await expect(hand(page)).toHaveCSS("opacity", "0");
+});
 
+test("the yarn ball gathers without the button, which the keyboard still finds", async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem("droch:fiber-empire:gather-button", "hidden"),
+  );
   await openFarm(page, almostWool);
   await drawn(page);
   await expect(hand(page)).toHaveCSS("opacity", "0");

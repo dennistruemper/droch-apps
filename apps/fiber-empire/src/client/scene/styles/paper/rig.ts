@@ -120,7 +120,7 @@ function twitch(random: () => number, seconds: number, pause: [number, number]) 
 }
 
 /** Units per second at full size. */
-const walkingSpeed = { sheep: 0.52, alpaca: 0.62 };
+const walkingSpeed = { sheep: 0.52, alpaca: 0.62, goat: 0.6 };
 
 export function createPuppet(
   object: Object3D,

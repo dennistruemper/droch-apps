@@ -3,7 +3,7 @@ import { createRabbitPuppet } from "../rabbit.ts";
 import { createCrowd } from "../crowd.ts";
 import type { CreateStyle } from "../style.ts";
 import { buildCast, freeShapes } from "../workshop.ts";
-import { flock, herd, illustrated, rabbits, toon } from "./animals.ts";
+import { flock, herd, illustrated, rabbits, toon, trip } from "./animals.ts";
 import { createGrass } from "./grass.ts";
 import { createPuppet } from "./puppet.ts";
 
@@ -13,6 +13,7 @@ export const createStyle: CreateStyle = async (tufts) => {
     sheep: flock.map((look) => () => illustrated(look)),
     alpaca: herd.map((look) => () => illustrated(look)),
     angora: rabbits,
+    goat: trip.map((look) => () => illustrated(look)),
   });
 
   const crowd = createCrowd(toon);

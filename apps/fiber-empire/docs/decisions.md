@@ -57,14 +57,18 @@ owner asked for a quest or story line, prompted by the idea of angora bunnies, a
 - Version 2 replaces the first one. Old saves start the story from the beginning; their
   achievements stay as keepsakes in the Book.
 
-The plan is "The Grand Pattern" in six chapters, one tapestry panel each. The first three
-are built: sheep, alpacas and angora bunnies.
+The plan is "The Grand Pattern" in six chapters, one tapestry panel each: sheep, alpacas,
+angora bunnies, plant dyes, cashmere goats, and silk with the way home. The owner saw the
+first three and asked for the rest.
 
 Implementation choices, adjustable:
 
 - Prices, rates and the catalog of the original no longer apply. Buttons are the only money.
 - Animals have names, a favourite treat and a coat. Bunnies are brushed in three strokes, as
   angora bunnies are not shorn here.
+- Linnea describes colours instead of naming them. A wrong mixture uses nothing up.
+- The silk moths leave their cocoons before the silk is picked, so no moth is harmed.
+- The story ends with Nana coming home. The farm, its letters and the market go on after it.
 - A letter can always be swapped at no cost, so nobody gets stuck on one.
-- The story takes a brisk player roughly 40 minutes without the yarn ball.
+- The story takes a brisk player roughly 90 minutes without the yarn ball.
 - The fiber mill is gone: neighbours and animals carry the story, not factories.

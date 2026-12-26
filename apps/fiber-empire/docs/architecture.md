@@ -1,26 +1,26 @@
 # Fiber Empire architecture
 
-| Part                          | Responsibility                                                 |
-| ----------------------------- | -------------------------------------------------------------- |
-| `src/domain/goods.ts`         | Animals, fibers, treats, recipes and neighbours                |
-| `src/domain/story.ts`         | Chapters and steps, each with one task                         |
-| `src/domain/letters.ts`       | What neighbours may ask for                                    |
-| `src/domain/farm.ts`          | Pure rules: tend, treat, craft, give, buy, let time pass       |
-| `src/domain/save.ts`          | Runtime schema of the saved game                               |
-| `src/domain/keepsakes.ts`     | Achievement names of the first version                         |
-| `src/domain/animal-styles.ts` | The animal styles a player can choose                          |
-| `src/client/game-model.ts`    | Model, messages, pure `update` and commands                    |
-| `src/client/game-commands.ts` | Storage and the reset confirmation                             |
-| `src/client/feedback.ts`      | Turns the difference between two farms into short messages     |
-| `src/client/panels.tsx`       | Story, Animals, Craft, Market and Book                         |
-| `src/client/farm-view.tsx`    | Hosts the 3D scene, the gather button and the floating numbers |
-| `src/client/scene/`           | Three.js scene; `layout.ts` is pure and says what stands where |
+| Part                          | Responsibility                                                      |
+| ----------------------------- | ------------------------------------------------------------------- |
+| `src/domain/goods.ts`         | Animals, materials, crops, dyes, recipes and neighbours             |
+| `src/domain/story.ts`         | Chapters and steps, each with one task                              |
+| `src/domain/letters.ts`       | What neighbours may ask for                                         |
+| `src/domain/farm.ts`          | Pure rules: tend, treat, pick, mix, craft, give, buy, let time pass |
+| `src/domain/save.ts`          | Runtime schema of the saved game                                    |
+| `src/domain/keepsakes.ts`     | Achievement names of the first version                              |
+| `src/domain/animal-styles.ts` | The animal styles a player can choose                               |
+| `src/client/game-model.ts`    | Model, messages, pure `update` and commands                         |
+| `src/client/game-commands.ts` | Storage and the reset confirmation                                  |
+| `src/client/feedback.ts`      | Turns the difference between two farms into short messages          |
+| `src/client/panels.tsx`       | Story, Animals, Garden, Craft, Market and Book                      |
+| `src/client/farm-view.tsx`    | Hosts the 3D scene, the gather button and the floating numbers      |
+| `src/client/scene/`           | Three.js scene; `layout.ts` is pure and says what stands where      |
 
 ## Game loop
 
 The page dispatches a tick every 100 ms, and `advance(farm, seconds)` lets that time pass.
 Opening the game calls the same function with the time since the last save, so it does not
-matter whether the page was open. Coats stop when full, treats at five, the workbench when
+matter whether the page was open. Coats and crops stop when full, treats at five, the workbench when
 it is empty and the shearing barn at its store limit. A clock set back changes nothing.
 
 The game is saved every five seconds and when the page is hidden, under
@@ -31,13 +31,17 @@ new game with a warning. With two open tabs the last save wins.
 ## Story
 
 `story.ts` is a list of steps. A step has one task: read on, tend animals, deliver goods,
-answer letters, befriend shy animals, search the farm or wait. `farm.ts` counts towards the
+answer letters, befriend shy animals, search the farm, pick crops, mix
+colours, make something once or wait. `farm.ts` counts towards the
 current task and `begin` applies what a step brings: `arrive` for animals that move in, `shy`
 for those that need treats first, `panel` for a finished tapestry panel. Recipes and market
 offers name the step that unlocks them.
 
-To add a chapter, give `evening` a task and append the new steps after it: players who have
-finished chapter 3 wait there, and steps inserted before it would be skipped for them. Move
+Dyes are stored with the fibers in `fibers`, so a recipe or letter can ask for either. Fields
+added after the first preview of version 2 are optional in `save.ts` and start empty.
+
+To add a chapter, give `home` a task and append the new steps after it: players who have
+finished the story wait there, and steps inserted before it would be skipped for them. Move
 the `end` task to the new last step, and add letters for what the chapter teaches.
 Step IDs are stored in saves: do not rename or remove them.
 
@@ -47,14 +51,17 @@ resetting the game keeps it. An unknown value means the first style.
 ## Scene
 
 `createFarm` receives a host element and returns functions to show a `FarmScene`
-(animals with their coats, item counts, places to search), change night and style, and
-`dispose()`. It reports taps on the yarn ball, animals and places. It knows nothing about
+(animals with their coats, item counts, the garden, places to search), change night and style, and
+`dispose()`. It reports taps on the yarn ball, animals, crops and places. It knows nothing about
 the story or saves. It loads after the panels because Three.js is the largest part of the app. If WebGL is missing, the
 view shows a message and the game continues through the button.
 
 Buildings, crafts and trees are each merged into one mesh with vertex colors, so a copy
-costs one draw call plus one per turning part. The farm has room for 12 sheep, 8 alpacas and
-6 bunnies, and shows three or four of everything else; a badge shows the total beyond that.
+costs one draw call plus one per turning part. The farm has room for 12 sheep, 8 alpacas,
+6 bunnies and 6 goats, all six tapestry panels, and three or four of everything else; a badge shows the total beyond that.
+
+A farm that stays below 20 frames per second is drawn with fewer pixels (`sharpness.ts`), so
+the panels stay responsive on devices without a usable graphics card, CI included.
 
 Turning or unfolding a phone keeps the page and the player's camera angle; the distance
 is scaled so the farm fills the new shape (`viewDistance`). Upright screens up to 1024 px
@@ -85,7 +92,8 @@ The herd is the same in every style; a style only provides bodies and grass.
   chews. Moves that press it into another animal are refused, idle neighbours are asked
   to make room, and touching animals part slowly. Pressing harder becomes possible the
   longer an animal has not eaten; without that some stayed wedged in a full herd.
-- Every style has the same seven sheep, six alpacas and four bunnies in the same order. Changing the
+- Every style has the same seven sheep, six alpacas, four bunnies and four goats
+  in the same order. Goats use the sheep's frame with horns and a beard. Changing the
   style swaps the bodies through `herd.refit`: place, activity and character stay. An
   eating animal moves so its mouth remains at the tuft.
 - The last choice wins while styles load. If one cannot be loaded, the current one stays

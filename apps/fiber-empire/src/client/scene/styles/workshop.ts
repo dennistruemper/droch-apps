@@ -1,13 +1,13 @@
 import { InstancedMesh, Mesh, SkinnedMesh, type Object3D } from "three";
-import type { AnimalId } from "../layout.ts";
+import { animalIds, type AnimalId } from "../layout.ts";
 
 /** Builds one model per character and lets the page answer to clicks in between. */
 export async function buildCast<Model>(
   recipes: Record<AnimalId, readonly (() => Model)[]>,
 ): Promise<Record<AnimalId, Model[]>> {
-  const cast: Record<AnimalId, Model[]> = { sheep: [], alpaca: [], angora: [] };
+  const cast: Record<AnimalId, Model[]> = { sheep: [], alpaca: [], angora: [], goat: [] };
 
-  for (const id of ["sheep", "alpaca", "angora"] as const)
+  for (const id of animalIds)
     for (const recipe of recipes[id]) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       cast[id].push(recipe());

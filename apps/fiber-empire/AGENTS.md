@@ -7,7 +7,7 @@ The [root instructions](../../AGENTS.md) also apply, including to
   or database.
 - The mood is warm and cozy: nothing is lost, nobody is angry for long, no timers that
   punish. Write new letters and steps in that voice, short and a little dry.
-- The player must never be forced to watch the screen. Coats, treats and the workbench go
+- The player must never be forced to watch the screen. Coats, crops, treats and the workbench go
   on while the page is closed, always up to a limit, so waiting has an end.
 - Every story step must be reachable with what the player has learned by then.
   `farm.test.ts` plays the whole story and checks its length.
@@ -23,6 +23,9 @@ The [root instructions](../../AGENTS.md) also apply, including to
   draw it; a new character needs a body in every style. Read
   [animals and their styles](docs/architecture.md#animals-and-their-styles) first.
 - Respect reduced motion in every new animation.
+
+- CI draws the 3D farm without a graphics card. Browser tests of the panels alone use
+  `withoutFarm`; keep the farm in tests that need it and give those a small window.
 
 See [architecture](docs/architecture.md), [decisions](docs/decisions.md) and
 [implementation status](docs/implementation-plan.md).

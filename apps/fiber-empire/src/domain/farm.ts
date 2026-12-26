@@ -1,13 +1,18 @@
 import {
   animalKinds,
   byId,
+  crops,
   fibers,
+  materials,
+  mixed,
   people,
   recipes,
   treats,
   type AnimalKindId,
   type Bundle,
-  type FiberId,
+  type CropId,
+  type DyeId,
+  type MaterialId,
   type PersonId,
   type RecipeId,
   type TreatId,
@@ -35,7 +40,7 @@ export type FarmAnimal = {
   tried: readonly TreatId[];
 };
 
-export type HelperId = "spinning-wheel" | "barn" | "yarn-shop";
+export type HelperId = "spinning-wheel" | "barn" | "yarn-shop" | "watering-can";
 
 export type Work = { recipe: RecipeId; left: number };
 
@@ -43,7 +48,10 @@ export type Letter = { id: number; template: string };
 
 export type Farm = {
   animals: readonly FarmAnimal[];
-  fibers: Record<FiberId, number>;
+  /** Also holds the dyes. */
+  fibers: Record<MaterialId, number>;
+  /** How far each plant has grown; 1 can be picked. */
+  garden: Record<CropId, number>;
   goods: Record<RecipeId, number>;
   /** What neighbours pay with. */
   buttons: number;
@@ -58,7 +66,7 @@ export type Farm = {
   step: string;
   /** Counts, or seconds, towards the current step. */
   progress: number;
-  /** Places already searched in the current step. */
+  /** Places searched or colours mixed in the current step. */
   found: readonly string[];
   letters: readonly Letter[];
   /** Numbers letters and animals, and picks the next letter. */
@@ -97,10 +105,11 @@ const spareNames: Record<AnimalKindId, readonly string[]> = {
   ],
   alpaca: ["Marquis", "Tilda", "Figaro", "Saffron", "Ginger"],
   angora: ["Dandelion", "Bobbin", "Snowdrop"],
+  goat: ["Marble", "Pickles", "Domino"],
 };
 
 /** Repeatable randomness, so the rules stay pure. */
-function pick(seed: number, count: number) {
+function draw(seed: number, count: number) {
   let value = Math.imul(seed ^ (seed >>> 15), 0x2c1b3c6d) + 0x297a2d39;
   value = Math.imul(value ^ (value >>> 12), 0x297a2d39);
 
@@ -111,10 +120,20 @@ const reached = (farm: Farm, step: string) => stepIndex(farm.step) >= stepIndex(
 
 export const currentStep = (farm: Farm) => story[stepIndex(farm.step)]!;
 
-export const knownRecipes = (farm: Farm) => recipes.filter(({ from }) => reached(farm, from));
+/** Something made only once is known only in the step that asks for it. */
+export const knownRecipes = (farm: Farm) =>
+  recipes.filter((recipe) =>
+    "once" in recipe ? farm.step === recipe.from : reached(farm, recipe.from),
+  );
+
+export const knownCrops = (farm: Farm) => crops.filter(({ from }) => reached(farm, from));
 
 export const knownFibers = (farm: Farm) =>
-  fibers.filter(({ id }) => farm.animals.some(({ kind, home }) => home && fiberOf(kind) === id));
+  fibers.filter(
+    ({ id }) =>
+      farm.animals.some(({ kind, home }) => home && fiberOf(kind) === id) ||
+      knownCrops(farm).some(({ gives }) => gives === id),
+  );
 
 export const fiberOf = (kind: AnimalKindId) => byId(animalKinds, kind).fiber;
 
@@ -165,7 +184,7 @@ function deliverPost(farm: Farm, unwanted = ""): Farm {
         Object.keys(goods).every((recipe) => known.includes(recipe)),
     );
 
-    const { id: template } = possible[pick(next.serial, possible.length)]!;
+    const { id: template } = possible[draw(next.serial, possible.length)]!;
     next = {
       ...next,
       serial: next.serial + 1,
@@ -207,6 +226,12 @@ export function stepProgress(farm: Farm): { done: number; of: number } | null {
       };
     case "search":
       return { done: farm.found.length, of: task.spots.length };
+    case "mix":
+      return { done: farm.found.length, of: task.colors.length };
+    case "pick":
+      return { done: Math.min(farm.progress, task.count), of: task.count };
+    case "make":
+      return { done: Math.min(farm.goods[task.recipe], 1), of: 1 };
     case "wait":
       return { done: Math.min(farm.progress, task.seconds), of: task.seconds };
     case "read":
@@ -228,14 +253,16 @@ function settle(farm: Farm): Farm {
 export function newFarm(keepsakes: readonly string[] = []): Farm {
   const farm: Farm = {
     animals: [],
-    fibers: zeros(fibers),
+    fibers: zeros(materials),
+    // The dye garden is old and overgrown when it is found; the cocoons take their time.
+    garden: { madder: 1, weld: 1, woad: 1, mulberry: 0.4 },
     goods: zeros(recipes),
     buttons: 0,
     treats: 3,
     treatGrowth: 0,
     bench: [],
     fluff: 0,
-    helpers: { "spinning-wheel": 0, barn: 0, "yarn-shop": 0 },
+    helpers: { "spinning-wheel": 0, barn: 0, "yarn-shop": 0, "watering-can": 0 },
     step: story[0]!.id,
     progress: 0,
     found: [],
@@ -256,7 +283,7 @@ const swap = (farm: Farm, animal: FarmAnimal): Farm => ({
   animals: farm.animals.map((other) => (other.id === animal.id ? animal : other)),
 });
 
-/** Shears a sheep or alpaca, or gives a bunny one stroke of the brush. */
+/** Shears a sheep or alpaca, or gives another animal one stroke of brush or comb. */
 export function tend(farm: Farm, id: number): Farm {
   const animal = farm.animals.find((other) => other.id === id);
 
@@ -296,6 +323,44 @@ export function giveTreat(farm: Farm, id: number, treat: TreatId): Farm {
   );
 }
 
+/** Picks what has grown. */
+export function pick(farm: Farm, id: CropId): Farm {
+  const crop = knownCrops(farm).find((other) => other.id === id);
+
+  if (!crop || farm.garden[id] < 1) return farm;
+  const { task } = currentStep(farm);
+  const { gives, amount } = crop;
+
+  return settle({
+    ...farm,
+    garden: { ...farm.garden, [id]: 0 },
+    fibers: { ...farm.fibers, [gives]: farm.fibers[gives] + amount },
+    progress: farm.progress + (task.kind === "pick" && task.crops.includes(id) ? 1 : 0),
+  });
+}
+
+/** The colour the story asks for now, one after the other. */
+export function wantedColor(farm: Farm) {
+  const { task } = currentStep(farm);
+
+  return task.kind === "mix" ? task.colors.find(({ id }) => !farm.found.includes(id)) : undefined;
+}
+
+export const canMix = ({ fibers: stock }: Farm, first: DyeId, second: DyeId) =>
+  first === second ? stock[first] >= 2 : stock[first] >= 1 && stock[second] >= 1;
+
+/** Mixes the colour the story asks for. A wrong mixture uses nothing up. */
+export function mix(farm: Farm, first: DyeId, second: DyeId): Farm {
+  const wanted = wantedColor(farm);
+
+  if (!wanted || mixed(first, second).id !== wanted.id || !canMix(farm, first, second)) return farm;
+  const stock = { ...farm.fibers };
+  stock[first]--;
+  stock[second]--;
+
+  return settle({ ...farm, fibers: stock, found: [...farm.found, wanted.id] });
+}
+
 /** Three things can wait at the bench, and one more for every spinning wheel. */
 export const benchRoom = (farm: Farm) => 3 + farm.helpers["spinning-wheel"];
 
@@ -303,26 +368,28 @@ export const workSpeed = (farm: Farm) => 1 + farm.helpers["spinning-wheel"] * 0.
 
 export const canCraft = (farm: Farm, id: RecipeId) =>
   farm.bench.length < benchRoom(farm) &&
-  knownRecipes(farm).some((recipe) => recipe.id === id) &&
-  fibers.every(({ id: fiber }) => farm.fibers[fiber] >= needed(id, fiber));
+  knownRecipes(farm).some(
+    (recipe) =>
+      recipe.id === id &&
+      !("once" in recipe && (farm.goods[id] || farm.bench.some((work) => work.recipe === id))),
+  ) &&
+  materials.every(({ id: material }) => farm.fibers[material] >= needed(id, material));
 
-function needed(id: RecipeId, fiber: FiberId) {
-  const { needs }: { needs: Partial<Record<FiberId, number>> } = byId(recipes, id);
+function needed(id: RecipeId, material: MaterialId) {
+  const { needs }: { needs: Partial<Record<MaterialId, number>> } = byId(recipes, id);
 
-  return needs[fiber] ?? 0;
+  return needs[material] ?? 0;
 }
 
 export function craft(farm: Farm, id: RecipeId): Farm {
   if (!canCraft(farm, id)) return farm;
-  const { wool, alpaca, angora } = farm.fibers;
+  const stock = { ...farm.fibers };
+
+  for (const { id: material } of materials) stock[material] -= needed(id, material);
 
   return {
     ...farm,
-    fibers: {
-      wool: wool - needed(id, "wool"),
-      alpaca: alpaca - needed(id, "alpaca"),
-      angora: angora - needed(id, "angora"),
-    },
+    fibers: stock,
     bench: [...farm.bench, { recipe: id, left: byId(recipes, id).work }],
   };
 }
@@ -354,7 +421,7 @@ function workOn(farm: Farm, effort: number): Farm {
 export function lendHand(farm: Farm): Farm {
   const clicked = { ...farm, clicks: farm.clicks + 1 };
 
-  if (farm.bench.length) return workOn(clicked, 1);
+  if (farm.bench.length) return settle(workOn(clicked, 1));
 
   return farm.fluff + 1 < handful
     ? { ...clicked, fluff: farm.fluff + 1 }
@@ -484,6 +551,15 @@ const stalls: readonly {
     from: "mitten-letters",
   },
   {
+    id: "goat",
+    name: "Cashmere goat",
+    effect: "Gives cashmere. Likes to be combed.",
+    price: 90,
+    growth: 1.5,
+    room: byId(animalKinds, "goat").room,
+    from: "pass-letters",
+  },
+  {
     id: "spinning-wheel",
     name: "Spinning wheel",
     effect: "You craft 35% faster and can line up one more piece.",
@@ -510,6 +586,15 @@ const stalls: readonly {
     growth: 2,
     room: 3,
     from: "inn-letters",
+  },
+  {
+    id: "watering-can",
+    name: "Watering can",
+    effect: "The garden grows a third faster.",
+    price: 45,
+    growth: 2,
+    room: 3,
+    from: "river-letters",
   },
 ];
 
@@ -545,7 +630,7 @@ export function buy(farm: Farm, id: OfferId): Farm {
     kind: id,
     name: spareNames[id].find((name) => !taken.has(name)) ?? offer.name,
     character: offer.owned,
-    likes: treats[pick(farm.serial, treats.length)]!.id,
+    likes: treats[draw(farm.serial, treats.length)]!.id,
     home: true,
     coat: 0.5,
     strokes: 0,
@@ -560,7 +645,7 @@ export const salePrice = (farm: Farm, id: RecipeId) =>
   Math.floor(byId(recipes, id).worth * (0.35 + 0.15 * farm.helpers["yarn-shop"]));
 
 export function sell(farm: Farm, id: RecipeId): Farm {
-  if (!farm.helpers["yarn-shop"] || farm.goods[id] < 1) return farm;
+  if (!farm.helpers["yarn-shop"] || farm.goods[id] < 1 || !salePrice(farm, id)) return farm;
 
   return {
     ...farm,
@@ -572,6 +657,10 @@ export function sell(farm: Farm, id: RecipeId): Farm {
 /** Seconds until a coat has grown back completely. */
 export const coatSeconds = ({ kind, fondness }: FarmAnimal) =>
   byId(animalKinds, kind).coat / (1 + fondness * 0.1);
+
+/** Seconds until a plant can be picked again. */
+export const cropSeconds = (farm: Farm, id: CropId) =>
+  byId(crops, id).seconds / (1 + farm.helpers["watering-can"] / 3);
 
 /** Up to how much of a fiber the barn shears on its own. */
 export const barnRoom = (farm: Farm) => farm.helpers.barn * 40;
@@ -586,9 +675,9 @@ export function advance(farm: Farm, seconds: number): Farm {
 
   const animals = farm.animals.map((animal) => {
     const grown = animal.coat + seconds / coatSeconds(animal);
-    const { fiber, fleece } = byId(animalKinds, animal.kind);
-    // Nobody but the player may brush a bunny.
-    const shorn = animal.home && animal.kind !== "angora";
+    const { fiber, fleece, strokes } = byId(animalKinds, animal.kind);
+    // Nobody but the player may brush a bunny or comb a goat.
+    const shorn = animal.home && strokes === 1;
     const room = shorn ? Math.max(0, Math.ceil((barnRoom(farm) - stock[fiber]) / fleece)) : 0;
     const fleeces = Math.min(Math.floor(grown), room);
 
@@ -597,6 +686,11 @@ export function advance(farm: Farm, seconds: number): Farm {
 
     return { ...animal, coat: Math.min(1, grown - fleeces) };
   });
+
+  const garden = { ...farm.garden };
+
+  for (const { id } of knownCrops(farm))
+    garden[id] = Math.min(1, garden[id] + seconds / cropSeconds(farm, id));
 
   const growth = farm.treatGrowth + seconds;
   const treatCount = Math.min(treatRoom, farm.treats + Math.floor(growth / treatSeconds));
@@ -608,6 +702,7 @@ export function advance(farm: Farm, seconds: number): Farm {
         ...farm,
         animals,
         fibers: stock,
+        garden,
         treats: treatCount,
         treatGrowth: treatCount === treatRoom ? 0 : growth % treatSeconds,
         progress: farm.progress + (waiting ? seconds : 0),
