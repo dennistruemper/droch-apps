@@ -3,13 +3,21 @@ import { test, expect } from "./fixtures.ts";
 
 const saveKey = "droch:fiber-empire:game";
 
-const save = (game: { fiber: number; stitches?: number }) =>
+const save = ({
+  sheep = 0,
+  ...game
+}: {
+  fiber: number;
+  stitches?: number;
+  sheep?: number;
+  clicks?: number;
+}) =>
   JSON.stringify({
     version: 1,
     game: {
       stitches: 0,
       producers: {
-        sheep: 0,
+        sheep,
         alpaca: 0,
         "spinning-wheel": 0,
         "yarn-shop": 0,
@@ -46,7 +54,8 @@ test("clicking the 3D yarn ball gathers fiber and turning the farm does not", as
 
   const box = (await farm(page).boundingBox())!;
   const center = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await page.mouse.click(center.x, center.y);
+  // The top of the ball shows above the gather button.
+  await page.mouse.click(center.x, center.y - 34);
   await expect(stat(page, "Clicks")).toHaveText("1");
   await expect(page.getByRole("status")).toContainText("First Fiber");
 
@@ -113,6 +122,11 @@ test("the game stays playable without WebGL and without storage", async ({ page 
   await page.goto("/fiber-empire/");
   await expect(farm(page)).toHaveAttribute("data-farm", "unavailable");
   await expect(farm(page)).toContainText("needs WebGL");
+  // Without the farm there is no yarn ball, so the button stays.
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Show gather button").uncheck();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(gather(page)).toHaveCSS("opacity", "1");
   await gather(page).click();
   await expect(page.locator(".resource").first()).toContainText("1");
   await expect(page.getByRole("alert")).toContainText("can't be saved", { timeout: 10_000 });
@@ -133,6 +147,19 @@ test("the page never scrolls and all shop sections stay in one row", async ({ pa
   ] as const) {
     await page.setViewportSize({ width, height });
     await expect(gather(page)).toBeInViewport({ ratio: 1 });
+
+    // The yarn ball is always in the middle of the farm, and the button on top of it.
+    await expect
+      .poll(async () => {
+        const view = (await farm(page).boundingBox())!;
+        const button = (await gather(page).boundingBox())!;
+
+        return Math.max(
+          Math.abs(view.x + view.width / 2 - button.x - button.width / 2),
+          Math.abs(view.y + view.height / 2 - button.y - button.height / 2),
+        );
+      })
+      .toBeLessThan(1);
 
     await expect
       .poll(() =>
@@ -176,7 +203,7 @@ async function chooseStyle(page: Page, name: string) {
 const smallWindow = { width: 480, height: 480 };
 
 for (const [name, id] of [
-  ["Natural", "natural"],
+  ["Paper", "paper"],
   ["Knitted", "knitted"],
   ["Storybook", "storybook"],
 ] as const)
@@ -186,7 +213,7 @@ for (const [name, id] of [
     await page.setViewportSize(smallWindow);
     await openWith(page, save({ fiber: 100 }));
     await page.getByRole("button", { name: /^Sheep/ }).click();
-    await wears(page, "paper");
+    await wears(page, "natural");
     await chooseStyle(page, name);
     await wears(page, id);
     await page.reload();
@@ -197,10 +224,10 @@ for (const [name, id] of [
 test("the last chosen style wins and a reset keeps it", async ({ page }) => {
   await page.setViewportSize(smallWindow);
   await page.goto("/fiber-empire/");
-  await wears(page, "paper");
+  await wears(page, "natural");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   const style = page.getByLabel("Animal style");
-  await style.selectOption("Natural");
+  await style.selectOption("Paper");
   await style.selectOption("Storybook");
   await wears(page, "storybook");
   page.on("dialog", (dialog) => void dialog.accept());
@@ -212,11 +239,55 @@ test("the last chosen style wins and a reset keeps it", async ({ page }) => {
 test("a style that cannot be loaded leaves the animals as they are", async ({ page }) => {
   await page.setViewportSize(smallWindow);
   await page.goto("/fiber-empire/");
-  await wears(page, "paper");
+  await wears(page, "natural");
   await page.route(/\/assets\/style-/, (route) => route.abort());
+  await chooseStyle(page, "Knitted");
+  await expect(farm(page).getByRole("alert")).toContainText("Knitted animals couldn't be loaded");
+  await wears(page, "natural");
   await chooseStyle(page, "Natural");
-  await expect(farm(page).getByRole("alert")).toContainText("Natural animals couldn't be loaded");
-  await wears(page, "paper");
-  await chooseStyle(page, "Paper");
   await expect(farm(page).getByRole("alert")).toHaveCount(0);
+});
+
+test("the fifth animal points to the styles in the settings", async ({ page }) => {
+  await page.setViewportSize(smallWindow);
+  await openWith(page, save({ fiber: 5_000, sheep: 4 }));
+  const hint = page.getByRole("status").getByText("change the animal style in Settings");
+  const alpaca = page.getByRole("button", { name: /^Alpaca/ });
+  await expect(alpaca).toBeVisible();
+  await expect(hint).toHaveCount(0);
+  await alpaca.click();
+  await expect(hint).toBeVisible();
+  await chooseStyle(page, "Paper");
+  await expect(hint).toHaveCount(0);
+});
+
+test("the gather button can be hidden and the yarn ball still gathers", async ({ page }) => {
+  await openWith(page, save({ fiber: 0, clicks: 99 }));
+  await expect(farm(page)).toHaveAttribute("data-farm", "ready", { timeout: 15_000 });
+  const hint = page.getByRole("status").getByText("hide the button in Settings");
+  await gather(page).click();
+  await expect(hint).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Show gather button").uncheck();
+  await page.getByRole("button", { name: "Close settings" }).click();
+  await expect(hint).toHaveCount(0);
+  await expect(gather(page)).toHaveCSS("opacity", "0");
+
+  await page.reload();
+  await expect(farm(page)).toHaveAttribute("data-farm", "ready", { timeout: 15_000 });
+  await expect(gather(page)).toHaveCSS("opacity", "0");
+  await page.getByRole("button", { name: "Progress", exact: true }).click();
+  const clicks = Number(await stat(page, "Clicks").textContent());
+  const box = (await farm(page).boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(stat(page, "Clicks")).toHaveText(String(clicks + 1));
+
+  // The keyboard still finds the button.
+  await page.getByRole("button", { name: "Producers", exact: true }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(gather(page)).toBeFocused();
+  await expect(gather(page)).toHaveCSS("opacity", "1");
+  await page.keyboard.press("Enter");
+  await expect(stat(page, "Clicks")).toHaveText(String(clicks + 2));
 });

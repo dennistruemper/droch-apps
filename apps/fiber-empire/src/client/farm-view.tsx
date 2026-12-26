@@ -6,6 +6,8 @@ import type { Counts, Farm } from "./scene/index.ts";
 export function FarmView(props: {
   counts: Counts;
   animalStyle: AnimalStyleId;
+  /** Without it the yarn ball gathers, so it only disappears when there is a farm. */
+  gatherButton: boolean;
   perClick: number;
   onGather: () => void;
 }) {
@@ -139,7 +141,11 @@ export function FarmView(props: {
           gains = element;
         }}
       />
-      <button class="gather" type="button" onClick={() => gather()}>
+      <button
+        class={["gather", { tucked: !props.gatherButton && state().kind !== "unavailable" }]}
+        type="button"
+        onClick={() => gather()}
+      >
         Gather fiber <span>+{formatNumber(props.perClick)}</span>
       </button>
     </section>

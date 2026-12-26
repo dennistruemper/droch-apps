@@ -9,6 +9,8 @@ The [root instructions](../../AGENTS.md) also apply, including to
 - Production runs only while the page is open. There is no offline income.
 - Everything in the game must work without the 3D view: keep the gather button and
   the shop as ordinary HTML, and keep `src/domain` free of Three.js.
+- A player can hide the gather button. It must still appear on keyboard focus and when
+  the 3D farm is unavailable.
 - Import Three.js only below `src/client/scene/`. That folder loads on demand.
 - Models are replaceable: the scene asks `models.ts` for a model by ID and must not
   depend on how it was made. Read
