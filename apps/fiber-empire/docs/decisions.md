@@ -26,3 +26,15 @@ Implementation choices, adjustable:
 - The app has its own light and dark themes, `meadow` and `meadow-night`; dark themes
   turn the farm to night.
 - Saves every five seconds instead of the original's thirty.
+
+## Animal styles — 2026-12-26
+
+The owner asked for more detailed animals that walk around and eat grass, saw four
+versions, and chose to keep all four behind a setting. Naming and defaults, adjustable:
+
+- The setting is called "Animal style", with Paper (default), Natural, Knitted and
+  Storybook.
+- The choice is a device preference: it applies at once, without a reload, and resetting
+  the game keeps it.
+- All styles share one herd and one cast. The cost is that a new animal or accessory has
+  to be made four times.

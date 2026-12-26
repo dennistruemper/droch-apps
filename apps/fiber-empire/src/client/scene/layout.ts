@@ -11,10 +11,13 @@ export type Counts = Record<ItemId, number>;
 export const meadowRadius = 24;
 
 /** Animals wander in this ring: outside the yarn ball, inside the buildings. */
-export const pasture = { inner: 4.2, outer: 10.2 };
+export const pasture = { inner: 4.2, outer: 10.8 };
 
 /** More animals only raise the number on their badge, so big herds stay fast. */
 export const herdLimits: Record<AnimalId, number> = { sheep: 24, alpaca: 16 };
+
+/** Every style draws the same characters in the same order, such as the ram or the baby. */
+export const characters: Record<AnimalId, number> = { sheep: 7, alpaca: 6 };
 
 type Arc = {
   radius: number;

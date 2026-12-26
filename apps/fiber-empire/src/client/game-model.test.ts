@@ -10,7 +10,13 @@ import {
 } from "./game-model.ts";
 
 function start(game: Game = newGame()) {
-  return update(init().model, { kind: "loaded", game, warning: "", now: 1_000 }).model;
+  return update(init().model, {
+    kind: "loaded",
+    game,
+    animalStyle: "paper",
+    warning: "",
+    now: 1_000,
+  }).model;
 }
 
 function playing(model: Model) {
@@ -38,7 +44,15 @@ test("nothing plays or saves before the saved game is loaded", () => {
 
 test("a second load cannot replace a running game", () => {
   const model = run(start(), { kind: "gather" });
-  expect(run(model, { kind: "loaded", game: newGame(), warning: "", now: 9 })).toBe(model);
+  expect(
+    run(model, {
+      kind: "loaded",
+      game: newGame(),
+      animalStyle: "natural",
+      warning: "",
+      now: 9,
+    }),
+  ).toBe(model);
 });
 
 test("a throttled background tab catches up, but time away from the page earns nothing", () => {
@@ -80,4 +94,10 @@ test("reset needs a confirmation and is saved at once", () => {
   const done = update(model, { kind: "reset-confirmed" });
   expect(playing(done.model).game).toEqual(newGame());
   expect(done.commands).toEqual([{ kind: "save", game: newGame() }]);
+});
+
+test("a chosen animal style is saved at once and survives a reset", () => {
+  const chosen = update(start(), { kind: "choose-style", style: "knitted" });
+  expect(chosen.commands).toEqual([{ kind: "save-style", style: "knitted" }]);
+  expect(playing(run(chosen.model, { kind: "reset-confirmed" })).animalStyle).toBe("knitted");
 });

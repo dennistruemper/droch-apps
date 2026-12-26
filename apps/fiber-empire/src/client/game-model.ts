@@ -5,6 +5,7 @@ import {
   buyUpgrade,
   gather,
   newGame,
+  type AnimalStyleId,
   type Game,
   type ProducerId,
   type ProjectId,
@@ -19,6 +20,7 @@ export type Model = {
     | {
         kind: "playing";
         game: Game;
+        animalStyle: AnimalStyleId;
         /** When production was last added. */
         tickedAt: number;
         savedAt: number;
@@ -29,18 +31,29 @@ export type Model = {
 };
 
 export type Message =
-  | { kind: "loaded"; game: Game; warning: string; now: number }
+  | {
+      kind: "loaded";
+      game: Game;
+      animalStyle: AnimalStyleId;
+      warning: string;
+      now: number;
+    }
   | { kind: "tick"; now: number }
   | { kind: "gather" }
   | { kind: "buy-producer"; id: ProducerId }
   | { kind: "buy-project"; id: ProjectId }
   | { kind: "buy-upgrade"; id: string }
+  | { kind: "choose-style"; style: AnimalStyleId }
   | { kind: "page-hidden" }
   | { kind: "reset" }
   | { kind: "reset-confirmed" }
   | { kind: "storage-failed" };
 
-export type Command = { kind: "load" } | { kind: "save"; game: Game } | { kind: "confirm-reset" };
+export type Command =
+  | { kind: "load" }
+  | { kind: "save"; game: Game }
+  | { kind: "save-style"; style: AnimalStyleId }
+  | { kind: "confirm-reset" };
 
 export type Transition = { model: Model; commands: Command[] };
 
@@ -65,6 +78,7 @@ export function update(model: Model, message: Message): Transition {
             screen: {
               kind: "playing",
               game: message.game,
+              animalStyle: message.animalStyle,
               tickedAt: message.now,
               savedAt: message.now,
               notice: null,
@@ -127,6 +141,11 @@ export function update(model: Model, message: Message): Transition {
       return play(buyProject(screen.game, message.id));
     case "buy-upgrade":
       return play(buyUpgrade(screen.game, message.id));
+    case "choose-style":
+      return {
+        model: { ...model, screen: { ...screen, animalStyle: message.style } },
+        commands: [{ kind: "save-style", style: message.style }],
+      };
     case "page-hidden":
       return { model, commands: [{ kind: "save", game: screen.game }] };
     case "reset":

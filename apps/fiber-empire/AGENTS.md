@@ -13,6 +13,9 @@ The [root instructions](../../AGENTS.md) also apply, including to
 - Models are replaceable: the scene asks `models.ts` for a model by ID and must not
   depend on how it was made. Read
   [replacing a model](docs/architecture.md#replacing-a-model) first.
+- Animal styles share one herd. Keep behaviour in `scene/herd.ts` and let a style only
+  draw it; a new character needs a body in every style. Read
+  [animals and their styles](docs/architecture.md#animals-and-their-styles) first.
 - Respect reduced motion in every new animation.
 
 See [architecture](docs/architecture.md), [decisions](docs/decisions.md) and

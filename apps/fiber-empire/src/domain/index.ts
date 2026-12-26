@@ -1,3 +1,5 @@
+export { animalStyle, animalStyles, type AnimalStyleId } from "./animal-styles.ts";
+
 export {
   achievements,
   producers,

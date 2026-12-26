@@ -41,7 +41,7 @@ const stat = (page: Page, name: string) =>
 
 test("clicking the 3D yarn ball gathers fiber and turning the farm does not", async ({ page }) => {
   await page.goto("/fiber-empire/");
-  await expect(farm(page)).toHaveAttribute("data-farm", "ready");
+  await expect(farm(page)).toHaveAttribute("data-farm", "ready", { timeout: 15_000 });
   await page.getByRole("button", { name: "Progress", exact: true }).click();
 
   const box = (await farm(page).boundingBox())!;
@@ -160,4 +160,63 @@ test("the page never scrolls and all shop sections stay in one row", async ({ pa
 
     expect(layout, `${width}×${height}`).toEqual({ right: 0, bottom: 0, rows: 1, clipped: 0 });
   }
+});
+
+/** A slow computer without a graphics card needs a while to draw a new style. */
+const wears = (page: Page, style: string) =>
+  expect(farm(page)).toHaveAttribute("data-animals", style, { timeout: 15_000 });
+
+async function chooseStyle(page: Page, name: string) {
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByLabel("Animal style").selectOption(name);
+  await page.getByRole("button", { name: "Close settings" }).click();
+}
+
+// Software rendering in CI takes its time for every pixel of these detailed animals.
+const smallWindow = { width: 480, height: 480 };
+
+for (const [name, id] of [
+  ["Natural", "natural"],
+  ["Knitted", "knitted"],
+  ["Storybook", "storybook"],
+] as const)
+  test(`the ${name} style replaces the animals and stays after a reload`, async ({ page }) => {
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.setViewportSize(smallWindow);
+    await openWith(page, save({ fiber: 100 }));
+    await page.getByRole("button", { name: /^Sheep/ }).click();
+    await wears(page, "paper");
+    await chooseStyle(page, name);
+    await wears(page, id);
+    await page.reload();
+    await wears(page, id);
+    expect(errors).toEqual([]);
+  });
+
+test("the last chosen style wins and a reset keeps it", async ({ page }) => {
+  await page.setViewportSize(smallWindow);
+  await page.goto("/fiber-empire/");
+  await wears(page, "paper");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const style = page.getByLabel("Animal style");
+  await style.selectOption("Natural");
+  await style.selectOption("Storybook");
+  await wears(page, "storybook");
+  page.on("dialog", (dialog) => void dialog.accept());
+  await page.getByRole("button", { name: "Reset game" }).click();
+  await expect(style).toHaveValue("storybook");
+  await wears(page, "storybook");
+});
+
+test("a style that cannot be loaded leaves the animals as they are", async ({ page }) => {
+  await page.setViewportSize(smallWindow);
+  await page.goto("/fiber-empire/");
+  await wears(page, "paper");
+  await page.route(/\/assets\/style-/, (route) => route.abort());
+  await chooseStyle(page, "Natural");
+  await expect(farm(page).getByRole("alert")).toContainText("Natural animals couldn't be loaded");
+  await wears(page, "paper");
+  await chooseStyle(page, "Paper");
+  await expect(farm(page).getByRole("alert")).toHaveCount(0);
 });

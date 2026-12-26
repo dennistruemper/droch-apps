@@ -1,13 +1,16 @@
 import { render } from "@solidjs/web";
-import { createMemo, createSignal, onSettled, Show } from "solid-js";
+import { createMemo, createSignal, For, onSettled, Show } from "solid-js";
 import { AppAppearance, AppSettings } from "@repo/shared/settings";
 import { appDefinition } from "../contracts/index.ts";
 import {
   achievements,
+  animalStyle,
+  animalStyles,
   fiberPerClick,
   fiberPerSecond,
   formatNumber,
   stitchesPerSecond,
+  type AnimalStyleId,
   type Game,
 } from "../domain/index.ts";
 import { FarmView } from "./farm-view.tsx";
@@ -28,16 +31,22 @@ function Resource(props: { name: string; amount: number; rate: number }) {
   );
 }
 
-function Play(props: { game: Game; dispatch: (message: Message) => void }) {
+function Play(props: {
+  game: Game;
+  animalStyle: AnimalStyleId;
+  dispatch: (message: Message) => void;
+}) {
   // These keep their identity between purchases, so ticks do not reach the 3D farm.
   const ownedProducers = createMemo(() => props.game.producers);
   const ownedProjects = createMemo(() => props.game.projects);
   const counts = createMemo(() => ({ ...ownedProducers(), ...ownedProjects() }));
+  const chosenStyle = createMemo(() => props.animalStyle);
 
   return (
     <>
       <FarmView
         counts={counts()}
+        animalStyle={chosenStyle()}
         perClick={fiberPerClick(props.game)}
         onGather={() => props.dispatch({ kind: "gather" })}
       />
@@ -123,6 +132,27 @@ function App() {
         <nav aria-label="App navigation">
           <a href="/">All apps</a>
           <AppSettings appId={appDefinition.id}>
+            <Show when={playing()}>
+              {(screen) => (
+                <section>
+                  <label for="animal-style">Animal style</label>
+                  <select
+                    id="animal-style"
+                    value={screen().animalStyle}
+                    onChange={(event) =>
+                      dispatch({
+                        kind: "choose-style",
+                        style: animalStyle(event.currentTarget.value),
+                      })
+                    }
+                  >
+                    <For each={animalStyles}>
+                      {(style) => <option value={style.id}>{style.name}</option>}
+                    </For>
+                  </select>
+                </section>
+              )}
+            </Show>
             <button type="button" onClick={() => dispatch({ kind: "reset" })}>
               Reset game
             </button>
@@ -131,7 +161,9 @@ function App() {
       </header>
       <main>
         <Show when={playing()}>
-          {(screen) => <Play game={screen().game} dispatch={dispatch} />}
+          {(screen) => (
+            <Play game={screen().game} animalStyle={screen().animalStyle} dispatch={dispatch} />
+          )}
         </Show>
         <div class="messages">
           <Show when={model().warning}>

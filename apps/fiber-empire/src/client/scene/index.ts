@@ -26,19 +26,23 @@ import {
   type Object3D,
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { AnimalStyleId } from "../../domain/index.ts";
+import { createHerd, type Animal } from "./herd.ts";
 import {
   animalIds,
   badgePlace,
+  characters,
+  dealer,
   fixedIds,
   herdLimits,
   meadowRadius,
-  pasture,
   shown,
   slots,
   viewDistance,
   type Counts,
 } from "./layout.ts";
 import { loadModels } from "./models.ts";
+import { loadStyle, type AnimalStyle, type Puppet } from "./styles/style.ts";
 
 export type { Counts } from "./layout.ts";
 
@@ -47,16 +51,21 @@ export type Farm = {
   /** Squashes the yarn ball and throws wool. */
   bounce(): void;
   setNight(night: boolean): void;
+  /** Swaps the bodies; every animal keeps its place and character. Rejects when the
+   * style cannot be loaded, and then the current one stays. */
+  setStyle(style: AnimalStyleId): Promise<void>;
   dispose(): void;
 };
 
-type Animal = {
-  object: Object3D;
-  target: Vector2;
-  speed: number;
-  rest: number;
-  step: number;
+type Member = {
+  readonly character: number;
+  /** Some walk a little faster than others. */
+  readonly vigor: number;
+  readonly animal: Animal;
+  puppet: Puppet;
 };
+
+const tuftCount = 80;
 
 const ballCenter = new Vector3(0, 2.6, 0);
 const ballHit = new Sphere(ballCenter, 2.2);
@@ -65,13 +74,6 @@ const looks = {
   day: { sky: "#cfe8f3", grass: "#a8d08d", sun: "#fff1d6", sunPower: 2.6, ambient: 1.9 },
   night: { sky: "#2b2a4a", grass: "#7fa287", sun: "#b9c4ff", sunPower: 1.3, ambient: 1.1 },
 };
-
-function randomPlace() {
-  const angle = Math.random() * Math.PI * 2;
-  const radius = pasture.inner + Math.random() * (pasture.outer - pasture.inner);
-
-  return new Vector2(Math.cos(angle) * radius, Math.sin(angle) * radius);
-}
 
 /** Fast at first, slightly past full size, then settled. */
 function popIn(progress: number) {
@@ -119,10 +121,20 @@ function createBadge() {
 /** Throws when the browser cannot provide WebGL. */
 export async function createFarm(
   host: HTMLElement,
-  options: { onGather: (at: { x: number; y: number }) => void; reducedMotion: MediaQueryList },
+  options: {
+    onGather: (at: { x: number; y: number }) => void;
+    reducedMotion: MediaQueryList;
+    style: AnimalStyleId;
+  },
 ): Promise<Farm> {
   const renderer = new WebGLRenderer({ antialias: true });
-  const models = await loadModels();
+  const herd = createHerd(tuftCount, Math.random);
+
+  const [models, firstStyle] = await Promise.all([
+    loadModels(),
+    loadStyle(options.style, herd.tufts),
+  ]);
+
   const scene = new Scene();
   const camera = new PerspectiveCamera(40, 1, 0.5, 160);
   const { domElement: canvas } = renderer;
@@ -199,6 +211,13 @@ export async function createFarm(
 
   scene.add(flowers);
 
+  // Animals and the grass they eat
+  let style: AnimalStyle = firstStyle;
+  let wornStyle = options.style;
+  let wantedStyle = options.style;
+  let disposed = false;
+  scene.add(style.root);
+
   const yarn = models("yarn-ball");
   yarn.position.copy(ballCenter);
   scene.add(yarn);
@@ -233,30 +252,39 @@ export async function createFarm(
     return { id, badge, places: slots(id), objects };
   });
 
-  const herds = animalIds.map((id, index) => {
+  const flocks = animalIds.map((id, index) => {
     const badge = createBadge();
     badge.sprite.position.set(index ? 5.5 : -5.5, 4.2, -5.5);
     scene.add(badge.sprite);
 
-    const animals: Animal[] = [];
+    const members: Member[] = [];
 
-    return { id, badge, animals };
+    const deal = dealer(
+      Array.from({ length: characters[id] }, (_, character) => character),
+      Math.random,
+    );
+
+    return { id, badge, members, deal };
   });
 
   const spinners = new Set<Object3D>();
   const arriving = new Map<Object3D, number>();
   let firstShow = true;
 
+  /** Lets something new grow to its full size, but not what was there from the start. */
+  function arrive(object: Object3D) {
+    if (!firstShow && !options.reducedMotion.matches) {
+      object.scale.setScalar(0.01);
+      arriving.set(object, 0);
+    }
+  }
+
   function add(object: Object3D) {
     object.traverse((child) => {
       if (child.name === "spin") spinners.add(child);
     });
     scene.add(object);
-
-    if (!firstShow && !options.reducedMotion.matches) {
-      object.scale.setScalar(0.01);
-      arriving.set(object, 0);
-    }
+    arrive(object);
   }
 
   function remove(object: Object3D) {
@@ -283,70 +311,111 @@ export async function createFarm(
       item.badge.set(badge);
     }
 
-    for (const herd of herds) {
-      const { visible, badge } = shown(counts[herd.id], herdLimits[herd.id]);
+    for (const flock of flocks) {
+      const { visible, badge } = shown(counts[flock.id], herdLimits[flock.id]);
 
-      while (herd.animals.length > visible) remove(herd.animals.pop()!.object);
-
-      while (herd.animals.length < visible) {
-        const object = models(herd.id);
-        const place = randomPlace();
-        object.position.set(place.x, 0, place.y);
-        object.rotation.y = Math.random() * Math.PI * 2;
-        herd.animals.push({
-          object,
-          target: randomPlace(),
-          speed: 0.6 + Math.random() * 0.5,
-          rest: Math.random() * 4,
-          step: 0,
-        });
-        add(object);
+      while (flock.members.length > visible) {
+        const { animal, puppet } = flock.members.pop()!;
+        herd.remove(animal);
+        arriving.delete(puppet.object);
+        style.remove(puppet);
       }
 
-      herd.badge.set(badge);
+      while (flock.members.length < visible) {
+        const character = flock.deal();
+        const vigor = 0.88 + Math.random() * 0.24;
+        const puppet = style.add(flock.id, character);
+        const animal = herd.add(measured(puppet, vigor));
+        flock.members.push({ character, vigor, animal, puppet });
+        follow(puppet, animal);
+        puppet.hold(animal);
+        arrive(puppet.object);
+      }
+
+      flock.badge.set(badge);
     }
 
+    if (options.reducedMotion.matches) standStill();
     firstShow = false;
   }
 
-  function wander(animal: Animal, seconds: number) {
-    const { object, target } = animal;
+  const measured = ({ build }: Puppet, vigor: number) => ({
+    ...build,
+    speed: build.speed * vigor,
+  });
 
-    if (animal.rest > 0) {
-      animal.rest -= seconds;
-      object.position.y = 0;
+  function follow({ object }: Puppet, { x, z, heading }: Animal) {
+    object.position.set(x, 0, z);
+    object.rotation.y = heading;
+  }
+
+  /** Poses every animal without movement: some eat, some look around. */
+  function standStill() {
+    herd.settle();
+
+    for (const { members } of flocks)
+      for (const { puppet, animal } of members) {
+        follow(puppet, animal);
+        puppet.hold(animal);
+      }
+  }
+
+  function moveAnimals(seconds: number) {
+    herd.step(seconds);
+
+    for (const { members } of flocks)
+      for (const { puppet, animal } of members) {
+        follow(puppet, animal);
+        puppet.update(animal, seconds);
+      }
+  }
+
+  async function setStyle(id: AnimalStyleId) {
+    if (id === wantedStyle) return;
+    wantedStyle = id;
+
+    // Back to the style that is still on show while another one was loading.
+    if (id === wornStyle) return;
+
+    let next: AnimalStyle;
+
+    try {
+      next = await loadStyle(id, herd.tufts);
+    } catch (error) {
+      // A later choice decides what happens now.
+      if (disposed || wantedStyle !== id) return;
+      wantedStyle = wornStyle;
+      throw error;
+    }
+
+    if (disposed || wantedStyle !== id || wornStyle === id) {
+      next.dispose();
 
       return;
     }
 
-    const toX = target.x - object.position.x;
-    const toZ = target.y - object.position.z;
-    const left = Math.hypot(toX, toZ);
+    for (const { id: kind, members } of flocks)
+      for (const member of members) {
+        const puppet = next.add(kind, member.character);
+        const progress = arriving.get(member.puppet.object);
 
-    if (left < 0.2) {
-      animal.target = randomPlace();
-      animal.rest = 1 + Math.random() * 6;
+        if (progress !== undefined) {
+          arriving.delete(member.puppet.object);
+          puppet.object.scale.copy(member.puppet.object.scale);
+          arriving.set(puppet.object, progress);
+        }
 
-      return;
-    }
+        member.puppet = puppet;
+        herd.refit(member.animal, measured(puppet, member.vigor));
+        follow(puppet, member.animal);
+        puppet.hold(member.animal);
+      }
 
-    let turn = Math.atan2(toX, toZ) - object.rotation.y;
-    turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-    object.rotation.y += turn * Math.min(1, seconds * 3);
-    const move = animal.speed * seconds;
-    object.position.x += Math.sin(object.rotation.y) * move;
-    object.position.z += Math.cos(object.rotation.y) * move;
-
-    // Walk around the yarn ball instead of through it.
-    const radius = Math.hypot(object.position.x, object.position.z);
-
-    if (radius < pasture.inner) {
-      object.position.x *= pasture.inner / radius;
-      object.position.z *= pasture.inner / radius;
-    }
-
-    animal.step += seconds * 9;
-    object.position.y = Math.abs(Math.sin(animal.step)) * 0.12;
+    scene.remove(style.root);
+    style.dispose();
+    style = next;
+    wornStyle = id;
+    scene.add(style.root);
   }
 
   // Pointer: a press on the yarn ball gathers, anything else turns the camera.
@@ -426,6 +495,13 @@ export async function createFarm(
     }
   }
 
+  // Someone who turns motion off sees the animals stand still, not frozen in a step.
+  const onMotionChange = () => {
+    if (options.reducedMotion.matches) standStill();
+  };
+
+  options.reducedMotion.addEventListener("change", onMotionChange);
+
   const matrix = new Matrix4();
 
   function animate(seconds: number) {
@@ -451,11 +527,14 @@ export async function createFarm(
 
     wool.instanceMatrix.needsUpdate = true;
 
-    if (options.reducedMotion.matches) return;
+    const moving = !options.reducedMotion.matches;
 
-    for (const spinner of spinners) spinner.rotation.z -= seconds * 1.2;
+    if (moving) {
+      for (const spinner of spinners) spinner.rotation.z -= seconds * 1.2;
+      moveAnimals(seconds);
+    }
 
-    for (const herd of herds) for (const animal of herd.animals) wander(animal, seconds);
+    style.update(moving ? seconds : 0, camera.position);
   }
 
   let last = performance.now();
@@ -481,9 +560,14 @@ export async function createFarm(
       sun.intensity = look.sunPower;
       ambient.intensity = look.ambient;
     },
+    setStyle,
     dispose() {
+      disposed = true;
       renderer.setAnimationLoop(null);
       observer.disconnect();
+      options.reducedMotion.removeEventListener("change", onMotionChange);
+      scene.remove(style.root);
+      style.dispose();
       controls.dispose();
       scene.traverse((object) => {
         if (!(object instanceof Mesh || object instanceof Sprite)) return;
