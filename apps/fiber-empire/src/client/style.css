@@ -386,6 +386,76 @@
   font-size: 0.875rem;
 }
 
+/* Stays in view, as the animals at the end of the list are given treats too. */
+.treat-bar {
+  position: sticky;
+  /* Sticking starts inside the padding of the list. */
+  top: -0.75rem;
+  z-index: 1;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: -0.75rem -0.75rem 0.6rem;
+  padding: 0.4rem 0.75rem;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--color-bg);
+}
+.treat-bar p {
+  margin-right: auto;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+}
+.treat-bar strong {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.treat-bar label {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+  min-width: 4rem;
+  min-height: 44px;
+  margin: 0;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25;
+  cursor: pointer;
+}
+.treat-bar label:has(:checked) {
+  border-color: var(--color-fg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--color-fg);
+}
+.treat-bar label:has(:focus-visible) {
+  outline: 2px solid var(--color-fg);
+  outline-offset: 2px;
+}
+.treat-bar input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.shop-list .treat-bar img {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+/* The keyboard must not move to a button behind the bar. */
+.treat-bar ~ ul button {
+  scroll-margin-top: 4.5rem;
+}
+
 .pots {
   display: grid;
   gap: 0.6rem;
