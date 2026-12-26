@@ -1,0 +1,19 @@
+{
+  "name": "@repo/fiber-empire",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts/index.ts",
+    "./domain": "./src/domain/index.ts"
+  },
+  "dependencies": {
+    "@repo/shared": "workspace:*",
+    "@solidjs/web": "2.0.5",
+    "solid-js": "2.0.5",
+    "three": "0.188.0",
+    "valibot": "1.6.0"
+  },
+  "devDependencies": {
+    "@types/three": "0.188.0"
+  }
+}

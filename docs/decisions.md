@@ -329,6 +329,7 @@ Read only the app documentation relevant to the task:
 - [Enigmo](../apps/enigmo/AGENTS.md)
 - [Kunludo](../apps/kunludo/AGENTS.md)
 - [Vigla](../apps/vigla/AGENTS.md)
+- [Fiber Empire](../apps/fiber-empire/AGENTS.md)
 
 ## Tradeoffs accepted
 
