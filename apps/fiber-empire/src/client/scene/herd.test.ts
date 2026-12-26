@@ -8,8 +8,11 @@ import {
   type Animal,
   type Build,
 } from "./herd.ts";
-import { herdLimits, pasture } from "./layout.ts";
+import { pasture } from "./layout.ts";
 import { seeded } from "./shapes.ts";
+
+/** More than the game allows, so there is always a little room left. */
+const crowd = { sheep: 24, alpaca: 16 };
 
 const sheep: Build = {
   width: 0.5,
@@ -25,9 +28,9 @@ const alpaca: Build = { ...sheep, width: 0.45, head: 0.95, reach: 1.3, speed: 0.
 function fullHerd(seed: number) {
   const herd = createHerd(80, seeded(seed));
 
-  for (let index = 0; index < herdLimits.sheep; index++) herd.add(sheep);
+  for (let index = 0; index < crowd.sheep; index++) herd.add(sheep);
 
-  for (let index = 0; index < herdLimits.alpaca; index++) herd.add(alpaca);
+  for (let index = 0; index < crowd.alpaca; index++) herd.add(alpaca);
 
   return herd;
 }

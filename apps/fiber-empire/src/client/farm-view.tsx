@@ -1,15 +1,20 @@
 import { createEffect, createSignal, onSettled, Show, untrack } from "solid-js";
-import { animalStyles, formatNumber, type AnimalStyleId } from "../domain/index.ts";
-import type { Counts, Farm } from "./scene/index.ts";
+import { animalStyles, type AnimalStyleId } from "../domain/index.ts";
+import type { Farm, FarmScene } from "./scene/index.ts";
 
 /** The 3D farm. The game stays playable through the button when it cannot start. */
 export function FarmView(props: {
-  counts: Counts;
+  scene: FarmScene;
   animalStyle: AnimalStyleId;
   /** Without it the yarn ball gathers, so it only disappears when there is a farm. */
   gatherButton: boolean;
-  perClick: number;
-  onGather: () => void;
+  /** What the yarn ball does at the moment. */
+  label: string;
+  /** These do something and return a few words that float up from there. */
+  onGather: () => string;
+  onAnimal: (id: number) => string;
+  onCrop: (id: string) => string;
+  onSpot: (id: string) => void;
 }) {
   const [state, setState] = createSignal<
     { kind: "loading" } | { kind: "ready"; farm: Farm } | { kind: "unavailable" }
@@ -22,18 +27,20 @@ export function FarmView(props: {
   let host!: HTMLElement;
   let gains!: HTMLDivElement;
 
-  function gather(at?: { x: number; y: number }) {
+  function float(text: string, at?: { x: number; y: number }) {
     const gain = document.createElement("span");
-    gain.textContent = `+${formatNumber(props.perClick)}`;
+    gain.textContent = text;
     gain.style.left = `${at?.x ?? host.clientWidth / 2}px`;
     gain.style.top = `${at?.y ?? host.clientHeight / 2}px`;
     gains.append(gain);
     window.setTimeout(() => gain.remove(), 900);
+  }
 
+  function gather(at?: { x: number; y: number }) {
     const current = state();
 
     if (current.kind === "ready") current.farm.bounce();
-    props.onGather();
+    float(props.onGather(), at);
   }
 
   onSettled(() => {
@@ -56,6 +63,9 @@ export function FarmView(props: {
 
         const created = await createFarm(host, {
           onGather: gather,
+          onAnimal: (id, at) => float(props.onAnimal(id), at),
+          onCrop: (id, at) => float(props.onCrop(id), at),
+          onSpot: (id) => props.onSpot(id),
           style,
           reducedMotion: window.matchMedia("(prefers-reduced-motion: reduce)"),
         });
@@ -86,9 +96,9 @@ export function FarmView(props: {
   });
 
   createEffect(
-    () => ({ state: state(), counts: props.counts }),
-    ({ state: current, counts }) => {
-      if (current.kind === "ready") current.farm.show(counts);
+    () => ({ state: state(), scene: props.scene }),
+    ({ state: current, scene }) => {
+      if (current.kind === "ready") current.farm.show(scene);
     },
   );
 
@@ -124,12 +134,12 @@ export function FarmView(props: {
       }}
     >
       <Show when={state().kind === "unavailable"}>
-        <p class="farm-message">The 3D farm needs WebGL, which this browser doesn't provide.</p>
+        <p class="farm-message">The 3D farm needs WebGL, which this browser doesn’t provide.</p>
       </Show>
       <Show when={failed()}>
         {(id) => (
           <p class="farm-message" role="alert">
-            {animalStyles.find((style) => style.id === id())?.name} animals couldn't be loaded.
+            {animalStyles.find((style) => style.id === id())?.name} animals couldn’t be loaded.
             Check your connection, then choose them again.
           </p>
         )}
@@ -146,7 +156,7 @@ export function FarmView(props: {
         type="button"
         onClick={() => gather()}
       >
-        Gather fiber <span>+{formatNumber(props.perClick)}</span>
+        {props.label}
       </button>
     </section>
   );

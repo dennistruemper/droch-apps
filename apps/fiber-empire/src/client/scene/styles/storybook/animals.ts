@@ -12,6 +12,7 @@ import {
   type BufferGeometry,
   type Object3D,
 } from "three";
+import { buildRabbit, type Blob, type Palette } from "../rabbit.ts";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const ink = 0x613e39,
@@ -30,6 +31,7 @@ type Look = {
   blanket?: boolean;
   alpaca?: boolean;
   shaggy?: boolean;
+  goat?: boolean;
 };
 
 export const flock: Look[] = [
@@ -50,6 +52,13 @@ export const herd: Look[] = [
   { coat: 0xafa8b7, face: white, hair: 0xdad7e3, scarf: 0xffbd42 },
   { coat: 0xf6daab, face: white, hair: white, size: 0.62 },
 ].map((look) => ({ ...look, alpaca: true }));
+
+export const trip: Look[] = [
+  { coat: white, face: 0xfff1e2, hair: white },
+  { coat: 0xc9c4d4, face: 0xb8aabd, hair: 0xe6e2ee },
+  { coat: 0x9a6a50, face: cocoa, hair: cream, size: 1.05 },
+  { coat: 0xf4d699, face: peach, hair: 0xe8b583, size: 0.68 },
+].map((look) => ({ ...look, goat: true }));
 
 type XYZ = [number, number, number];
 
@@ -131,7 +140,7 @@ export function illustrated(look: Look) {
   rig.scale.setScalar(size);
 
   const y = alpaca ? 1.06 : 0.83,
-    w = alpaca ? 0.47 : 0.58;
+    w = alpaca ? 0.47 : look.goat ? 0.5 : 0.58;
 
   const body = [oval(coat, [0, 0, 0], [w, 0.51, 0.78], 0, 0.021, 15)];
 
@@ -231,15 +240,25 @@ export function illustrated(look: Look) {
     );
   }
 
+  if (look.goat)
+    jaw.push(
+      oval(hair, [0, -0.29, 0.33], [0.075, 0.13, 0.06], 0, 0.012),
+      oval(hair, [0, -0.38, 0.34], [0.045, 0.1, 0.04], 0, 0.012),
+    );
+
   jaw.push(oval(ink, [0, -0.082, 0.409], [0.046, 0.029, 0.019], 0, 0));
   const head = joint(rig, "head", headParts);
   head.scale.setScalar(size < 0.8 ? 1.17 : 1);
   joint(head, "eyes", eyes);
   joint(head, "happy", happy);
   joint(head, "jaw", jaw);
-  const curls = [oval(hair, [0, 0.326, 0.015], [0.405, 0.193, 0.346], 0, 0.016, 12)];
 
-  for (let i = -2; i <= 2; i++) {
+  // A goat only has a tuft between its horns.
+  const curls = look.goat
+    ? [oval(hair, [0, 0.35, 0.12], [0.15, 0.13, 0.15], 0, 0.014, 11)]
+    : [oval(hair, [0, 0.326, 0.015], [0.405, 0.193, 0.346], 0, 0.016, 12)];
+
+  for (let i = look.goat ? 3 : -2; i <= 2; i++) {
     const x = i * 0.16,
       h = 0.32 - Math.abs(i) * 0.047,
       z = 0.249 - i * i * 0.032;
@@ -278,6 +297,21 @@ export function illustrated(look: Look) {
 
     ear.rotation.z = -s * 0.39;
 
+    if (look.goat)
+      joint(
+        head,
+        "horn",
+        [0, 1, 2, 3, 4].map((index) =>
+          oval(
+            index % 2 ? 0xc98a49 : 0xdba566,
+            [s * (0.17 + index * 0.035), 0.33 + index * 0.1, 0.02 - index * index * 0.022],
+            [0.088 - index * 0.013, 0.085, 0.088 - index * 0.013],
+            0,
+            0.012,
+          ),
+        ),
+      );
+
     if (look.ram)
       joint(head, "horn", [
         paint(
@@ -292,3 +326,49 @@ export function illustrated(look: Look) {
 
   return root;
 }
+
+const pink = { inner: 0xf69993, eye: 0x482d2b, nose: 0xee8a86, glint: white };
+
+const warren: readonly Palette<number>[] = [
+  { ...pink, coat: white, face: 0xfff1e2 },
+  { ...pink, coat: 0xd9d4e4, face: 0xb8aabd },
+  { ...pink, coat: 0xf4d699, face: 0xe8b583 },
+  { ...pink, coat: 0xb58264, face: cocoa, size: 0.85 },
+];
+
+function draw(blobs: Blob<number>[]) {
+  const shapes = blobs.flatMap(({ kind, tint, at: [x, y, z], size: [w, h, d] }) => {
+    if (kind === "bead") return [oval(tint, [x, y, z], [w, h, d], 0, 0)];
+
+    if (kind === "skin" || w < 0.3)
+      return [oval(tint, [x, y, z], [w, h, d], 0, tint === pink.inner ? 0 : 0.014, 11)];
+
+    // The big coat is a cloud of overlapping puffs.
+    return [
+      oval(tint, [x, y, z], [w, h, d], 0, 0.016, 13),
+      ...Array.from({ length: 9 }, (_, index) => {
+        const angle = (index / 9) * Math.PI * 2;
+
+        return oval(
+          tint,
+          [
+            x + Math.sin(angle) * w * 0.72,
+            y + (index % 2 ? 0.12 : -0.08),
+            z + Math.cos(angle) * d * 0.72,
+          ],
+          [w * 0.46, h * 0.5, d * 0.42],
+          0,
+          0.013,
+          8,
+        );
+      }),
+    ];
+  });
+
+  const mesh = new Mesh(mergeGeometries(shapes), toon);
+  mesh.castShadow = true;
+
+  return mesh;
+}
+
+export const rabbits = warren.map((look) => () => buildRabbit(look, draw));

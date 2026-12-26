@@ -42,7 +42,11 @@ for (const { id } of animalStyles)
         for (let frame = 0; frame < 90; frame++) puppet.update(animal, 1 / 30);
         style.update(1 / 30, new Vector3(0, 10, 20));
         object.updateMatrixWorld(true);
-        const mouth = object.getObjectByName(mouths[id])!.getWorldPosition(new Vector3());
+
+        const mouth = object
+          .getObjectByName(kind === "angora" ? "mouth" : mouths[id])!
+          .getWorldPosition(new Vector3());
+
         const ahead = Math.hypot(mouth.x - animal.x, mouth.z - animal.z);
 
         if (Math.abs(ahead - build.reach) > 0.3 || mouth.y < -0.05 || mouth.y > heights[id])

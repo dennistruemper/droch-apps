@@ -1,15 +1,17 @@
 import { Group } from "three";
 import { faceted } from "../../shapes.ts";
+import { createRabbitPuppet } from "../rabbit.ts";
 import { createCrowd } from "../crowd.ts";
 import type { CreateStyle } from "../style.ts";
 import { buildCast, freeShapes } from "../workshop.ts";
-import { alpacas, sheep } from "./animals.ts";
+import { alpacas, goats, sheep } from "./animals.ts";
 import { createPastureGrass, meadowGrass } from "./grass.ts";
+import { rabbits } from "./rabbits.ts";
 import { createPuppet } from "./rig.ts";
 
 /** Faceted animals, as if folded from paper. */
 export const createStyle: CreateStyle = async (tufts) => {
-  const cast = await buildCast({ sheep, alpaca: alpacas });
+  const cast = await buildCast({ sheep, alpaca: alpacas, angora: rabbits, goat: goats });
   const crowd = createCrowd(faceted);
   const grass = createPastureGrass(tufts);
   const root = new Group();
@@ -18,7 +20,13 @@ export const createStyle: CreateStyle = async (tufts) => {
   return {
     root,
     add(id, character) {
-      const puppet = createPuppet(cast[id][character]!.clone(), id, Math.random);
+      const model = cast[id][character]!.clone();
+
+      const puppet =
+        id === "angora"
+          ? createRabbitPuppet(model, Math.random)
+          : createPuppet(model, id, Math.random);
+
       crowd.add(puppet.object);
 
       return puppet;
@@ -32,7 +40,7 @@ export const createStyle: CreateStyle = async (tufts) => {
       crowd.dispose();
       freeShapes(root);
 
-      for (const model of [...cast.sheep, ...cast.alpaca]) freeShapes(model);
+      for (const model of Object.values(cast).flat()) freeShapes(model);
     },
   };
 };

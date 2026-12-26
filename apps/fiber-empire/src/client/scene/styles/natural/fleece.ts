@@ -1,10 +1,12 @@
 import {
   Data3DTexture,
+  InstancedBufferGeometry,
   LinearFilter,
   LinearMipmapLinearFilter,
   MeshStandardMaterial,
   RepeatWrapping,
   Vector3,
+  type Mesh,
 } from "three";
 
 /**
@@ -158,7 +160,28 @@ export type FleeceStyle = {
   depth: number;
   /** How strongly curls catch the light. */
   relief: number;
+  /** For meshes without bones. */
+  rigid?: boolean;
 };
+
+/**
+ * Copies share their geometry, so the number of layers is set right before each is drawn.
+ * Leaving out the outer ones looks like a shorter fleece.
+ */
+export function wearLayers(mesh: Mesh, coat: () => number) {
+  const { geometry } = mesh;
+
+  if (!(geometry instanceof InstancedBufferGeometry)) return;
+  const layers = geometry.instanceCount;
+
+  mesh.onBeforeRender = () => {
+    geometry.instanceCount = Math.max(1, Math.round(layers * (0.3 + 0.7 * coat())));
+  };
+
+  mesh.onAfterRender = () => {
+    geometry.instanceCount = layers;
+  };
+}
 
 /** Layers of wool over the skin; every layer keeps only the curls that reach it. */
 export function fleeceMaterial(curls: Data3DTexture, style: FleeceStyle) {
@@ -191,7 +214,7 @@ export function fleeceMaterial(curls: Data3DTexture, style: FleeceStyle) {
       .replace(
         "#include <skinnormal_vertex>",
         `#include <skinnormal_vertex>
-        vTurn = normalMatrix * mat3( skinMatrix );`,
+        vTurn = normalMatrix${style.rigid ? "" : " * mat3( skinMatrix )"};`,
       )
       .replace(
         "#include <begin_vertex>",

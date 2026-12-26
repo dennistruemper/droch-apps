@@ -329,16 +329,19 @@ export function yarnMaterial() {
     return material;
   };
 
-  // Skinned and instanced meshes need different programs, so they get their own material.
+  // Skinned, instanced and plain meshes need different programs, so they get their own material.
   const animals = create();
   const grass = create();
+  const pieces = create();
 
   return {
     animals,
     grass,
+    pieces,
     dispose() {
       animals.dispose();
       grass.dispose();
+      pieces.dispose();
       texture.dispose();
     },
   };

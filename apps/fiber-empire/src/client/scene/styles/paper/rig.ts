@@ -72,10 +72,12 @@ function grazePose({ body, size, neck, mouth }: Rig, height: number) {
   );
 }
 
+const trunkOf = ({ body }: Rig) => body.children.find((child) => child instanceof Mesh);
+
 /** Reads an animal's measurements from its model. */
 function measure(object: Object3D, rig: Rig, speed: number): Build {
   const box = new Box3();
-  const trunk = rig.body.children.find((child) => child instanceof Mesh);
+  const trunk = trunkOf(rig);
 
   if (trunk instanceof Mesh) {
     trunk.geometry.computeBoundingBox();
@@ -118,11 +120,16 @@ function twitch(random: () => number, seconds: number, pause: [number, number]) 
 }
 
 /** Units per second at full size. */
-const walkingSpeed = { sheep: 0.52, alpaca: 0.62 };
+const walkingSpeed = { sheep: 0.52, alpaca: 0.62, goat: 0.6 };
 
-export function createPuppet(object: Object3D, id: AnimalId, random: () => number): Puppet {
+export function createPuppet(
+  object: Object3D,
+  id: Exclude<AnimalId, "angora">,
+  random: () => number,
+): Puppet {
   const rig = findRig(object);
   const { body, size, neck, legs } = rig;
+  const trunk = trunkOf(rig);
   const [lowerNeck, upperNeck, head] = neck;
   const height = body.position.y;
   const { x: restX, z: restZ } = body.position;
@@ -305,6 +312,10 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
   return {
     object,
     build: measure(object, rig, walkingSpeed[id]),
+    groom(coat) {
+      const thick = 0.78 + 0.26 * coat;
+      trunk?.scale.set(thick, thick, 0.9 + 0.12 * coat);
+    },
     hold(animal) {
       gait.stand(animal);
       pose(animal, 0);

@@ -1,8 +1,9 @@
 import { Group } from "three";
+import { createRabbitPuppet } from "../rabbit.ts";
 import { createCrowd } from "../crowd.ts";
 import type { CreateStyle } from "../style.ts";
 import { buildCast, freeShapes } from "../workshop.ts";
-import { flock, herd, illustrated, toon } from "./animals.ts";
+import { flock, herd, illustrated, rabbits, toon, trip } from "./animals.ts";
 import { createGrass } from "./grass.ts";
 import { createPuppet } from "./puppet.ts";
 
@@ -11,6 +12,8 @@ export const createStyle: CreateStyle = async (tufts) => {
   const cast = await buildCast({
     sheep: flock.map((look) => () => illustrated(look)),
     alpaca: herd.map((look) => () => illustrated(look)),
+    angora: rabbits,
+    goat: trip.map((look) => () => illustrated(look)),
   });
 
   const crowd = createCrowd(toon);
@@ -21,7 +24,13 @@ export const createStyle: CreateStyle = async (tufts) => {
   return {
     root,
     add(id, character) {
-      const puppet = createPuppet(cast[id][character]!.clone(), id, Math.random);
+      const model = cast[id][character]!.clone();
+
+      const puppet =
+        id === "angora"
+          ? createRabbitPuppet(model, Math.random)
+          : createPuppet(model, id, Math.random);
+
       crowd.add(puppet.object);
 
       return puppet;
@@ -36,7 +45,7 @@ export const createStyle: CreateStyle = async (tufts) => {
       freeShapes(root);
       grass.mesh.material.dispose();
 
-      for (const model of [...cast.sheep, ...cast.alpaca]) freeShapes(model);
+      for (const model of Object.values(cast).flat()) freeShapes(model);
     },
   };
 };

@@ -45,7 +45,11 @@ const closeView = 21;
 const biteSeconds = 0.95;
 
 /** Pulls the strings: turns what an animal does into bone positions. */
-export function createPuppet(object: Object3D, id: AnimalId, random: () => number): Puppet {
+export function createPuppet(
+  object: Object3D,
+  id: Exclude<AnimalId, "angora">,
+  random: () => number,
+): Puppet {
   const tall = id === "alpaca";
   const { mesh, rig } = findPuppet(object);
   const { size, detail } = rig;
@@ -116,6 +120,7 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
   let bite = 0;
   let swallow = 0;
   let lastY = 0;
+  let coat = 1;
 
   const rotation = new Quaternion();
   const angles = new Euler();
@@ -170,7 +175,12 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
       Math.cos(step) * walk * 0.03,
       waddle,
     );
-    body.scale.set(1 + (1 - squash) * 0.7, squash, 1 + (1 - squash) * 0.5);
+    const thick = 0.8 + 0.22 * coat;
+    body.scale.set(
+      (1 + (1 - squash) * 0.7) * thick,
+      squash * thick,
+      (1 + (1 - squash) * 0.5) * (0.9 + 0.1 * coat),
+    );
     body.updateMatrix();
 
     // Feet stay where they were put; legs aim at them from the moving hips.
@@ -287,6 +297,9 @@ export function createPuppet(object: Object3D, id: AnimalId, random: () => numbe
       headWidth: 0.28 * size,
       reach: rig.reach,
       speed: (tall ? 0.8 : 0.66) * Math.sqrt(size),
+    },
+    groom(share) {
+      coat = share;
     },
     hold: (animal) => pose(animal, 0, true),
     update: (animal, seconds) => pose(animal, seconds, false),

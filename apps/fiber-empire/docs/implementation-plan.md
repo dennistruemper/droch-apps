@@ -1,8 +1,9 @@
 # Fiber Empire implementation status
 
-Implemented: the complete original rules, the 3D farm with all twelve items, the shop,
-upgrades, achievements, stats, saving, reset, day and night, phone layouts,
-and a walking and grazing herd in four animal styles.
+Implemented: all six chapters of the story with sheep, alpacas, angora bunnies, cashmere
+goats, plant dyes and silk, letters,
+treats, the workbench, the market, the Book, growth while the page is closed, saving, reset,
+day and night, phone layouts, and a walking and grazing herd in four animal styles.
 
 Possible next steps, none agreed:
 

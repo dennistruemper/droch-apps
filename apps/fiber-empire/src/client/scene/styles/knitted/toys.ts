@@ -552,6 +552,7 @@ export type SheepLook = Face & {
   head?: number;
   fluff?: number;
   horns?: boolean;
+  goat?: boolean;
   scarf?: [Dye, Dye];
   patch?: Dye;
   bow?: Dye;
@@ -706,6 +707,39 @@ export function sheep(look: SheepLook, material: Material) {
         stitch: "crochet",
         color: (t) => (Math.floor(t * 12.9) % 2 ? dye.cocoa : dye.sand),
         hold: "head",
+      });
+  }
+
+  if (look.goat) {
+    for (const side of [1, -1])
+      work.strand({
+        points: Array.from({ length: 12 }, (_, index) => {
+          const t = index / 11;
+
+          return new Vector3(
+            side * (0.09 + t * 0.14) * big,
+            joint[1] + (0.27 + Math.sin(t * 1.8) * 0.36) * big,
+            joint[2] + (0.12 - t * t * 0.36) * big,
+          );
+        }),
+        radius: (t) => 0.06 * (1 - t * 0.7) * big,
+        sides: 9,
+        stitch: "crochet",
+        color: (t) => (Math.floor(t * 8.9) % 2 ? dye.caramel : dye.sand),
+        hold: "head",
+      });
+
+    // A beard of loose threads.
+    for (const x of [-0.045, 0, 0.045])
+      work.strand({
+        points: line(
+          [x * big, joint[1] - 0.15 * big, joint[2] + 0.4 * big],
+          [x * 0.8 * big, joint[1] - 0.27 * big, joint[2] + 0.4 * big],
+          [x * 0.3 * big, joint[1] - 0.38 * big, joint[2] + 0.38 * big],
+        ),
+        radius: 0.028 * big,
+        color: dye[wool],
+        hold: "jaw",
       });
   }
 
@@ -1105,3 +1139,47 @@ export const pack: AlpacaLook[] = [
     size: 0.6,
   },
 ];
+
+const goats: SheepLook[] = [
+  {
+    wool: "snow",
+    face: "milk",
+    muzzle: "sand",
+    cheeks: "blush",
+    legs: "milk",
+    foot: "hoof",
+    fluff: 0.86,
+  },
+  {
+    wool: "ashLight",
+    face: "ash",
+    muzzle: "snow",
+    legs: "ash",
+    foot: "soot",
+    fluff: 0.88,
+    scarf: ["mint", "milk"],
+  },
+  {
+    wool: "cocoa",
+    face: "cocoaDark",
+    muzzle: "sand",
+    eyes: "button",
+    legs: "cocoaDark",
+    foot: "hoof",
+    fluff: 0.86,
+    size: 1.05,
+  },
+  {
+    wool: "honey",
+    face: "sand",
+    muzzle: "snow",
+    cheeks: "blush",
+    legs: "sand",
+    foot: "cocoa",
+    fluff: 0.86,
+    size: 0.68,
+    head: 1.15,
+  },
+];
+
+export const trip = goats.map((look) => ({ ...look, goat: true }));

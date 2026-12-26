@@ -1,19 +1,23 @@
 import {
   CatmullRomCurve3,
-  ConeGeometry,
   CylinderGeometry,
   Group,
   SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector3,
+  type BufferGeometry,
   type Mesh,
   type Object3D,
 } from "three";
+import type { CropId } from "../../domain/index.ts";
 import { dealer, type FixedId } from "./layout.ts";
 import { ball, box, part, rod, smooth, solid, type Paint, type Triple } from "./shapes.ts";
 
-export type ModelId = FixedId | "yarn-ball" | "tree";
+/** The panels of the tapestry, in the order of the chapters. */
+export const panelIds = ["road", "window", "garden", "river", "pass", "door"] as const;
+
+export type ModelId = FixedId | CropId | (typeof panelIds)[number] | "yarn-ball" | "tree";
 
 /** Children named "spin" turn around their own z axis while the farm runs. */
 function spinning(mesh: Mesh, at: Triple) {
@@ -131,50 +135,6 @@ function fiberFarm() {
   ]);
 }
 
-function fiberMill() {
-  const sails = Array.from({ length: 4 }, (_, index) => {
-    const angle = (index * Math.PI) / 2;
-
-    return [
-      box(
-        "woodDark",
-        [0.09, 1.9, 0.07],
-        [-Math.sin(angle) * 0.95, Math.cos(angle) * 0.95, 0],
-        [0, 0, angle],
-      ),
-      box(
-        "cream",
-        [0.5, 1.35, 0.04],
-        [
-          -Math.sin(angle) * 1.15 + Math.cos(angle) * 0.24,
-          Math.cos(angle) * 1.15 + Math.sin(angle) * 0.24,
-          0.02,
-        ],
-        [0, 0, angle],
-      ),
-    ];
-  }).flat();
-
-  return group(
-    solid([
-      rod("stone", 1.6, 0.5, [0, 0.25, 0], [0, 0, 0], 1.5),
-      rod("brick", 1.4, 3.1, [0, 2, 0], [0, 0, 0], 1),
-      part(new TorusGeometry(1.24, 0.07, 6, 20), "brickDark", {
-        at: [0, 1.75, 0],
-        turn: [Math.PI / 2, 0, 0],
-      }),
-      part(new ConeGeometry(1.3, 1.3, 10), "sage", { at: [0, 4.2, 0] }),
-      box("woodDark", [0.7, 1.3, 0.2], [0, 0.9, 1.33]),
-      box("yellow", [0.42, 0.42, 0.16], [0, 2.3, 1.16]),
-      rod("woodDark", 0.1, 0.8, [0, 3.3, 1.2], [Math.PI / 2, 0, 0]),
-      ball("lavender", 0.36, [1.3, 0.36, 1.2]),
-      ball("orange", 0.32, [1.75, 0.32, 0.75]),
-      ball("rose", 0.3, [1.5, 0.75, 0.95]),
-    ]),
-    spinning(solid([...sails, ball("woodDark", 0.17, [0, 0, 0.05])]), [0, 3.3, 1.62]),
-  );
-}
-
 function grannySquare() {
   const rings: [Paint, number][] = [
     ["lavender", 1.5],
@@ -265,30 +225,231 @@ function blanket() {
   ]);
 }
 
-function tapestry() {
-  const rays = Array.from({ length: 5 }, (_, index) => {
-    const angle = ((index - 2) * Math.PI) / 5;
-
-    return box(
-      "yellow",
-      [0.1, 0.42, 0.1],
-      [Math.sin(angle) * 0.72, 2.05 + Math.cos(angle) * 0.72, 0.07],
-      [0, 0, -angle],
-    );
-  });
-
+/** A panel of the tapestry between two posts, with its picture on the cloth. */
+function panel(sky: Paint, picture: BufferGeometry[]) {
   return solid([
     rod("woodDark", 0.1, 3.5, [1.25, 1.75, 0]),
     rod("woodDark", 0.1, 3.5, [-1.25, 1.75, 0]),
     rod("woodDark", 0.09, 2.9, [0, 3.4, 0], [0, 0, Math.PI / 2]),
     box("cream", [2.2, 2.7, 0.08], [0, 2, 0]),
-    box("lavender", [2, 2.5, 0.1], [0, 2, 0]),
-    ball("orange", [0.42, 0.42, 0.08], [0, 2.05, 0.05]),
-    ...rays,
-    box("sage", [2, 0.75, 0.12], [0, 1.13, 0.01]),
-    box("leafDark", [2, 0.35, 0.14], [0, 0.93, 0.01]),
+    box(sky, [2, 2.5, 0.1], [0, 2, 0]),
+    ...picture,
     ...[-0.9, -0.54, -0.18, 0.18, 0.54, 0.9].map((x) => rod("rose", 0.05, 0.3, [x, 0.5, 0])),
   ]);
+}
+
+const ground = (paint: Paint, height: number) =>
+  box(paint, [2, height, 0.12], [0, 0.75 + height / 2, 0.01]);
+
+const longRoad = () =>
+  panel("blue", [
+    ground("sage", 1.3),
+    ...[0, 1, 2, 3, 4, 5].map((index) =>
+      box(
+        "cream",
+        [0.5 - index * 0.06, 0.26, 0.14],
+        [Math.sin(index * 1.1) * 0.35, 0.9 + index * 0.21, 0.02],
+      ),
+    ),
+    ball("yellow", [0.26, 0.26, 0.08], [0.6, 2.8, 0.05]),
+    box("woodDark", [0.07, 0.4, 0.14], [-0.75, 1.75, 0.03]),
+    box("woodDark", [0.07, 0.4, 0.14], [-0.4, 1.75, 0.03]),
+    box("woodDark", [0.42, 0.07, 0.14], [-0.57, 1.8, 0.03]),
+  ]);
+
+const warmWindow = () =>
+  panel("dark", [
+    ground("snow", 0.5),
+    box("brick", [1.3, 1.5, 0.12], [0, 1.85, 0.01]),
+    box("cream", [0.86, 0.96, 0.14], [0, 1.9, 0.02]),
+    box("yellow", [0.7, 0.8, 0.16], [0, 1.9, 0.02]),
+    box("cream", [0.06, 0.8, 0.18], [0, 1.9, 0.02]),
+    box("cream", [0.7, 0.06, 0.18], [0, 1.9, 0.02]),
+    ...[
+      [-0.8, 3],
+      [0.75, 2.8],
+      [-0.75, 2.2],
+      [0.82, 1.7],
+      [0.2, 3.05],
+    ].map(([x, y]) => ball("snow", [0.07, 0.07, 0.05], [x!, y!, 0.05])),
+  ]);
+
+const nightGarden = () =>
+  panel("dark", [
+    ball("cream", [0.3, 0.3, 0.08], [-0.55, 2.75, 0.05]),
+    ...[0, 1, 2].flatMap((row) => [
+      box("leafDark", [2, 0.2, 0.12 + row * 0.01], [0, 1.95 - row * 0.45, 0.01]),
+      ...[-0.6, 0, 0.6].flatMap((x) =>
+        [-0.07, 0.07].map((side) =>
+          ball(
+            "snow",
+            [0.05, 0.17, 0.04],
+            [x + side + (row % 2 ? 0.2 : 0), 2.15 - row * 0.45, 0.07],
+          ),
+        ),
+      ),
+    ]),
+  ]);
+
+const paintedRiver = () =>
+  panel("orange", [
+    ball("yellow", [0.4, 0.4, 0.08], [0.1, 2.5, 0.05]),
+    box("lavender", [2, 0.5, 0.11], [0, 2.1, 0.01]),
+    ...(["blue", "sage", "blue", "lavender", "blue"] as const).map((paint, row) =>
+      box(paint, [2, 0.22, 0.13], [0, 1.78 - row * 0.21, 0.01]),
+    ),
+    ...[-0.6, 0.1, 0.65].map((x, index) =>
+      box("cream", [0.5, 0.05, 0.15], [x, 1.65 - index * 0.28, 0.02]),
+    ),
+    box("woodDark", [0.5, 0.13, 0.16], [-0.4, 1.85, 0.02]),
+  ]);
+
+const highPass = () =>
+  panel("blue", [
+    ...(
+      [
+        [-0.5, 1.5, "stone"],
+        [0.45, 1.9, "ash"],
+      ] as const
+    ).flatMap(([x, height, paint]) => [
+      part(new CylinderGeometry(0, 0.62, height, 3), paint, {
+        at: [x, 0.95 + height / 2, 0.03],
+        size: [0.85, 1, 0.12],
+      }),
+      part(new CylinderGeometry(0, 0.2, height * 0.32, 3), "snow", {
+        at: [x, 0.97 + height * 0.84, 0.07],
+        size: [0.85, 1, 0.12],
+      }),
+    ]),
+    ground("snow", 0.45),
+    box("woodDark", [0.42, 0.3, 0.16], [-0.1, 1.3, 0.03]),
+    box("yellow", [0.13, 0.13, 0.2], [-0.1, 1.3, 0.03]),
+  ]);
+
+const openDoor = () =>
+  panel("lavender", [
+    ground("sage", 0.4),
+    box("barn", [1.5, 1.75, 0.12], [0, 1.95, 0.01]),
+    box("cream", [0.86, 1.36, 0.14], [0, 1.76, 0.02]),
+    box("yellow", [0.72, 1.26, 0.16], [0, 1.74, 0.02]),
+    box("woodDark", [0.34, 1.26, 0.07], [0.52, 1.74, 0.13], [0, 0.6, 0]),
+    ball("wool", [0.2, 0.15, 0.08], [-0.12, 1.3, 0.1]),
+    ball("dark", [0.07, 0.08, 0.06], [0.1, 1.36, 0.12]),
+  ]);
+
+function socks() {
+  const paints: Paint[] = ["barn", "yellow", "blue"];
+
+  return solid([
+    rod("wood", 0.06, 2.1, [0.9, 1.05, 0]),
+    rod("wood", 0.06, 2.1, [-0.9, 1.05, 0]),
+    rod("cream", 0.03, 1.8, [0, 2, 0], [0, 0, Math.PI / 2]),
+    ...[-0.4, 0.35].flatMap((x) => [
+      ...Array.from({ length: 5 }, (_, index) =>
+        box(paints[index % 3]!, [0.3, 0.19, 0.16], [x, 1.88 - index * 0.18, 0]),
+      ),
+      box("barn", [0.5, 0.24, 0.18], [x + 0.12, 0.98, 0]),
+    ]),
+  ]);
+}
+
+function shawl() {
+  return solid([
+    rod("wood", 0.06, 2.2, [0, 1.1, 0]),
+    rod("woodDark", 0.45, 0.1, [0, 0.05, 0]),
+    rod("wood", 0.05, 1.5, [0, 2.15, 0], [0, 0, Math.PI / 2]),
+    part(new CylinderGeometry(0.95, 0.06, 1.5, 3), "blue", {
+      at: [0, 1.45, 0],
+      size: [1, 1, 0.24],
+    }),
+    part(new CylinderGeometry(0.7, 0.04, 1.1, 3), "snow", {
+      at: [0, 1.62, 0.03],
+      size: [1, 1, 0.26],
+    }),
+    ...[-0.55, -0.3, 0.3, 0.55].map((x) =>
+      rod("snow", 0.03, 0.22, [x, 1.6 - (0.7 - Math.abs(x)) * 1.1, 0.05]),
+    ),
+  ]);
+}
+
+/** A bed of plants; the child "grows" is scaled with them. */
+function bed(paint: Paint, tall: number) {
+  const plants = Array.from({ length: 8 }, (_, index): [number, number] => [
+    ((index % 4) - 1.5) * 0.48,
+    index < 4 ? -0.32 : 0.32,
+  ]);
+
+  const grows = solid(
+    plants.flatMap(([x, z], index) => {
+      const height = tall * (0.85 + (index % 3) * 0.12);
+
+      return [
+        rod("leafDark", 0.035, height, [x, height / 2, z]),
+        ball("leaf", [0.2, 0.1, 0.16], [x, height * 0.3, z]),
+        ball(paint, [0.13, 0.22, 0.13], [x, height, z]),
+        ball(paint, 0.09, [x + 0.1, height * 0.78, z + 0.05]),
+      ];
+    }),
+  );
+
+  grows.name = "grows";
+  grows.position.y = 0.2;
+
+  return group(
+    solid([
+      box("woodDark", [2.2, 0.26, 1.5], [0, 0.13, 0]),
+      box("cocoaDark", [2.02, 0.1, 1.32], [0, 0.23, 0]),
+    ]),
+    grows,
+  );
+}
+
+function mulberry() {
+  const cocoons = solid(
+    [
+      [0.9, 0, 0.8],
+      [-0.7, 0.3, 1],
+      [0.2, -0.45, 1.15],
+      [1.1, 0.6, 0.1],
+      [-1.1, -0.1, 0.4],
+      [0.4, 0.7, 1],
+    ].map(([x, y, z]) => ball("snow", [0.11, 0.17, 0.11], [x!, y!, z!])),
+  );
+
+  cocoons.name = "grows";
+  cocoons.position.y = 2.6;
+
+  // Moths circle the tree: the ring they are on turns around its z axis, which points up.
+  const moths = spinning(
+    solid(
+      [0, 2.2, 4.1].flatMap((angle, index) => {
+        const [x, y, z] = [Math.cos(angle) * 1.9, Math.sin(angle) * 1.9, (index - 1) * 0.7];
+
+        return [
+          ball("cream", [0.05, 0.05, 0.12], [x, y, z]),
+          ball("snow", [0.17, 0.03, 0.12], [x + 0.13, y, z + 0.05]),
+          ball("snow", [0.17, 0.03, 0.12], [x - 0.13, y, z + 0.05]),
+        ];
+      }),
+    ),
+    [0, 2.9, 0],
+  );
+
+  moths.rotation.x = -Math.PI / 2;
+
+  return group(
+    solid([
+      rod("woodDark", 0.28, 1.9, [0, 0.95, 0], [0, 0, 0], 0.2),
+      rod("woodDark", 0.12, 1.1, [0.4, 1.9, 0.1], [0, 0, -0.7]),
+      rod("woodDark", 0.12, 1.1, [-0.4, 1.9, 0], [0, 0, 0.7]),
+      ball("leafDark", [1.15, 0.85, 1.05], [0, 2.7, 0]),
+      ball("sage", [0.8, 0.6, 0.75], [0.85, 2.35, 0.1]),
+      ball("sage", [0.8, 0.62, 0.75], [-0.8, 2.4, -0.1]),
+      ball("leaf", [0.7, 0.55, 0.7], [0.1, 3.35, 0]),
+    ]),
+    cocoons,
+    moths,
+  );
 }
 
 function yarnBall() {
@@ -348,13 +509,24 @@ const sources: Record<ModelId, Source[]> = {
   "spinning-wheel": [spinningWheel],
   "yarn-shop": [yarnShop],
   "fiber-farm": [fiberFarm],
-  "fiber-mill": [fiberMill],
   "granny-square": [grannySquare],
   scarf: [scarf],
   beanie: [beanie],
   sweater: [sweater],
   blanket: [blanket],
-  tapestry: [tapestry],
+  tapestry: [longRoad],
+  road: [longRoad],
+  window: [warmWindow],
+  garden: [nightGarden],
+  river: [paintedRiver],
+  pass: [highPass],
+  door: [openDoor],
+  socks: [socks],
+  shawl: [shawl],
+  madder: [() => bed("barn", 0.7)],
+  weld: [() => bed("yellow", 1)],
+  woad: [() => bed("blue", 0.85)],
+  mulberry: [mulberry],
   "yarn-ball": [yarnBall],
   tree: [tree],
 };

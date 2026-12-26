@@ -1,25 +1,27 @@
 import { expect, test } from "vitest";
-import { newGame, type Game } from "../domain/index.ts";
+import { newFarm, readOn, type Farm } from "../domain/index.ts";
+import { whileAway } from "./feedback.ts";
 import {
   init,
   noticeDuration,
   saveInterval,
-  hintDuration,
   update,
   type Message,
   type Model,
 } from "./game-model.ts";
 
-function start(game: Game = newGame()) {
-  return update(init().model, {
-    kind: "loaded",
-    game,
-    chosenStyle: null,
-    gatherButton: null,
-    warning: "",
-    now: 1_000,
-  }).model;
-}
+const load = (farm: Farm, savedAt: number | null = null): Message => ({
+  kind: "loaded",
+  farm,
+  savedAt,
+  chosenStyle: null,
+  gatherButton: null,
+  warning: "",
+  now: 1_000_000,
+});
+
+const now = 1_000_000;
+const start = (farm = newFarm()) => update(init().model, load(farm)).model;
 
 function playing(model: Model) {
   if (model.screen.kind !== "playing") throw new Error("Expected a running game");
@@ -27,16 +29,25 @@ function playing(model: Model) {
   return model.screen;
 }
 
+const texts = (model: Model) => playing(model).notices.map(({ text }) => text);
+
 const run = (model: Model, ...messages: Message[]) =>
   messages.reduce((current, message) => update(current, message).model, model);
 
-const herd = (): Game => ({ ...newGame(), producers: { ...newGame().producers, sheep: 10 } });
+const shorn = () => {
+  const farm = readOn(newFarm());
+
+  return { ...farm, animals: farm.animals.map((animal) => ({ ...animal, coat: 0 })) };
+};
+
+/** A farm at the inn letters with room to buy animals. */
+const wealthy = (): Farm => ({ ...readOn(newFarm()), step: "neighbours", buttons: 10_000 });
 
 test("nothing plays or saves before the saved game is loaded", () => {
   const { model } = init();
 
   for (const message of [
-    { kind: "gather" },
+    { kind: "lend-hand" },
     { kind: "page-hidden" },
     { kind: "tick", now: 5 },
     { kind: "reset-confirmed" },
@@ -45,104 +56,99 @@ test("nothing plays or saves before the saved game is loaded", () => {
 });
 
 test("a second load cannot replace a running game", () => {
-  const model = run(start(), { kind: "gather" });
-  expect(
-    run(model, {
-      kind: "loaded",
-      game: newGame(),
-      chosenStyle: "paper",
-      gatherButton: false,
-      warning: "",
-      now: 9,
-    }),
-  ).toBe(model);
+  const model = run(start(), { kind: "lend-hand" });
+  expect(run(model, load(newFarm()))).toBe(model);
 });
 
-test("a throttled background tab catches up, but time away from the page earns nothing", () => {
-  const model = run(start(herd()), { kind: "tick", now: 61_000 });
-  expect(playing(model).game.fiber).toBeCloseTo(60);
-  expect(playing(start(herd())).game.fiber).toBe(0);
+test("coats grow while the page is closed, and the player hears about it", () => {
+  const back = update(init().model, load(shorn(), now - 3_600_000)).model;
+  expect(playing(back).farm.animals[0]!.coat).toBe(1);
+  expect(texts(back)).toEqual(["While you were away, 1 coat has grown back."]);
+
+  const quick = update(init().model, load(shorn(), now - 30_000)).model;
+  expect(playing(quick).farm.animals[0]!.coat).toBeCloseTo(0.25);
+  expect(texts(quick)).toEqual([]);
 });
 
-test("a clock set back neither removes fiber nor stops saving", () => {
-  const back = update(start(herd()), { kind: "tick", now: 1_000 - saveInterval });
-  expect(playing(back.model).game.fiber).toBe(0);
+test("a save from the future takes nothing away", () => {
+  const model = update(init().model, load(shorn(), now + 3_600_000)).model;
+  expect(playing(model).farm).toEqual(shorn());
+});
+
+test("the summary names what was finished", () => {
+  const farm = newFarm();
+  const made = { ...farm, made: { ...farm.made, scarf: 2, beanie: 1 } };
+  expect(whileAway(farm, made)).toBe(
+    "While you were away, 2 scarves got finished and 1 beanie got finished.",
+  );
+  expect(whileAway(farm, farm)).toBeNull();
+  expect(whileAway(farm, readOn(farm))).toBe("While you were away, Biscuit moved in.");
+});
+
+test("a clock set back neither undoes growth nor stops saving", () => {
+  const back = update(start(shorn()), { kind: "tick", now: now - saveInterval });
+  expect(playing(back.model).farm.animals[0]!.coat).toBe(0);
   expect(back.commands).toHaveLength(1);
-  const next = run(back.model, { kind: "tick", now: 2_000 - saveInterval });
-  expect(playing(next).game.fiber).toBeCloseTo(1);
 });
 
-test("progress is saved at intervals and when the page is hidden", () => {
-  const model = start(herd());
-  expect(update(model, { kind: "tick", now: 1_100 }).commands).toEqual([]);
+test("progress is saved with its time, at intervals and when the page is hidden", () => {
+  const model = start();
+  expect(update(model, { kind: "tick", now: now + 100 }).commands).toEqual([]);
 
-  const due = update(model, { kind: "tick", now: 1_000 + saveInterval });
-  expect(due.commands).toEqual([{ kind: "save", game: playing(due.model).game }]);
-  expect(update(due.model, { kind: "tick", now: 1_100 + saveInterval }).commands).toEqual([]);
-  expect(update(model, { kind: "page-hidden" }).commands).toHaveLength(1);
+  const due = update(model, { kind: "tick", now: now + saveInterval });
+  const { farm } = playing(due.model);
+  expect(due.commands).toEqual([{ kind: "save", farm, now: now + saveInterval }]);
+  expect(update(due.model, { kind: "page-hidden" }).commands).toEqual([
+    { kind: "save", farm, now: now + saveInterval },
+  ]);
 });
 
-test("an achievement is announced and then disappears", () => {
-  const model = run(start(), { kind: "gather" });
-  expect(playing(model).notice?.achievement).toBe("first-fiber");
-  const later = run(model, { kind: "tick", now: 1_000 + noticeDuration });
-  expect(playing(later).notice).toBeNull();
-});
+test("reset needs a confirmation, starts over and keeps the settings", () => {
+  const model = run(
+    start(wealthy()),
+    { kind: "choose-style", style: "knitted" },
+    { kind: "show-button", shown: false },
+  );
 
-test("reset needs a confirmation and is saved at once", () => {
-  const model = run(start(), { kind: "gather" });
-  const asked = update(model, { kind: "reset" });
-  expect(asked).toEqual({ model, commands: [{ kind: "confirm-reset" }] });
+  expect(update(model, { kind: "reset" })).toEqual({
+    model,
+    commands: [{ kind: "confirm-reset" }],
+  });
 
   const done = update(model, { kind: "reset-confirmed" });
-  expect(playing(done.model).game).toEqual(newGame());
-  expect(done.commands).toEqual([{ kind: "save", game: newGame() }]);
+  expect(playing(done.model)).toMatchObject({
+    farm: newFarm(),
+    chosenStyle: "knitted",
+    gatherButton: false,
+  });
+  expect(done.commands).toEqual([{ kind: "save", farm: newFarm(), now }]);
 });
 
-test("a chosen animal style is saved at once and survives a reset", () => {
-  const chosen = update(start(), { kind: "choose-style", style: "knitted" });
-  expect(chosen.commands).toEqual([{ kind: "save-style", style: "knitted" }]);
-  expect(playing(run(chosen.model, { kind: "reset-confirmed" })).chosenStyle).toBe("knitted");
+test("the fifth animal points to the animal styles until the notice has been read", () => {
+  const buy = { kind: "buy", offer: "sheep" } as const;
+  const hint = "You can change the animal style in Settings.";
+  const four = run(start(wealthy()), buy, buy, buy);
+  expect(texts(four)).not.toContain(hint);
+
+  const five = run(four, buy);
+  expect(texts(five)).toContain(hint);
+  expect(texts(run(five, { kind: "choose-style", style: "natural" }))).not.toContain(hint);
+  const read = run(five, { kind: "tick", now: now + noticeDuration });
+  expect(texts(read)).toEqual([]);
+  expect(texts(run(read, buy))).not.toContain(hint);
+  expect(texts(run(four, { kind: "choose-style", style: "paper" }, buy))).not.toContain(hint);
 });
 
-test("the fifth animal points to the animal styles until the hint has been read", () => {
-  const four = { ...newGame().producers, sheep: 3, alpaca: 1 };
-  const model = start({ ...newGame(), fiber: 1_000, producers: four });
-  expect(playing(run(model, { kind: "gather" })).hints).toEqual([]);
-
-  const five = run(model, { kind: "buy-producer", id: "sheep" });
-  expect(playing(five).hints).toMatchObject([{ about: "animal-style" }]);
-  const read = run(five, { kind: "tick", now: 1_000 + hintDuration });
-  expect(playing(read).hints).toEqual([]);
-  // A sixth animal does not bring it back.
-  expect(playing(run(read, { kind: "buy-producer", id: "sheep" })).hints).toEqual([]);
+test("the hundredth click points to the button setting unless it was used", () => {
+  const model = start({ ...newFarm(), clicks: 98 });
+  const click = { kind: "lend-hand" } as const;
+  expect(texts(run(model, click))).toEqual([]);
+  expect(texts(run(model, click, click))).toHaveLength(1);
+  expect(texts(run(model, { kind: "show-button", shown: false }, click, click))).toEqual([]);
 });
 
-test("a player who has chosen a style, even the default one, gets no hint", () => {
-  const four = { ...newGame().producers, sheep: 4 };
-  const model = start({ ...newGame(), fiber: 1_000, producers: four });
-  const buy = { kind: "buy-producer", id: "alpaca" } as const;
-  const choose = { kind: "choose-style", style: "natural" } as const;
-  expect(playing(run(model, choose, buy)).hints).toEqual([]);
-  expect(playing(run(model, buy, choose)).hints).toEqual([]);
-});
-
-test("the hundredth click points to the gather button setting unless it was used", () => {
-  const model = start({ ...newGame(), clicks: 98 });
-  const click = { kind: "gather" } as const;
-  expect(playing(run(model, click)).hints).toEqual([]);
-
-  const hundred = run(model, click, click);
-  expect(playing(hundred).hints).toMatchObject([{ about: "gather-button" }]);
-  expect(playing(run(hundred, click)).hints).toHaveLength(1);
-
-  const hide = { kind: "show-button", shown: false } as const;
-  expect(playing(run(hundred, hide)).hints).toEqual([]);
-  expect(playing(run(model, hide, click, click)).hints).toEqual([]);
-});
-
-test("hiding the gather button is saved at once and survives a reset", () => {
-  const hidden = update(start(), { kind: "show-button", shown: false });
-  expect(hidden.commands).toEqual([{ kind: "save-button", shown: false }]);
-  expect(playing(run(hidden.model, { kind: "reset-confirmed" })).gatherButton).toBe(false);
+test("an action that changes nothing leaves the model alone", () => {
+  const model = start();
+  expect(update(model, { kind: "deliver" }).model).toBe(model);
+  expect(update(model, { kind: "sell", recipe: "scarf" }).model).toBe(model);
 });
