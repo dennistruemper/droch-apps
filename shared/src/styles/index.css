@@ -119,6 +119,10 @@ textarea:not([aria-invalid="true"]) + [role="alert"] {
   background: var(--color-bg);
   color: var(--color-fg);
 }
+/* The heading only receives the initial focus; it is not a control. */
+[data-app-settings] h2:focus {
+  outline: none;
+}
 [data-app-settings]::backdrop {
   background: rgb(0 0 0 / 50%);
 }
