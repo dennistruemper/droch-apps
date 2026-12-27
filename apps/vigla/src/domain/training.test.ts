@@ -381,6 +381,11 @@ describe("exercise picker", () => {
 
     for (const typed of ["horse", "stance horse", "hore", "hores", "horze stan", "Horse "])
       expect(names(search(typed, [hang]))).toEqual(horse);
+    expect(names(search("horäse", [hang]))).toEqual(horse);
+
+    // Without a letter there is no search.
+    for (const typed of ["-", " (", "12"])
+      expect(names(search(typed, [hang]))).toEqual(names(search("", [hang])));
     expect(search("hxxse", [hang]).groups).toEqual([]);
     expect(search("xyz").groups).toEqual([]);
     expect(search("pull").groups[0]?.entries[1]?.lastSet?.id).toBe("x");

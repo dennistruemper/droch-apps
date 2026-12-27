@@ -131,6 +131,9 @@ export function lastSets(projection: Projection): ReadonlyMap<string, TrainingSe
   return latest;
 }
 
+/** Without a letter there is nothing to search for yet, so the list stays as it is. */
+export const isExerciseSearch = (query: string) => /\p{L}/u.test(query);
+
 const wordsOf = (text: string) => text.split(/[\s\-–/(),]+/).filter(Boolean);
 
 /** Edits (a letter added, dropped, changed or two swapped) from `typed` to the closest start of `word`. */
@@ -224,7 +227,7 @@ export function exercisePicker(
         (exercise) => !focused || focus.some((trackId) => exercise.contributions.has(trackId)),
       );
 
-  const query = input.query.trim().toLocaleLowerCase();
+  const query = isExerciseSearch(input.query) ? input.query.trim().toLocaleLowerCase() : "";
   const used = lastSets(projection);
 
   const trackIds = focused

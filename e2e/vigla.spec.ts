@@ -590,12 +590,16 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByRole("heading", { name: "Today I have…" })).toBeVisible();
   await focusHang.click();
   await expect(focusHang).toHaveAttribute("aria-pressed", "true");
+  // Assistance chosen before the exercise stays when the exercise is picked.
+  await page.getByRole("button", { name: "Assistance instead of extra load" }).click();
   // The picker lists the focus goal's exercises; the exercise decides the unit.
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Choose exercise" });
   await expect(picker.getByRole("heading", { name: "Max hang" })).toBeVisible();
   await expect(picker.getByRole("heading", { name: "Max push-ups" })).toHaveCount(0);
   await picker.getByRole("button", { name: /^Scap pulls reps$/ }).click();
+  await expect(page.getByLabel("Assistance, kg")).toBeVisible();
+  await page.getByRole("button", { name: "Assistance instead of extra load" }).click();
   await page.getByLabel("Reps", { exact: true }).fill("8");
   await page.getByLabel("Extra load, kg").fill("5");
   // Effort and note wait in a fold; reps ask for the reps left, one tap each.
@@ -812,7 +816,11 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
 
   // A new cadence applies from this week on and counts from the counted test week.
   await page.getByRole("link", { name: "Manage" }).click();
-  await page.getByRole("combobox", { name: "Test week every" }).selectOption("6");
+  const cadence = page.getByRole("combobox", { name: "Test week every" });
+  await cadence.focus();
+  await expect(cadence).not.toHaveCSS("box-shadow", "none");
+  await expect(cadence).toHaveCSS("padding-right", "32px");
+  await cadence.selectOption("6");
   await page.getByRole("button", { name: "Save cadence" }).click();
   await expect(page.getByText("Test cadence saved")).toBeVisible();
   await page.getByRole("link", { name: "Today" }).click();

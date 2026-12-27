@@ -227,18 +227,6 @@ export function LiveSession() {
       : "";
   };
 
-  /** Save set complained about the amount, not about the exercise or the load. */
-  const amountInvalid = () => {
-    const draft = entry();
-
-    if (model().error?.at !== "entry" || !draft?.input.exerciseId) return false;
-
-    return !canSave(
-      { ...draft, input: { ...draft.input, load: "", rpe: "", note: "" } },
-      unitOf(draft.input.exerciseId),
-    );
-  };
-
   const exerciseName = (exerciseId: string) =>
     vigla.projection().exercises.get(exerciseId)?.name ?? "Unknown exercise";
 
@@ -511,7 +499,7 @@ export function LiveSession() {
                       value={draft().input}
                       entryKey={running().sets.length}
                       exerciseId={draft().input.exerciseId}
-                      amountInvalid={amountInvalid()}
+                      amountInvalid={model().error?.field === "amount"}
                       amountRef={(element) => {
                         amountInput = element;
                       }}

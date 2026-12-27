@@ -50,13 +50,18 @@ function setFields(
   const amount = parseNumber(input.amount);
   const maximum = unit === "reps" ? limits.reps : limits.seconds;
 
-  if (!input.amount.trim()) return { ok: false, error: explain(label, `enter the ${unit}.`) };
+  if (!input.amount.trim())
+    return { ok: false, error: explain(label, `enter the ${unit}.`), field: "amount" };
 
   if (!Number.isFinite(amount) || amount < 0 || amount > maximum)
-    return { ok: false, error: explain(label, `enter ${unit} from 0 to ${maximum}.`) };
+    return {
+      ok: false,
+      error: explain(label, `enter ${unit} from 0 to ${maximum}.`),
+      field: "amount",
+    };
 
   if (unit === "reps" && !Number.isInteger(amount))
-    return { ok: false, error: explain(label, `reps are whole numbers.`) };
+    return { ok: false, error: explain(label, `reps are whole numbers.`), field: "amount" };
   const load = input.load.trim() ? parseNumber(input.load) : null;
 
   if (load !== null && (!Number.isFinite(load) || Math.abs(load) > limits.loadKg))

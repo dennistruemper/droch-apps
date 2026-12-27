@@ -98,7 +98,7 @@ export type Model = {
   } | null;
   nextRequestId: number;
   /** Shown in the set entry, or next to Finish and Discard. */
-  error: { at: "entry" | "end"; text: string } | null;
+  error: { at: "entry" | "end"; text: string; field?: "amount" } | null;
 };
 
 export type Field = "amount" | "load" | "rpe" | "note";
@@ -399,8 +399,18 @@ export function update(model: Model, message: Message): Transition {
 function step(model: Model, message: Message): Transition {
   const unchanged: Transition = { model, commands: [] };
 
-  const fail = (at: "entry" | "end", text: string, patch: Partial<Model> = {}): Transition => ({
-    model: { ...model, ...patch, error: { at, text } },
+  const fail = (at: "entry" | "end", text: string): Transition => ({
+    model: { ...model, error: { at, text } },
+    commands: [{ kind: "announce-error", text }],
+  });
+
+  /** Save set refused the entry; the error names the field to mark, if it is one. */
+  const refuse = (
+    at: "entry" | "end",
+    entry: Entry,
+    { error: text, field }: { error: string; field?: "amount" },
+  ): Transition => ({
+    model: { ...model, entry, error: { at, text, ...(field ? { field } : {}) } },
     commands: [{ kind: "announce-error", text }],
   });
 
@@ -595,7 +605,7 @@ function step(model: Model, message: Message): Transition {
         return fail("entry", `Save set ${model.submitted.number} again or discard it first.`);
       const { entry, number, checked } = checkedSet(message, session);
 
-      if (!checked.ok) return fail("entry", checked.error, { entry });
+      if (!checked.ok) return refuse("entry", entry, checked);
 
       // The next set opens at once with the same exercise and load, so the amount
       // field keeps focus (and a phone its keyboard) while the set is stored. The
@@ -678,7 +688,7 @@ function step(model: Model, message: Message): Transition {
       if (!session.stale && model.confirm !== "finish") return unchanged;
       const { entry, number, checked } = checkedSet(message, session);
 
-      if (!checked.ok) return fail("end", checked.error, { entry });
+      if (!checked.ok) return refuse("end", entry, checked);
 
       // A stale session ends where it was left: at its last set, or its start.
       const left = session.stale ? (session.sets.at(-1)?.loggedAt ?? session.startedAt) : null;

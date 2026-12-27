@@ -219,10 +219,16 @@ describe("saving sets", () => {
     expect(invalid.commands).toEqual([
       { kind: "announce-error", text: "Set 2: reps are whole numbers." },
     ]);
-    expect(invalid.model.error).toEqual({ at: "entry", text: "Set 2: reps are whole numbers." });
+    expect(invalid.model.error).toEqual({
+      at: "entry",
+      text: "Set 2: reps are whole numbers.",
+      field: "amount",
+    });
     expect(update(opened, save(session, null)).model.error?.text).toBe(
       "Set 2: choose an exercise.",
     );
+    // Only an error about the amount marks its field.
+    expect(update(opened, save(session, null)).model.error).not.toHaveProperty("field");
   });
 
   it("refuses a set when the session ended elsewhere or was left open", () => {
@@ -422,7 +428,7 @@ describe("ending a session", () => {
     // Saving needs a valid set; the reason shows next to Finish.
     expect(
       update(asking.model, { ...save(session), kind: "finish-save", now }).model.error,
-    ).toEqual({ at: "end", text: "Set 3: enter the reps." });
+    ).toEqual({ at: "end", text: "Set 3: enter the reps.", field: "amount" });
 
     const typed = update(asking.model, { kind: "input", field: "amount", text: "6" }).model;
     const saving = update(typed, { ...save(session), kind: "finish-save", now });

@@ -595,7 +595,7 @@ names first, then names and then words that start with it, recently trained firs
 then by name. It always looks through all exercises: matches that focus or equipment
 leave out follow under "Outside focus and today's equipment", ready to pick. Typed
 words match in any order, and one typo per word (from four letters on) is forgiven
-when nothing matches as typed. The phone's autocorrection is off for this field.
+when nothing matches as typed; without any letter there is no search. The phone's autocorrection is off for this field.
 "Show all" drops focus and equipment for that pick. An entry shows its other goals and
 the last amount, or its unit before the first set; full and half only set the order.
 The sheet keeps its full height above the keyboard, so the search never moves

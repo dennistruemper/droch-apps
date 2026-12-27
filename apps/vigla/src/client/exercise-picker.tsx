@@ -10,6 +10,7 @@ import {
 import type { JSX } from "@solidjs/web";
 import {
   exercisePicker,
+  isExerciseSearch,
   limits,
   localDate,
   trackName,
@@ -137,7 +138,7 @@ function PickerList(props: {
         value={query()}
         onInput={(event) => setQuery(event.currentTarget.value)}
       />
-      <Show when={!query().trim() && (picker().hidden > 0 || showAll())}>
+      <Show when={!isExerciseSearch(query()) && (picker().hidden > 0 || showAll())}>
         <div class="row">
           <p class="grow note" role="status">
             {showAll() ? "Showing all exercises." : `${picker().hidden} hidden by ${filterText()}`}
@@ -156,7 +157,7 @@ function PickerList(props: {
         each={picker().groups}
         fallback={
           <p class="note">
-            {query().trim()
+            {isExerciseSearch(query())
               ? "No exercise matches the search. Add exercises in Manage."
               : "No exercise fits. Show all, or add exercises in Manage."}
           </p>
@@ -231,10 +232,11 @@ export function SetFields(props: {
     },
   );
 
+  // Like typed values, a sign chosen before the first exercise stays with it.
   createEffect(
-    () => `${props.entryKey ?? ""} ${props.exerciseId ?? ""}`,
-    (key, previous) => {
-      if (previous !== undefined && key !== previous) setAssist(false);
+    () => props.exerciseId ?? "",
+    (exerciseId, previous) => {
+      if (previous && exerciseId !== previous) setAssist(false);
     },
   );
 

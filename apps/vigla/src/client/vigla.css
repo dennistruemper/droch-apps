@@ -121,6 +121,15 @@
   box-shadow: none;
 }
 
+/* Room for the chevron, and the focus ring the rule above would remove. */
+.vigla select {
+  padding-inline-end: var(--space-xl);
+}
+
+.vigla select:focus {
+  box-shadow: inset 0 0 0 2px var(--color-fg);
+}
+
 .vigla input[aria-invalid="true"] {
   border: 3px solid var(--color-fg);
 }
