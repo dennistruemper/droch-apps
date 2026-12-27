@@ -691,6 +691,7 @@ test.describe("in a German browser", () => {
   });
 
   test("nothing is cut off on a narrow phone", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await withoutFarm(page);
     await openFarm(page, lateFarm());
     await expect(page.getByRole("button", { name: "Ganzer Hof" })).toBeVisible();
@@ -701,6 +702,9 @@ test.describe("in a German browser", () => {
       for (const name of ["Story", "Tiere", "Garten", "Werkeln", "Markt", "Buch"]) {
         await page.locator(".sections").getByRole("button", { name }).click();
         await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+
+        // A button grows a little below the pointer, at the edge even past the screen.
+        await page.mouse.move(0, 0);
 
         const cut = await page.evaluate(() =>
           [...document.querySelectorAll(":is(.resources, .shop) *:not(.sr-only)")]
