@@ -79,6 +79,9 @@ const sections = ["Story", "Animals", "Garden", "Craft", "Market", "Book"] as co
 
 type Section = (typeof sections)[number];
 
+/** Upright phones, where the panel covers part of the farm. The same query is in style.css. */
+const uprightPhone = "(max-width: 30rem) and (orientation: portrait)";
+
 function Play(props: {
   farm: Farm;
   animalStyle: AnimalStyleId;
@@ -87,7 +90,19 @@ function Play(props: {
 }) {
   let list: HTMLElement | undefined;
   const [section, setSection] = createSignal<Section>("Story");
+  const phone = window.matchMedia(uprightPhone);
+  const [foldable, setFoldable] = createSignal(phone.matches);
+  const [folded, setFolded] = createSignal(false);
+  /** A phone that turns or unfolds has room for both, so the panel is back at once. */
+  const open = () => !(foldable() && folded());
   const chosenStyle = createMemo(() => props.animalStyle);
+
+  onSettled(() => {
+    const changed = () => setFoldable(phone.matches);
+    phone.addEventListener("change", changed);
+
+    return () => phone.removeEventListener("change", changed);
+  });
 
   // Ticks change the farm ten times a second, but rarely what the scene shows of it.
   const scene = createMemo(() => sceneOf(props.farm), {
@@ -139,14 +154,15 @@ function Play(props: {
         }}
         onSpot={(spot) => props.dispatch({ kind: "search", spot })}
       />
-      <div class="shop">
+      <div class={["shop", { folded: !open() }]}>
         <nav class="sections" aria-label="Farm book">
           <For each={known()}>
             {(name) => (
               <button
                 type="button"
-                aria-pressed={section() === name ? "true" : "false"}
+                aria-pressed={open() && section() === name ? "true" : "false"}
                 onClick={() => {
+                  setFolded(false);
                   setSection(name);
                   list?.scrollTo(0, 0);
                 }}
@@ -170,6 +186,7 @@ function Play(props: {
           class="shop-list"
           aria-label={section()}
           tabindex="0"
+          hidden={!open()}
         >
           <Switch>
             <Match when={section() === "Story"}>
@@ -192,6 +209,19 @@ function Play(props: {
             </Match>
           </Switch>
         </section>
+        <Show when={foldable()}>
+          <button
+            type="button"
+            class="fold"
+            aria-label="Whole farm"
+            aria-pressed={open() ? "false" : "true"}
+            onClick={() => setFolded(open())}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={open() ? "M5 9l7 7 7-7" : "M5 15l7-7 7 7"} />
+            </svg>
+          </button>
+        </Show>
       </div>
     </>
   );
