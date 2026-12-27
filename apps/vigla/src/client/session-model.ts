@@ -735,6 +735,7 @@ function step(model: Model, message: Message): Transition {
       const pending = model.pending;
 
       if (pending?.requestId !== message.requestId) return unchanged;
+      const commands: Command[] = [{ kind: "announce-error", text: message.error }];
       const sent = pending.action === "save-set" ? model.submitted : null;
 
       // Nothing typed for the next set yet: the set that failed comes back into the
@@ -748,7 +749,7 @@ function step(model: Model, message: Message): Transition {
             submitted: null,
             error: { at: "entry", text: message.error },
           },
-          commands: [],
+          commands,
         };
 
       if (sent)
@@ -758,7 +759,7 @@ function step(model: Model, message: Message): Transition {
             pending: null,
             submitted: { ...sent, status: { kind: "failed", error: message.error } },
           },
-          commands: [],
+          commands,
         };
 
       return {
@@ -767,7 +768,7 @@ function step(model: Model, message: Message): Transition {
           pending: null,
           error: { at: pending.action === "save-set" ? "entry" : "end", text: message.error },
         },
-        commands: [],
+        commands,
       };
     }
   }

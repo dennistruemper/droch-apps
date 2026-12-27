@@ -645,16 +645,20 @@ describe("a sent set is kept until it is stored", () => {
       entry: { input: { amount: "8" } },
       error: { at: "entry", text: "Disk full" },
     });
+    expect(failed.commands).toContainEqual({ kind: "announce-error", text: "Disk full" });
   });
 
   it("keeps a failed set apart when the next set was already typed, until saved again or discarded", () => {
     const typing = update(sent().model, { kind: "input", field: "amount", text: "6" }).model;
 
-    const failed = update(typing, {
+    const failing = update(typing, {
       kind: "append-failed",
       requestId: 1,
       error: "Disk full",
-    }).model;
+    });
+
+    const failed = failing.model;
+    expect(failing.commands).toContainEqual({ kind: "announce-error", text: "Disk full" });
 
     expect(failed.entry?.input.amount).toBe("6");
     expect(failed.submitted).toMatchObject({
