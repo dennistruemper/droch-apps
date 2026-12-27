@@ -8,13 +8,13 @@ review changed in [reviews](reviews.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                                                                                        |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                              |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                              |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `seed.ts` ([test scenarios](../../../docs/architecture.md#test-accounts) `test-week` and `overdue`, pushed through the store), `index.ts` (`createRoutes`). |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules).               |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                               |
+| Folder           | Contents                                                                                                                                                                                                                                                           |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                                                 |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                                                 |
+| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `seed.ts` ([test scenarios](../../../docs/architecture.md#test-accounts) `test-week`, `overdue` and `running-session`, pushed through the store), `index.ts` (`createRoutes`). |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules).                                  |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                                                  |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback; `last-user.ts` stores the last user with
@@ -389,7 +389,9 @@ session screen shows focus and the same selection open above the set entry befor
 the first saved set, then together in one collapsible "Focus: … · …" line of the
 session status; the first saved set scrolls the screen back to the top. Sheets use
 native `<dialog>` elements with a header Close; forms report unsaved changes through
-`useSheetChanges` (a context of `Sheet` in `chrome.tsx`), and closing then asks first.
+`useSheetChanges` (a context of `Sheet` in `chrome.tsx`), and closing then asks first. `keyboard.ts`
+publishes how far an on-screen keyboard covers the page as `--keyboard`, so sheets end
+above it and toasts stay visible. `wake-lock.ts` keeps the screen on for a stopwatch.
 
 `vigla.css` ports the dummy onto Drochsign under `.vigla`. Text stays in the full
 theme foreground; a mixed line colour is used only for rules and tracks.
@@ -400,21 +402,21 @@ One file per screen or sheet; coupled form state lives in a feature-local
 `*-model.ts` (Model, Message, pure `update`) with transition tests, and events are
 built by the pure `*-events.ts` builders of the feature.
 
-| Feature          | Files                                                                                                                                  |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Shell            | `index.tsx`, `app.tsx` (routes, sync adapter), `chrome.tsx` (`Screen`, `Sheet`, sync sheet), `context.ts`, `format.ts`, `change.tsx`   |
-| Today            | `today.tsx`, `session-card.tsx`                                                                                                        |
-| Live session     | `live-session.tsx`, `session-model.ts`, `set-stopwatch.tsx`, `stopwatch.ts`, `drafts.ts`, `effort.ts`                                  |
-| Past session     | `past-session.tsx`, `past-session-model.ts`, `session-detail.tsx`                                                                      |
-| Sets             | `set-events.ts` (set, added-set, correction and past-session builders), `exercise-picker.tsx` (picker, set fields and set sheet)       |
-| Exercises        | `exercise-sheet.tsx`, `exercise-form-model.ts`, `exercise-events.ts`, `training.tsx`                                                   |
-| Equipment        | `equipment.tsx`, `equipment-events.ts`                                                                                                 |
-| Goals            | `goal.tsx` (goal page), `goal-chart.tsx`, `goal-sheet.tsx`, `goal-form-model.ts`, `new-goal-sheet.tsx`, `goal-events.ts`, `manage.tsx` |
-| Results          | `correct-sheet.tsx`, `result-events.ts`                                                                                                |
-| Test day         | `test-day.tsx`, `test-day-inputs.tsx`, `test-day-summary.tsx`, `test-day-model.ts`, `test-day-events.ts` (start, discard, cadence)     |
-| Saving           | `save-model.ts`, `save-action.ts`, `form-check.ts` (`Checked`, number parsing)                                                         |
-| Sync and storage | `event-store.ts`, `sync-model.ts`, `sync-commands.ts`, `sync-status.ts`, `session-list.ts`, `chart.ts`                                 |
-| Offline          | `sw.ts`, `sw-routes.ts`, `register-sw.ts`                                                                                              |
+| Feature          | Files                                                                                                                                               |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Shell            | `index.tsx`, `app.tsx` (routes, sync adapter), `chrome.tsx` (`Screen`, `Sheet`, sync sheet), `keyboard.ts`, `context.ts`, `format.ts`, `change.tsx` |
+| Today            | `today.tsx`, `session-card.tsx`                                                                                                                     |
+| Live session     | `live-session.tsx`, `session-model.ts`, `set-stopwatch.tsx`, `stopwatch.ts`, `wake-lock.ts`, `drafts.ts`, `effort.ts`                               |
+| Past session     | `past-session.tsx`, `past-session-model.ts`, `session-detail.tsx`                                                                                   |
+| Sets             | `set-events.ts` (set, added-set, correction and past-session builders), `exercise-picker.tsx` (picker, set fields and set sheet)                    |
+| Exercises        | `exercise-sheet.tsx`, `exercise-form-model.ts`, `exercise-events.ts`, `training.tsx`                                                                |
+| Equipment        | `equipment.tsx`, `equipment-events.ts`                                                                                                              |
+| Goals            | `goal.tsx` (goal page), `goal-chart.tsx`, `goal-sheet.tsx`, `goal-form-model.ts`, `new-goal-sheet.tsx`, `goal-events.ts`, `manage.tsx`              |
+| Results          | `correct-sheet.tsx`, `result-events.ts`                                                                                                             |
+| Test day         | `test-day.tsx`, `test-day-inputs.tsx`, `test-day-summary.tsx`, `test-day-model.ts`, `test-day-events.ts` (start, discard, cadence)                  |
+| Saving           | `save-model.ts`, `save-action.ts`, `form-check.ts` (`Checked`, number parsing)                                                                      |
+| Sync and storage | `event-store.ts`, `sync-model.ts`, `sync-commands.ts`, `sync-status.ts`, `session-list.ts`, `chart.ts`                                              |
+| Offline          | `sw.ts`, `sw-routes.ts`, `register-sw.ts`                                                                                                           |
 
 The goal and exercise forms keep the log's version of what they edit next to the
 typed fields. Each projection sends it to `update`, which replaces only the fields

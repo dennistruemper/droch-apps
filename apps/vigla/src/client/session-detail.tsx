@@ -221,6 +221,7 @@ function AddSet(props: { sessionId: string }) {
             <SetFields
               unit={input().exerciseId ? unitOf(input().exerciseId) : null}
               value={input()}
+              exerciseId={input().exerciseId}
               amountRef={(element) => {
                 amountInput = element;
               }}

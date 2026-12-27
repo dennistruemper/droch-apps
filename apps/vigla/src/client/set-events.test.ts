@@ -93,7 +93,7 @@ describe("past session log", () => {
     [{ minutes: "0" }, /minutes/],
     [{ minutes: "601" }, /minutes/],
     [{ rows: [] }, /at least one set/],
-    [{ rows: [row({ amount: "" })] }, /Set 1: enter reps/],
+    [{ rows: [row({ amount: "" })] }, /Set 1: enter the reps/],
     [{ rows: [row({ amount: "2.5" })] }, /whole numbers/],
     [{ rows: [row({ exerciseId: "" })] }, /Set 1: choose an exercise/],
     [{ rows: [row({ exerciseId: "gone" })] }, /Set 1: choose an exercise/],
@@ -174,7 +174,7 @@ describe("adding a set to a finished session", () => {
         "x",
         "Set 4: ",
       ),
-    ).toEqual({ ok: false, error: "Set 4: enter reps from 0 to 10000." });
+    ).toEqual({ ok: false, error: "Set 4: enter the reps." });
     expect(addedSetEvents(input, "reps", { id: "s1", finishedAt: null }, "x").ok).toBe(false);
   });
 });

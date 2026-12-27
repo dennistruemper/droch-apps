@@ -11,6 +11,7 @@ import type { JSX } from "@solidjs/web";
 import {
   exercisePicker,
   limits,
+  localDate,
   trackName,
   type ExerciseUnit,
   type PickerEntry,
@@ -20,7 +21,7 @@ import { ViglaContext } from "./context.ts";
 import { Sheet, useSheetChanges } from "./chrome.tsx";
 import { setCorrectionEvents, unitLabel, type SetInput } from "./set-events.ts";
 import { createSaveAction } from "./save-action.ts";
-import { matchesText, setDetails, weightLabel } from "./format.ts";
+import { dateText, setAmountText, setDetails } from "./format.ts";
 import {
   effortChoices,
   effortLabel,
@@ -34,7 +35,8 @@ import type { Field } from "./session-model.ts";
 
 /**
  * Pick the exercise for a set: only exercises linked to a focus goal that today's
- * equipment allows, grouped by goal. "Show all" drops both filters for this pick.
+ * equipment allows, grouped by goal. "Show all" drops both filters for this pick, and a
+ * search always looks through all exercises.
  * A past session passes `ignoreEquipment`, since today's equipment says nothing about it.
  */
 export function ExercisePickerSheet(props: {
@@ -45,7 +47,7 @@ export function ExercisePickerSheet(props: {
   onClose: () => void;
 }) {
   return (
-    <Sheet open={props.open} title="Choose exercise" onClose={props.onClose}>
+    <Sheet open={props.open} title="Choose exercise" tall onClose={props.onClose}>
       <PickerList
         focusTrackIds={props.focusTrackIds}
         ignoreEquipment={!!props.ignoreEquipment}
@@ -74,13 +76,11 @@ function PickerList(props: {
     }),
   );
 
-  const filterText = () => {
-    if (props.ignoreEquipment) return "For your focus";
-
-    return props.focusTrackIds.length
-      ? "For your focus and today's equipment"
-      : "For today's equipment";
-  };
+  const filterText = () =>
+    [
+      ...(picker().byFocus ? ["focus"] : []),
+      ...(picker().byEquipment ? ["today's equipment"] : []),
+    ].join(" and ");
 
   const groupName = (group: PickerGroup) => {
     switch (group.kind) {
@@ -88,6 +88,8 @@ function PickerList(props: {
         return "Recent";
       case "matches":
         return "Matches";
+      case "outside":
+        return `Outside ${filterText()}`;
       case "other":
         return "Other exercises";
       case "goal":
@@ -95,36 +97,45 @@ function PickerList(props: {
     }
   };
 
-  /** "half · also Pull-ups, Hang · reps": the group link, other goals and the unit. */
+  /** "also Pull-ups, Hang · last 8 reps, Dec 16", or the unit before the first set. */
   const entryMeta = (entry: PickerEntry, group: PickerGroup) => {
-    const others = entry.otherTrackIds.map(
-      (trackId) => trackName(vigla.projection(), trackId).short,
-    );
+    const own = entry.exercise.name.toLocaleLowerCase();
+
+    // A goal the name already says, such as Hang for Dead hang, tells nothing new.
+    const others = entry.otherTrackIds
+      .map((trackId) => trackName(vigla.projection(), trackId).short)
+      .filter((name) => !own.includes(name.toLocaleLowerCase()));
+
+    const last = entry.lastSet;
 
     return [
-      ...(entry.weight ? [weightLabel(entry.weight)] : []),
       ...(others.length ? [`${group.kind === "goal" ? "also " : ""}${others.join(", ")}`] : []),
-      entry.exercise.unit === "reps" ? "reps" : "seconds",
+      last
+        ? `last ${setAmountText(last)}, ${dateText(localDate(last.loggedAt), vigla.today())}`
+        : entry.exercise.unit,
     ].join(" · ");
   };
 
   return (
     <>
-      <label>
-        Search
-        <input
-          type="search"
-          maxlength={limits.name}
-          value={query()}
-          onInput={(event) => setQuery(event.currentTarget.value)}
-        />
-      </label>
-      <Show when={picker().filtered || showAll()}>
+      {/* The phone's own language must not correct English exercise names. */}
+      <input
+        type="search"
+        aria-label="Search"
+        placeholder="Search all exercises"
+        autocomplete="off"
+        autocorrect="off"
+        autocapitalize="off"
+        spellcheck="false"
+        enterkeyhint="search"
+        maxlength={limits.name}
+        value={query()}
+        onInput={(event) => setQuery(event.currentTarget.value)}
+      />
+      <Show when={!query().trim() && (picker().hidden > 0 || showAll())}>
         <div class="row">
           <p class="grow note" role="status">
-            {showAll()
-              ? "Showing all exercises."
-              : `${filterText()}${picker().hidden ? ` · ${picker().hidden} more` : ""}.`}
+            {showAll() ? "Showing all exercises." : `${picker().hidden} hidden by ${filterText()}`}
           </p>
           <button
             type="button"
@@ -136,24 +147,12 @@ function PickerList(props: {
           </button>
         </div>
       </Show>
-      <Show when={picker().hiddenMatches && !showAll()}>
-        <div class="row">
-          <p class="grow note" role="status">
-            {matchesText(picker().hiddenMatches)} outside your filters
-          </p>
-          <button type="button" class="ghost compact" onClick={() => setShowAll(true)}>
-            Show
-          </button>
-        </div>
-      </Show>
       <For
         each={picker().groups}
         fallback={
           <p class="note">
             {query().trim()
-              ? picker().hiddenMatches
-                ? "No exercise for your filters matches the search."
-                : "No exercise matches the search."
+              ? "No exercise matches the search. Add exercises in Manage."
               : "No exercise fits. Show all, or add exercises in Manage."}
           </p>
         }
@@ -192,13 +191,29 @@ export function SetFields(props: {
   value: Omit<SetInput, "exerciseId">;
   disabled?: boolean;
   onInput: (field: Field, text: string) => void;
+  /** The amount is what Save set complained about. */
+  amountInvalid?: boolean;
   /** Lets the screen put the cursor in the amount for the next set. */
   amountRef?: (element: HTMLInputElement) => void;
   /** A new value means a new set is entered here; a fold opened by hand closes again. */
   entryKey?: string | number;
+  /** Assistance chosen before a number belongs to one exercise. */
+  exerciseId?: string;
   /** Shown between amount and load and the fold, such as a stopwatch. */
   children?: JSX.Element;
 }) {
+  const id = createUniqueId();
+  // Assistance is a negative load. A phone's number pad has no minus, so the sign is a
+  // button and the field holds the number; before a number the choice lives here.
+  const [assist, setAssist] = createSignal(false);
+  const magnitude = () => props.value.load.trim().replace(/^[-−]/, "");
+  const assisted = () => (props.value.load.trim() ? /^\s*[-−]/.test(props.value.load) : assist());
+
+  function inputLoad(text: string, negative: boolean) {
+    setAssist(negative);
+    props.onInput("load", text && negative ? `-${text}` : text);
+  }
+
   // Opened by hand or by a value; a value cleared inside the open fold keeps it open.
   const [opened, setOpened] = createSignal(false);
 
@@ -208,6 +223,13 @@ export function SetFields(props: {
     () => ({ key: props.entryKey, more: hasMoreInput(props.value) }),
     (next, previous) => {
       if (previous && next.key !== previous.key) setOpened(next.more);
+    },
+  );
+
+  createEffect(
+    () => `${props.entryKey ?? ""} ${props.exerciseId ?? ""}`,
+    (key, previous) => {
+      if (previous !== undefined && key !== previous) setAssist(false);
     },
   );
 
@@ -233,21 +255,43 @@ export function SetFields(props: {
           <input
             ref={(element) => props.amountRef?.(element)}
             inputmode={props.unit === "reps" ? "numeric" : "decimal"}
+            aria-invalid={props.amountInvalid ? "true" : undefined}
             disabled={props.disabled}
             value={props.value.amount}
             onInput={(event) => props.onInput("amount", event.currentTarget.value)}
           />
         </label>
-        <label>
-          Extra load, kg
-          <input
-            inputmode="decimal"
-            placeholder="−10 = assist"
-            disabled={props.disabled}
-            value={props.value.load}
-            onInput={(event) => props.onInput("load", event.currentTarget.value)}
-          />
-        </label>
+        <div>
+          <label for={`${id}-load`}>{assisted() ? "Assistance, kg" : "Extra load, kg"}</label>
+          <div class="load">
+            <button
+              type="button"
+              class="ghost"
+              aria-label="Assistance instead of extra load"
+              aria-pressed={assisted() ? "true" : "false"}
+              disabled={props.disabled}
+              onClick={() => inputLoad(magnitude(), !assisted())}
+            >
+              {assisted() ? "−" : "+"}
+            </button>
+            <input
+              id={`${id}-load`}
+              inputmode="decimal"
+              disabled={props.disabled}
+              value={magnitude()}
+              onInput={(event) => {
+                const field = event.currentTarget;
+                const typed = field.value.trim();
+                const signed = /^[-−]/.test(typed);
+                const text = typed.replace(/^[-−]/, "");
+
+                // A typed or pasted minus turns the button instead.
+                if (signed) field.value = text;
+                inputLoad(text, signed || assisted());
+              }}
+            />
+          </div>
+        </div>
       </div>
       {props.children}
       <details

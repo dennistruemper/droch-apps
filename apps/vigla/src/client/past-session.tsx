@@ -177,6 +177,7 @@ export function PastSession() {
                       <SetFields
                         unit={row().exerciseId ? unitOf(row().exerciseId) : null}
                         value={row()}
+                        exerciseId={row().exerciseId}
                         onInput={(field, text) =>
                           dispatch({
                             kind: "row-input",

@@ -13,6 +13,7 @@ import {
   type Model,
   type SessionContext,
 } from "./session-model.ts";
+import { leadInMs } from "./stopwatch.ts";
 
 /** The transition without its `persist-draft` commands, which have their own tests. */
 function update(model: Model, message: Message) {
@@ -132,7 +133,7 @@ describe("saving sets", () => {
         ],
       },
       // Focus moves within the tap, so a phone keeps its keyboard open.
-      { kind: "focus-amount" },
+      { kind: "focus-entry" },
     ]);
     expect(model.entry?.input).toEqual({
       exerciseId: "e1",
@@ -188,7 +189,7 @@ describe("saving sets", () => {
       note: "",
     });
     expect(changed.model.entry?.stopwatch.running).toBe(false);
-    expect(changed.commands).toEqual([{ kind: "focus-amount" }]);
+    expect(changed.commands).toEqual([{ kind: "focus-entry" }]);
     // Picking the same exercise changes nothing.
     expect(update(typed, { kind: "pick", exerciseId: "push" }).model.entry).toEqual(typed.entry);
 
@@ -211,11 +212,13 @@ describe("saving sets", () => {
 
     expect(update(opened, save(session, "seconds")).commands).toMatchObject([
       { drafts: [{ payload: { exerciseId: "hold", seconds: 45.5 } }] },
-      { kind: "focus-amount" },
+      { kind: "focus-entry" },
     ]);
 
     const invalid = update(opened, save(session, "reps"));
-    expect(invalid.commands).toEqual([]);
+    expect(invalid.commands).toEqual([
+      { kind: "announce-error", text: "Set 2: reps are whole numbers." },
+    ]);
     expect(invalid.model.error).toEqual({ at: "entry", text: "Set 2: reps are whole numbers." });
     expect(update(opened, save(session, null)).model.error?.text).toBe(
       "Set 2: choose an exercise.",
@@ -239,7 +242,7 @@ describe("cancelling a set", () => {
     expect(cancelled.entry).toBeNull();
     expect(run(cancelled, { kind: "add-set", session })).toMatchObject({
       model: { entry: { input: { exerciseId: "e1", load: "5", amount: "" } } },
-      commands: [{ kind: "focus-amount" }],
+      commands: [{ kind: "focus-entry" }],
     });
   });
 
@@ -265,19 +268,61 @@ describe("cancelling a set", () => {
 });
 
 describe("the set stopwatch", () => {
+  it("counts from the end of the lead-in, or from a second tap during it", () => {
+    const started = update(init(running()), { kind: "stopwatch-toggle", now: T }).model;
+
+    const amountAt = (model: Model, now: number) =>
+      update(model, { kind: "stopwatch-toggle", now }).model.entry?.input.amount;
+
+    expect(amountAt(started, T + leadInMs + 1000)).toBe("1");
+
+    const skipped = update(started, { kind: "stopwatch-toggle", now: T + 2000 }).model;
+    expect(skipped.entry?.stopwatch.running).toBe(true);
+    expect(amountAt(skipped, T + 5000)).toBe("3");
+
+    // Resuming a stopped time goes on at once.
+    const resumed = run(
+      skipped,
+      { kind: "stopwatch-toggle", now: T + 5000 },
+      { kind: "stopwatch-toggle", now: T + 9000 },
+    ).model;
+
+    expect(amountAt(resumed, T + 10_000)).toBe("4");
+  });
+
+  it("saves no zero when Save set is tapped during the lead-in", () => {
+    const { model } = run(
+      init(running()),
+      { kind: "pick", exerciseId: "hold" },
+      { kind: "stopwatch-toggle", now: T },
+    );
+
+    const refused = update(model, { ...save(running(), "seconds"), now: T + 1000 });
+    expect(refused.commands).toEqual([
+      { kind: "announce-error", text: "Set 1: enter the seconds." },
+    ]);
+    expect(refused.model.entry).toMatchObject({
+      input: { amount: "" },
+      stopwatch: { running: false, accumulatedMs: 0 },
+    });
+  });
+
   const session = running({ sets: [saved("x", "hang", null, "2026-12-10T18:10:00+01:00")] });
 
   it("fills the seconds when it stops and when Save set stops it", () => {
     const stopped = run(
       init(session),
       { kind: "stopwatch-toggle", now: T },
-      { kind: "stopwatch-toggle", now: T + 31_240 },
+      { kind: "stopwatch-toggle", now: T + leadInMs + 31_240 },
     ).model;
 
     expect(stopped.entry?.input.amount).toBe("31.2");
     expect(hasInput(stopped.entry)).toBe(true);
 
-    const running = update(init(session), { kind: "stopwatch-toggle", now: T - 12_000 }).model;
+    const running = update(init(session), {
+      kind: "stopwatch-toggle",
+      now: T - leadInMs - 12_000,
+    }).model;
 
     expect(update(running, save(session, "seconds")).commands[0]).toMatchObject({
       drafts: [{ payload: { exerciseId: "hang", seconds: 12 } }],
@@ -298,7 +343,7 @@ describe("the set stopwatch", () => {
     const cleared = run(
       typed,
       { kind: "input", field: "amount", text: "" },
-      { kind: "stopwatch-toggle", now: T + 5000 },
+      { kind: "stopwatch-toggle", now: T + leadInMs + 5000 },
     ).model;
 
     expect(cleared.entry?.input.amount).toBe("5");
@@ -377,7 +422,7 @@ describe("ending a session", () => {
     // Saving needs a valid set; the reason shows next to Finish.
     expect(
       update(asking.model, { ...save(session), kind: "finish-save", now }).model.error,
-    ).toEqual({ at: "end", text: "Set 3: enter reps from 0 to 10000." });
+    ).toEqual({ at: "end", text: "Set 3: enter the reps." });
 
     const typed = update(asking.model, { kind: "input", field: "amount", text: "6" }).model;
     const saving = update(typed, { ...save(session), kind: "finish-save", now });
@@ -613,8 +658,12 @@ describe("a sent set is kept until it is stored", () => {
     });
 
     // The next set and Finish wait until the failed one is resolved.
-    expect(update(failed, save(session, "reps", "set-3")).commands).toEqual([]);
-    expect(update(failed, { kind: "finish", now: T, session }).commands).toEqual([]);
+    expect(update(failed, save(session, "reps", "set-3")).commands).toEqual([
+      { kind: "announce-error", text: "Save set 2 again or discard it first." },
+    ]);
+    expect(update(failed, { kind: "finish", now: T, session }).commands).toEqual([
+      { kind: "announce-error", text: "Save set 2 again or discard it first." },
+    ]);
 
     const again = update(failed, { kind: "retry-submitted", unit: "reps", session });
     expect(again.commands).toEqual([

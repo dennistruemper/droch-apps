@@ -275,11 +275,14 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   await expect(page.getByRole("dialog", { name: "Choose exercise" })).toBeVisible();
   await page.getByLabel("Search").fill("push");
   await scan(page, info, "exercise-picker");
-  await page.getByRole("button", { name: "Show", exact: true }).click();
   await page.getByLabel("Search").fill("dead hang");
   await page.getByRole("button", { name: /^Dead hang .*seconds$/ }).click();
   await page.getByRole("button", { name: "Start stopwatch" }).click();
   await scan(page, info, "session-set-stopwatch");
+  // Past the lead-in, if the scan was quicker than it.
+  const startNow = page.getByRole("button", { name: "Start now stopwatch" });
+
+  if (await startNow.isVisible()) await startNow.click();
   await page.getByRole("button", { name: "Stop stopwatch" }).click();
   await page.getByLabel("Seconds", { exact: true }).fill("30");
   await page.getByRole("button", { name: "Save set" }).click();

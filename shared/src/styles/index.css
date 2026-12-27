@@ -17,6 +17,14 @@ textarea::placeholder {
   font-style: italic;
 }
 
+/* iOS zooms into a focused field below 16px and stays zoomed. Fields would inherit
+   the smaller label size. */
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+textarea,
+select {
+  font-size: max(16px, 1rem);
+}
+
 /* Disabled controls retain readable labels; cursor and outline convey state. */
 button:disabled,
 [type="submit"]:disabled,

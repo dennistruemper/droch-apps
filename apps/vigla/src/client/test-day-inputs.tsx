@@ -1,4 +1,5 @@
 import { For, Show, useContext } from "solid-js";
+import { useWakeLock } from "./wake-lock.ts";
 import { ViglaContext } from "./context.ts";
 import { dateText, formatValue } from "./format.ts";
 import { clockText } from "./stopwatch.ts";
@@ -64,6 +65,8 @@ export function DurationInput(props: {
   target: number | null;
   dispatch: Dispatch;
 }) {
+  useWakeLock(() => !!props.draft?.stopwatch.running);
+
   return (
     <>
       <div class="seg" role="group" aria-label="Result from">

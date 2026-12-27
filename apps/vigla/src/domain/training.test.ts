@@ -208,7 +208,7 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(picker.filtered).toBe(false);
+    expect(picker).toMatchObject({ byFocus: false, byEquipment: false });
     expect(picker.hidden).toBe(0);
     expect(picker.groups.map((group) => group.trackId)).toEqual(project(base).trackOrder);
     // No exercise repeats, even one that pays onto three goals.
@@ -250,7 +250,7 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(picker.filtered).toBe(true);
+    expect(picker).toMatchObject({ byFocus: true, byEquipment: true });
     expect(names(picker)).toEqual([
       ["recent", ["Flexed-arm hang (-)"]],
       [
@@ -275,7 +275,7 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(all.filtered).toBe(false);
+    expect(all).toMatchObject({ byFocus: false, byEquipment: false });
     expect(all.groups[0]).toMatchObject({ kind: "recent" });
     expect(new Set(listedIds(all)).size).toBe(exercisePresets.length);
     expect(listedIds(all)).toHaveLength(exercisePresets.length);
@@ -311,7 +311,7 @@ describe("exercise picker", () => {
     );
   });
 
-  it("ranks exact and prefix name matches first and counts matches the filters hide", () => {
+  it("searches every exercise, ranks name matches first and keeps those outside the filters apart", () => {
     const projection = project([
       ...base,
       ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
@@ -343,14 +343,22 @@ describe("exercise picker", () => {
     expect(search("pull-ups").groups[0]?.entries[0]?.exercise.name).toBe("Pull-ups");
     expect(search("pull").groups[0]?.entries[0]?.otherTrackIds).toEqual([pullUps]);
 
-    // Push-up variants pay onto another goal: no match here, but some outside the filters.
-    expect(search("push-ups", [hang]).groups).toEqual([]);
-    expect(search("push-ups", [hang]).hiddenMatches).toBeGreaterThan(0);
+    // Push-up variants pay onto another goal: they follow as matches outside the filters.
+    expect(search("push-ups", [hang]).groups.map((group) => group.kind)).toEqual(["outside"]);
+    expect(search("push-ups", [hang]).groups[0]?.entries[0]?.exercise.name).toBe("Push-ups");
     // A towel hang needs a towel, which today's selection lacks.
-    expect(search("towel", [hang]).hiddenMatches).toBe(1);
-    expect(search("towel", [hang], true).hiddenMatches).toBe(0);
+    expect(names(search("towel", [hang]))).toEqual([["outside", ["Towel hang (-)"]]]);
     expect(names(search("towel", [hang], true))).toEqual([["matches", ["Towel hang (-)"]]]);
-    expect(search("", [hang]).hiddenMatches).toBe(0);
+    expect(names(search("hang", [hang])).map(([kind]) => kind)).toEqual(["matches", "outside"]);
+
+    // Words match in any order; one typo is forgiven only when nothing matches as typed.
+    const horse = [["outside", ["Horse stance hold (-)"]]];
+
+    for (const typed of ["horse", "stance horse", "hore", "hores", "horze stan", "Horse "])
+      expect(names(search(typed, [hang]))).toEqual(horse);
+    expect(search("hxxse", [hang]).groups).toEqual([]);
+    expect(search("xyz").groups).toEqual([]);
+    expect(search("pull").groups[0]?.entries[1]?.lastSet?.id).toBe("x");
 
     // A past session lists everything without the equipment of today.
     const backfill = exercisePicker(projection, {
@@ -361,7 +369,7 @@ describe("exercise picker", () => {
       ignoreEquipment: true,
     });
 
-    expect(backfill.filtered).toBe(false);
+    expect(backfill).toMatchObject({ byFocus: false, byEquipment: false });
     expect(backfill.hidden).toBe(0);
   });
 

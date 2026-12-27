@@ -234,6 +234,7 @@ describe("test stage start", () => {
     ).toEqual([
       `kunludo.guests@${testAccountDomain}`,
       `vigla.overdue@${testAccountDomain}`,
+      `vigla.running-session@${testAccountDomain}`,
       `vigla.test-week@${testAccountDomain}`,
     ]);
     expect((await routes.request("/test-accounts/")).status).toBe(200);

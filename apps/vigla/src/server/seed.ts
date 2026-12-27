@@ -17,7 +17,8 @@ import { createEventStore } from "./store.ts";
 /**
  * Test-stage scenarios: event logs that put an account into a state worth reviewing.
  * Times are relative to the current ISO week in Europe/Berlin, so a scenario shows
- * the same state on every day of the week it was created in.
+ * the same state on every day of the week it was created in. Only the running session
+ * is relative to the moment of creation.
  */
 export const testScenarios = [
   {
@@ -31,6 +32,12 @@ export const testScenarios = [
     title: "Overdue",
     description:
       "Test days 14 and 10 weeks ago, then a missed test week; the next test is overdue. Training continued until last week.",
+  },
+  {
+    id: "running-session",
+    title: "Running session",
+    description:
+      "A training session is running, with Push-ups and Hang as focus and three sets saved. For the set entry, the stopwatch and the exercise search on a phone. The session counts as left open after 12 hours; create a fresh copy then.",
   },
 ] as const;
 
@@ -128,6 +135,7 @@ const shape: Record<TestScenarioId, { testWeeks: number[]; trainingWeeks: [numbe
   "test-week": { testWeeks: [-8, -4], trainingWeeks: [-8, -1] },
   // Due weeks −14, −10, −6 and −2: −6 missed, overdue since −2.
   overdue: { testWeeks: [-14, -10], trainingWeeks: [-14, -1] },
+  "running-session": { testWeeks: [-8, -4], trainingWeeks: [-8, -1] },
 };
 
 /**
@@ -255,6 +263,8 @@ export function scenarioEvents(
     }
   }
 
+  if (scenario === "running-session") addRunningSession(options.now, add);
+
   timed.sort((a, b) => a.at - b.at);
   let state: HlcState = { wall: 0, counter: 0 };
 
@@ -269,6 +279,38 @@ export function scenarioEvents(
 
     return stamped.events;
   });
+}
+
+/** Started ten minutes ago; the last set was a minute ago, so its rest is counting. */
+function addRunningSession(now: number, add: (at: number, draft: EventDraft) => void) {
+  const minutesAgo = (minutes: number) => now - minutes * 60000;
+  const sessionId = "seed-session-running";
+
+  add(minutesAgo(10), {
+    type: "training.session-started",
+    payload: {
+      sessionId,
+      focusTrackIds: [trackIds["push-up-standard"]!, trackIds["max-hang"]!],
+    },
+  });
+
+  const sets = [
+    { minutes: 7, exercise: "push-ups", amount: { reps: 15 } },
+    { minutes: 4, exercise: "push-ups", amount: { reps: 12 } },
+    { minutes: 1, exercise: "dead-hang", amount: { seconds: 45 } },
+  ];
+
+  sets.forEach(({ minutes, exercise, amount }, index) =>
+    add(minutesAgo(minutes), {
+      type: "training.set-logged",
+      payload: {
+        setId: `seed-set-running-${index + 1}`,
+        sessionId,
+        exerciseId: `preset:exercise-${exercise}`,
+        ...amount,
+      },
+    }),
+  );
 }
 
 /** Rubric scores (each 0–2) that add up to the total. */

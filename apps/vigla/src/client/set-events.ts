@@ -50,7 +50,9 @@ function setFields(
   const amount = parseNumber(input.amount);
   const maximum = unit === "reps" ? limits.reps : limits.seconds;
 
-  if (!input.amount.trim() || !Number.isFinite(amount) || amount < 0 || amount > maximum)
+  if (!input.amount.trim()) return { ok: false, error: explain(label, `enter the ${unit}.`) };
+
+  if (!Number.isFinite(amount) || amount < 0 || amount > maximum)
     return { ok: false, error: explain(label, `enter ${unit} from 0 to ${maximum}.`) };
 
   if (unit === "reps" && !Number.isInteger(amount))

@@ -61,45 +61,89 @@ export type PickerEntry = {
   weight: Contribution | null;
   /** The other shown goals it pays onto, full ones first, in test order. */
   otherTrackIds: string[];
+  /** The latest set of it that is not voided. */
+  lastSet: TrainingSet | null;
 };
 
 /**
  * "recent": the last exercises trained; "goal": exercises whose first full (else half)
  * shown goal is `trackId`; "other": exercises without a shown goal; "matches": a search,
- * best matches first.
+ * best matches first; "outside": matches that the focus or today's equipment leaves out.
  */
 export type PickerGroup = {
-  kind: "recent" | "goal" | "other" | "matches";
+  kind: "recent" | "goal" | "other" | "matches" | "outside";
   trackId: string | null;
   entries: PickerEntry[];
 };
 
 export type ExercisePicker = {
   groups: PickerGroup[];
-  /** Whether the session focus or today's equipment narrowed the list. */
-  filtered: boolean;
+  /** Whether the session focus, or today's equipment, narrows the list. */
+  byFocus: boolean;
+  byEquipment: boolean;
   /** Active exercises the filters left out; "Show all" brings them back. */
   hidden: number;
-  /** Exercises matching the search that the filters left out. */
-  hiddenMatches: number;
 };
 
 /** How many recently trained exercises lead the picker. */
 export const recentExercises = 5;
 
-/** When each exercise was last trained, from sets that are not voided. */
-function lastUsed(projection: Projection) {
-  const used = new Map<string, number>();
+/** The latest set of each exercise, from sets that are not voided. */
+export function lastSets(projection: Projection): ReadonlyMap<string, TrainingSet> {
+  const latest = new Map<string, TrainingSet>();
 
   for (const set of projection.sets.values()) {
     if (set.voided) continue;
-    const time = Date.parse(set.loggedAt);
+    const known = latest.get(set.exerciseId);
 
-    if (time > (used.get(set.exerciseId) ?? Number.NEGATIVE_INFINITY))
-      used.set(set.exerciseId, time);
+    // Sets come in logging order, so a tie goes to the later one.
+    if (!known || Date.parse(set.loggedAt) >= Date.parse(known.loggedAt))
+      latest.set(set.exerciseId, set);
   }
 
-  return used;
+  return latest;
+}
+
+const wordsOf = (text: string) => text.split(/[\s\-–/(),]+/).filter(Boolean);
+
+/** Edits (a letter added, dropped, changed or two swapped) from `typed` to the closest start of `word`. */
+function prefixDistance(typed: string, word: string) {
+  let beforePrevious: number[] = [];
+  let previous = Array.from({ length: word.length + 1 }, (_, index) => index);
+
+  for (let i = 1; i <= typed.length; i++) {
+    const row = [i];
+
+    for (let j = 1; j <= word.length; j++) {
+      const same = typed[i - 1] === word[j - 1];
+      let cost = Math.min(previous[j]! + 1, row[j - 1]! + 1, previous[j - 1]! + (same ? 0 : 1));
+
+      if (i > 1 && j > 1 && typed[i - 1] === word[j - 2] && typed[i - 2] === word[j - 1])
+        cost = Math.min(cost, beforePrevious[j - 2]! + 1);
+      row.push(cost);
+    }
+
+    beforePrevious = previous;
+    previous = row;
+  }
+
+  return Math.min(...previous);
+}
+
+/** Every typed word starts a word of the name, allowing one typo from four letters on. */
+function matchesWithTypo(name: string, query: string) {
+  const words = wordsOf(name.toLocaleLowerCase());
+
+  return wordsOf(query).every((typed) =>
+    words.some((word) => prefixDistance(typed, word) <= (typed.length < 4 ? 0 : 1)),
+  );
+}
+
+/** Every typed word is part of the name, in any order. */
+function matchesWords(name: string, query: string) {
+  const text = name.toLocaleLowerCase();
+
+  return wordsOf(query).every((typed) => text.includes(typed));
 }
 
 /** 0 an exact name, 1 a name that starts with the query, 2 a word that does, 3 any match. */
@@ -110,7 +154,7 @@ function matchRank(name: string, query: string) {
 
   if (text.startsWith(query)) return 1;
 
-  return text.split(/[\s\-–/(),]+/).some((word) => word.startsWith(query)) ? 2 : 3;
+  return wordsOf(text).some((word) => word.startsWith(query)) ? 2 : 3;
 }
 
 /**
@@ -118,7 +162,9 @@ function matchRank(name: string, query: string) {
  * focus goal (full or half) that today's equipment allows. The recently trained ones
  * lead; the rest appear once each, under their first full (else half) goal in the fixed
  * order, full links before half, recently trained first, then by name. A search lists
- * the matches alone: exact names, then names and then words that start with it.
+ * the matches alone: exact names, then names and then words that start with it. It looks
+ * through all exercises; matches outside the filters follow in their own group. Only a
+ * search without any match allows for a typo.
  * `ignoreEquipment` drops the equipment filter (a past session was not trained with
  * today's equipment).
  */
@@ -149,9 +195,7 @@ export function exercisePicker(
       );
 
   const query = input.query.trim().toLocaleLowerCase();
-  const matches = (exercise: Exercise) => exercise.name.toLocaleLowerCase().includes(query);
-  const matching = query ? allowed.filter(matches) : allowed;
-  const used = lastUsed(projection);
+  const used = lastSets(projection);
 
   const trackIds = focused
     ? focus
@@ -167,36 +211,55 @@ export function exercisePicker(
     exercise,
     weight: trackId ? (exercise.contributions.get(trackId) ?? null) : null,
     otherTrackIds: goalsOf(exercise).filter((id) => id !== trackId),
+    lastSet: used.get(exercise.id) ?? null,
   });
 
+  const usedAt = (exercise: Exercise) => Date.parse(used.get(exercise.id)?.loggedAt ?? "") || 0;
+
   const recency = (a: Exercise, b: Exercise) =>
-    (used.get(b.id) ?? 0) - (used.get(a.id) ?? 0) || a.name.localeCompare(b.name);
+    usedAt(b) - usedAt(a) || a.name.localeCompare(b.name);
 
   const counts = {
-    filtered: !input.showAll && (focused || equipment.active),
+    byFocus: focused,
+    byEquipment: !input.showAll && equipment.active,
     hidden: all.length - allowed.length,
-    hiddenMatches: query ? all.filter(matches).length - matching.length : 0,
   };
 
   if (query) {
-    const ranked = [...matching].sort(
-      (a, b) => matchRank(a.name, query) - matchRank(b.name, query) || recency(a, b),
-    );
+    const literal = all.filter((exercise) => matchesWords(exercise.name, query));
 
-    return {
-      groups: ranked.length
-        ? [{ kind: "matches", trackId: null, entries: ranked.map((item) => entry(item, null)) }]
-        : [],
-      ...counts,
-    };
+    const matching = literal.length
+      ? literal
+      : all.filter((exercise) => matchesWithTypo(exercise.name, query));
+
+    const ranked = matching
+      .sort((a, b) => matchRank(a.name, query) - matchRank(b.name, query) || recency(a, b))
+      .map((item) => entry(item, null));
+
+    const inside = new Set(allowed);
+
+    const groups: PickerGroup[] = [
+      {
+        kind: "matches",
+        trackId: null,
+        entries: ranked.filter((item) => inside.has(item.exercise)),
+      },
+      {
+        kind: "outside",
+        trackId: null,
+        entries: ranked.filter((item) => !inside.has(item.exercise)),
+      },
+    ];
+
+    return { groups: groups.filter((group) => group.entries.length), ...counts };
   }
 
-  const recent = matching
+  const recent = allowed
     .filter((exercise) => used.has(exercise.id))
     .sort(recency)
     .slice(0, recentExercises);
 
-  const rest = matching.filter((exercise) => !recent.includes(exercise));
+  const rest = allowed.filter((exercise) => !recent.includes(exercise));
   const home = (exercise: Exercise) => goalsOf(exercise)[0] ?? null;
 
   const order = (a: PickerEntry, b: PickerEntry) =>

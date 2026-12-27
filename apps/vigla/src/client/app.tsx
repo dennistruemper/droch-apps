@@ -30,6 +30,7 @@ import { appendErrorText } from "./save-model.ts";
 import { registerServiceWorker } from "./register-sw.ts";
 import { refusedSeenKey } from "./device-data.ts";
 import { localToday } from "./format.ts";
+import { trackKeyboard } from "./keyboard.ts";
 import { ViglaContext, type UpdateState, type Vigla } from "./context.ts";
 import { Today } from "./today.tsx";
 import { Training } from "./training.tsx";
@@ -86,7 +87,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   const [now, setNow] = createSignal(Date.now());
   const [online, setOnline] = createSignal(navigator.onLine);
   const [deviceId, setDeviceId] = createSignal("");
-  const [message, setMessage] = createSignal("");
+  const [message, setMessage] = createSignal<ToastMessage>({ text: "", error: false });
   const [update, setUpdate] = createSignal<UpdateState>({ kind: "none" });
 
   // Events the server refused for good leave the projection; retryable ones stay.
@@ -123,6 +124,7 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   let current = syncInit();
   let disposed = false;
   let persisted = false;
+  onSettled(trackKeyboard);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   let appendTimer: ReturnType<typeof setTimeout> | undefined;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -151,10 +153,11 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
     setRecords(next.records);
   }
 
-  function toast(text: string) {
-    setMessage(text);
+  function toast(text: string, kind?: "error") {
+    const error = kind === "error";
+    setMessage({ text, error });
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => setMessage(""), 2600);
+    toastTimer = setTimeout(() => setMessage({ text: "", error }), error ? 6000 : 2600);
   }
 
   function dispatch(event: Message) {
@@ -407,10 +410,18 @@ export function ViglaApp(props: { user: User; account: AccountControls }) {
   );
 }
 
-function Toast(props: { message: string }): JSX.Element {
+type ToastMessage = { text: string; error: boolean };
+
+function Toast(props: { message: ToastMessage }): JSX.Element {
   return (
-    <div class={{ toast: true, show: !!props.message }} role="status" aria-live="polite">
-      {props.message}
+    <div
+      class={{ toast: true, show: !!props.message.text, error: props.message.error }}
+      role="status"
+      aria-live="polite"
+      // The alert next to the input already announces an error.
+      aria-hidden={props.message.error ? "true" : undefined}
+    >
+      {props.message.text}
     </div>
   );
 }
