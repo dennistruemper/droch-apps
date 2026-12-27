@@ -17,7 +17,6 @@ import {
   type RecipeId,
   type TreatId,
 } from "./goods.ts";
-import type { AnimalName } from "./animal-names.ts";
 import { same, type Localized } from "./language.ts";
 import { letterTemplates } from "./letters.ts";
 import { newcomers, stepIndex, story, type NewcomerId } from "./story.ts";
@@ -27,7 +26,6 @@ import { newcomers, stepIndex, story, type NewcomerId } from "./story.ts";
 export type FarmAnimal = {
   id: number;
   kind: AnimalKindId;
-  /** The English name also identifies it; `animalName` translates it. */
   name: string;
   character: number;
   likes: TreatId;
@@ -93,7 +91,7 @@ const zeros = <Id extends string>(list: readonly { id: Id }[]) =>
   // SAFETY: every ID of the list becomes a key.
   Object.fromEntries(list.map(({ id }) => [id, 0])) as Record<Id, number>;
 
-const spareNames: Record<AnimalKindId, readonly AnimalName[]> = {
+const spareNames: Record<AnimalKindId, readonly string[]> = {
   sheep: [
     "Button",
     "Hazel",

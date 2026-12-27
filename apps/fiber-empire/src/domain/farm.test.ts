@@ -3,7 +3,6 @@ import { letterTemplates } from "./letters.ts";
 import {
   advance,
   animalKinds,
-  animalName,
   answerLetter,
   benchRoom,
   buy,
@@ -399,15 +398,6 @@ describe("saved games", () => {
     };
 
     expect(readSave({ version: 2, savedAt: 1, farm: older }).farm).toEqual(farm);
-  });
-
-  test("hold the same animal names in every language", () => {
-    const farm = buy({ ...newFarm(), step: "neighbours", buttons: 100 }, "sheep");
-    const { animals } = readSave(JSON.parse(JSON.stringify(writeSave(farm, 5)))).farm;
-    expect(animals.map(({ name }) => name)).toEqual(["Button"]);
-    expect(animals.map(animalName)).toEqual([{ en: "Button", de: "Knopf" }]);
-    // A name this version does not know is shown as it is.
-    expect(animalName({ name: "constructor" })).toEqual({ en: "constructor", de: "constructor" });
   });
 
   test("impossible values are refused", () => {

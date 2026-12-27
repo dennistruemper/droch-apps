@@ -88,11 +88,13 @@ iPhone Duo is very good. Implementation choices, adjustable:
 The owner asked for German when the browser's locale matches German, English otherwise, and
 a language selection in the settings.
 
+The owner also decided that animal names are not translated (2026-12-27).
+
 Implementation choices, adjustable:
 
 - Only the browser's first language counts. The choice in the settings wins over it, applies
   at once and survives a reset, like the animal style.
-- The title stays "Fiber Empire". People keep their names; animals get German ones.
+- The title stays "Fiber Empire", and people keep their names.
 - These terms are used everywhere:
 
 | English                         | German                         |
@@ -112,7 +114,3 @@ Implementation choices, adjustable:
 | shawl, ribbon                   | Kaschmirtuch, Seidenband       |
 | madder, weld, woad              | Krapp, Wau, Waid               |
 | shearing barn, yarn shop        | Schurscheune, Wollladen        |
-| Biscuit, Pebble                 | Keks, Kiesel                   |
-| Duchess, Earl, Pepper           | Gräfin, Baron, Pfeffer         |
-| Puff, Nettle, Thimble           | Flocke, Nessel, Fingerhut      |
-| Bramble, Professor, Clementine  | Distel, Professor, Clementine  |

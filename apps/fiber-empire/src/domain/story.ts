@@ -1,4 +1,3 @@
-import type { AnimalName } from "./animal-names.ts";
 import type {
   AnimalKindId,
   Bundle,
@@ -13,7 +12,7 @@ import { same, type Localized } from "./language.ts";
 /** The story as a list of steps. Each one ends when its task is done. */
 
 export type Newcomer = {
-  name: AnimalName;
+  name: string;
   kind: AnimalKindId;
   /** Which of the bodies every animal style draws. */
   character: number;
@@ -89,7 +88,7 @@ export const story: readonly Step[] = [
     from: { en: "Nana", de: "Oma" },
     text: {
       en: "My dear, if you are reading this, the farm is yours. Mind the gate, it sticks. My tapestry hangs in the barn, or what is left of it. I gave its panels away, one to each friend who needed a piece of home. I think it is time they met again. PS: Biscuit stayed. That sheep will pretend not to be pleased to see you.",
-      de: "Mein Schatz, wenn du das hier liest, gehört der Hof dir. Vorsicht mit dem Tor, es klemmt. Mein Wandteppich hängt in der Scheune, oder was davon übrig ist. Seine Bilder habe ich verschenkt, eins an jeden, der ein Stück Zuhause brauchte. Ich finde, es wird Zeit, dass sie sich wiedersehen. PS: Keks ist geblieben. Das Schaf wird so tun, als würde es sich nicht über dich freuen.",
+      de: "Mein Schatz, wenn du das hier liest, gehört der Hof dir. Vorsicht mit dem Tor, es klemmt. Mein Wandteppich hängt in der Scheune, oder was davon übrig ist. Seine Bilder habe ich verschenkt, eins an jeden, der ein Stück Zuhause brauchte. Ich finde, es wird Zeit, dass sie sich wiedersehen. PS: Biscuit ist geblieben. Das Schaf wird so tun, als würde es sich nicht über dich freuen.",
     },
     task: { kind: "read", button: { en: "Open the gate", de: "Tor öffnen" } },
   },
@@ -99,7 +98,7 @@ export const story: readonly Step[] = [
     title: { en: "One very round sheep", de: "Ein sehr rundes Schaf" },
     text: {
       en: "Biscuit has not been shorn since spring and can no longer see where the grass is. The shears still hang by the door.",
-      de: "Keks wurde seit dem Frühling nicht geschoren und sieht nicht mehr, wo das Gras ist. Die Schere hängt noch neben der Tür.",
+      de: "Biscuit wurde seit dem Frühling nicht geschoren und sieht nicht mehr, wo das Gras ist. Die Schere hängt noch neben der Tür.",
     },
     task: { kind: "tend", animal: "sheep", count: 1 },
     arrive: ["biscuit"],
@@ -120,7 +119,7 @@ export const story: readonly Step[] = [
     title: { en: "Word gets around", de: "Das spricht sich herum" },
     text: {
       en: "Pim wears the scarf on the whole round and tells everyone where it came from. By noon there are letters in the box, and Pebble is back from Pim’s garden. “Ate my roses,” says Pim. “Yours again.”",
-      de: "Pim trägt den Schal auf der ganzen Runde und erzählt allen, woher er kommt. Mittags liegen Briefe im Kasten, und Kiesel ist aus Pims Garten zurück. „Hat meine Rosen gefressen“, sagt Pim. „Gehört wieder dir.“",
+      de: "Pim trägt den Schal auf der ganzen Runde und erzählt allen, woher er kommt. Mittags liegen Briefe im Kasten, und Pebble ist aus Pims Garten zurück. „Hat meine Rosen gefressen“, sagt Pim. „Gehört wieder dir.“",
     },
     task: { kind: "help", count: 4 },
     arrive: ["pebble"],
@@ -163,7 +162,7 @@ export const story: readonly Step[] = [
     title: { en: "Good manners", de: "Gute Manieren" },
     text: {
       en: "Duchess, Earl and Pepper watch you from the far side of the pasture. Offer them treats. Each has a favourite and will let you know, one way or another, when you get it wrong.",
-      de: "Gräfin, Baron und Pfeffer beobachten dich vom anderen Ende der Weide. Biete ihnen Leckerli an. Jedes hat eine Lieblingssorte und lässt dich auf die eine oder andere Art wissen, wenn du danebenliegst.",
+      de: "Duchess, Earl und Pepper beobachten dich vom anderen Ende der Weide. Biete ihnen Leckerli an. Jedes hat eine Lieblingssorte und lässt dich auf die eine oder andere Art wissen, wenn du danebenliegst.",
     },
     task: { kind: "befriend", animals: ["duchess", "earl", "pepper"] },
     shy: ["duchess", "earl", "pepper"],
@@ -174,7 +173,7 @@ export const story: readonly Step[] = [
     title: { en: "Softer than it looks", de: "Weicher, als es aussieht" },
     text: {
       en: "Duchess has decided that you may cut her hair. She will be watching your work in the water trough.",
-      de: "Gräfin hat beschlossen, dass du ihr die Haare schneiden darfst. Sie wird dein Werk in der Wassertränke begutachten.",
+      de: "Duchess hat beschlossen, dass du ihr die Haare schneiden darfst. Sie wird dein Werk in der Wassertränke begutachten.",
     },
     task: { kind: "tend", animal: "alpaca", count: 3 },
   },
@@ -303,7 +302,7 @@ export const story: readonly Step[] = [
     title: { en: "Two more pairs of eyes", de: "Noch zwei Augenpaare" },
     text: {
       en: "Puff was not alone. Nettle and Thimble have come out to see what the brushing is about. They are shy, and they have opinions about treats.",
-      de: "Flocke war nicht allein. Nessel und Fingerhut sind herausgekommen, um zu sehen, was es mit dem Bürsten auf sich hat. Sie sind scheu, und bei Leckerli haben sie ihre eigene Meinung.",
+      de: "Puff war nicht allein. Nettle und Thimble sind herausgekommen, um zu sehen, was es mit dem Bürsten auf sich hat. Sie sind scheu, und bei Leckerli haben sie ihre eigene Meinung.",
     },
     task: { kind: "befriend", animals: ["nettle", "thimble"] },
     shy: ["nettle", "thimble"],
@@ -512,7 +511,7 @@ export const story: readonly Step[] = [
     title: { en: "An understanding", de: "Eine Übereinkunft" },
     text: {
       en: "Bramble, Professor and Clementine cannot be caught. They can be invited. They will pretend that the treats have nothing to do with it.",
-      de: "Distel, Professor und Clementine lassen sich nicht fangen. Einladen lassen sie sich. Sie werden so tun, als hätten die Leckerli nichts damit zu tun.",
+      de: "Bramble, Professor und Clementine lassen sich nicht fangen. Einladen lassen sie sich. Sie werden so tun, als hätten die Leckerli nichts damit zu tun.",
     },
     task: { kind: "befriend", animals: ["bramble", "professor", "clementine"] },
     shy: ["bramble", "professor", "clementine"],
@@ -607,7 +606,7 @@ export const story: readonly Step[] = [
     title: { en: "The sixth panel", de: "Das sechste Bild" },
     text: {
       en: "Wool from Biscuit, hair from Duchess, a cloud from Puff, some of Bramble’s opinion, silk, and all the colours of the river. Otto brings soup. Brandt says he cannot sew and then does the neatest corner of all.",
-      de: "Wolle von Keks, Haare von Gräfin, ein Wölkchen von Flocke, etwas von Distels Eigensinn, Seide und alle Farben des Flusses. Otto bringt Suppe. Brandt sagt, er könne nicht nähen, und macht dann die sauberste Ecke von allen.",
+      de: "Wolle von Biscuit, Haare von Duchess, ein Wölkchen von Puff, etwas von Brambles Eigensinn, Seide und alle Farben des Flusses. Otto bringt Suppe. Brandt sagt, er könne nicht nähen, und macht dann die sauberste Ecke von allen.",
     },
     task: { kind: "make", recipe: "sixth-panel" },
     panel: { en: "The Open Door", de: "Die offene Tür" },
@@ -628,7 +627,7 @@ export const story: readonly Step[] = [
     title: { en: "Mind the gate", de: "Vorsicht mit dem Tor" },
     text: {
       en: "“I wrote that the farm is yours,” says Nana, and puts down her suitcase. “I never wrote that I was dead, dear. I went to see the sea. It is very large, and nobody there knits.” She looks at the tapestry for a long time. She only finds one mistake, and says it is the best part. Biscuit pretends not to be pleased.",
-      de: "„Ich habe geschrieben, dass der Hof dir gehört“, sagt Oma und stellt ihren Koffer ab. „Dass ich tot bin, habe ich nie geschrieben, mein Schatz. Ich war am Meer. Es ist sehr groß, und niemand dort strickt.“ Sie betrachtet lange den Wandteppich. Sie findet nur einen Fehler und sagt, er sei das Beste daran. Keks tut so, als gäbe es keinen Grund zur Freude.",
+      de: "„Ich habe geschrieben, dass der Hof dir gehört“, sagt Oma und stellt ihren Koffer ab. „Dass ich tot bin, habe ich nie geschrieben, mein Schatz. Ich war am Meer. Es ist sehr groß, und niemand dort strickt.“ Sie betrachtet lange den Wandteppich. Sie findet nur einen Fehler und sagt, er sei das Beste daran. Biscuit tut so, als gäbe es keinen Grund zur Freude.",
     },
     task: { kind: "read", button: { en: "Put the kettle on", de: "Teewasser aufsetzen" } },
   },

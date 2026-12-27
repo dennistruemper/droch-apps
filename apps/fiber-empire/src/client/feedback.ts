@@ -1,6 +1,5 @@
 import {
   animalKinds,
-  animalName,
   byId,
   counted,
   crops,
@@ -28,18 +27,18 @@ export function describe(before: Farm, after: Farm): Localized[] {
     const earlier = before.animals.find(({ id }) => id === animal.id);
 
     if (!earlier) {
-      if (animal.home) news.push(texts.movedIn(animalName(animal)));
+      if (animal.home) news.push(texts.movedIn(same(animal.name)));
       continue;
     }
 
     const treat = treats.find(({ id }) => animal.tried.includes(id) && !earlier.tried.includes(id));
 
-    if (animal.home && !earlier.home) news.push(texts.trusts(animalName(animal)));
+    if (animal.home && !earlier.home) news.push(texts.trusts(same(animal.name)));
     else if (treat)
       news.push(
         treat.id === animal.likes
-          ? texts.favourite(treat.name, animalName(animal))
-          : texts.otherTreat(animalName(animal), treat.served),
+          ? texts.favourite(treat.name, same(animal.name))
+          : texts.otherTreat(same(animal.name), treat.served),
       );
   }
 
@@ -88,7 +87,7 @@ export function whileAway(before: Farm, after: Farm): Localized | null {
 
   for (const animal of after.animals)
     if (animal.home && !before.animals.some(({ id }) => id === animal.id))
-      parts.push(texts.arrived(animalName(animal)));
+      parts.push(texts.arrived(same(animal.name)));
 
   return parts.length ? texts.whileAway(parts) : null;
 }
@@ -108,7 +107,7 @@ export function tapGain({ animals }: Farm, id: number): Localized {
 
   if (!animal) return same("");
 
-  if (!animal.home || animal.coat < 1) return animalName(animal);
+  if (!animal.home || animal.coat < 1) return same(animal.name);
   const { strokes, fleece, fiber, verb } = byId(animalKinds, animal.kind);
   const left = strokes - animal.strokes - 1;
 

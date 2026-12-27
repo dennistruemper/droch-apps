@@ -3,7 +3,6 @@ import { createSignal, For, Show } from "solid-js";
 import {
   amount as formatted,
   animalKinds,
-  animalName,
   benchRoom,
   byId,
   canCraft,
@@ -368,7 +367,7 @@ export function StoryPanel(props: PanelProps) {
 
 function AnimalCard(props: PanelProps & { animal: FarmAnimal; treat: TreatId }) {
   const t = useText();
-  const name = () => animalName(props.animal);
+  const name = () => same(props.animal.name);
   const kind = () => byId(animalKinds, props.animal.kind);
 
   const work = () => {

@@ -10,7 +10,6 @@
 | `src/domain/keepsakes.ts`     | Achievement names of the first version                              |
 | `src/domain/animal-styles.ts` | The animal styles a player can choose                               |
 | `src/domain/language.ts`      | The languages, bilingual texts and number formats                   |
-| `src/domain/animal-names.ts`  | German names of the animals                                         |
 | `src/client/texts.ts`         | The words around the game: controls, notices, accessible names      |
 | `src/client/language.ts`      | Shows a text in the language in use                                 |
 | `src/client/game-model.ts`    | Model, messages, pure `update` and commands                         |
@@ -63,8 +62,7 @@ notices that are already on the screen.
 or else German when `navigator.language` is any German locale and English for the rest. The
 model holds the language in use, and the page's `lang` attribute follows it.
 
-Animals are saved with their English name, which also identifies those of the story;
-`animalName` translates it for display.
+Names of animals are the same in every language.
 
 The settings dialog is shared by all apps. It is English unless an app passes `language`.
 

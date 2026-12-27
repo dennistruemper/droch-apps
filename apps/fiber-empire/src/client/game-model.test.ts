@@ -85,7 +85,7 @@ test("the summary names what was finished", () => {
   expect(whileAway(farm, farm)).toBeNull();
   expect(whileAway(farm, readOn(farm))).toEqual({
     en: "While you were away, Biscuit moved in.",
-    de: "Während du weg warst: Keks ist eingezogen.",
+    de: "Während du weg warst: Biscuit ist eingezogen.",
   });
 
   const picked = { ...farm, step: "dye-garden", garden: { ...farm.garden, weld: 0 } };

@@ -656,7 +656,7 @@ test.describe("in a German browser", () => {
     await expect(page.getByRole("heading", { name: "Der Hof gehört dir" })).toBeVisible();
     await expect(resource(page, "Knöpfe")).toHaveText("123.456");
     await page.getByRole("button", { name: "Tiere" }).click();
-    await expect(page.getByRole("button", { name: "Scheren, Keks" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Scheren, Biscuit" })).toBeVisible();
 
     await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Einstellungen" })).toBeVisible();
@@ -680,7 +680,7 @@ test.describe("in a German browser", () => {
     await expect(page.getByRole("alert")).toContainText("konnte nicht geladen werden");
     await expect(farmView(page)).toContainText("braucht WebGL");
     await page.getByRole("button", { name: "Tor öffnen" }).click();
-    await expect(page.getByRole("status")).toContainText("Keks ist eingezogen.");
+    await expect(page.getByRole("status")).toContainText("Biscuit ist eingezogen.");
     await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
     const asked = page.waitForEvent("dialog");
     const pressed = page.getByRole("button", { name: "Spiel zurücksetzen" }).click();

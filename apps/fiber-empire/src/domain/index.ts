@@ -1,5 +1,3 @@
-export { animalName } from "./animal-names.ts";
-
 export {
   animalStyle,
   animalStyles,
