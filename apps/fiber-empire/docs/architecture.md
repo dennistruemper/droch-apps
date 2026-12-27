@@ -46,7 +46,8 @@ added after the first preview of version 2 are optional in `save.ts` and start e
 To add a chapter, give `home` a task and append the new steps after it: players who have
 finished the story wait there, and steps inserted before it would be skipped for them. Move
 the `end` task to the new last step, and add letters for what the chapter teaches.
-Step IDs are stored in saves: do not rename or remove them.
+Step IDs are stored in saves: do not rename or remove them. Names of animals are stored
+too, so `save.ts` converts one that changed.
 
 The chosen animal style is stored on its own under `droch:fiber-empire:animal-style`, so
 resetting the game keeps it. An unknown value means the first style.

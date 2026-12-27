@@ -88,7 +88,8 @@ iPhone Duo is very good. Implementation choices, adjustable:
 The owner asked for German when the browser's locale matches German, English otherwise, and
 a language selection in the settings.
 
-The owner also decided that animal names are not translated (2026-12-27).
+The owner also decided that animal names are not translated (2026-12-27). The bunny Puff
+became Fluff in both languages, as the old name means a brothel in German.
 
 Implementation choices, adjustable:
 

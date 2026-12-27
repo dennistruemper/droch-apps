@@ -24,12 +24,18 @@ const counts = <Id extends string>(list: readonly { readonly id: Id }[]) =>
   // SAFETY: every ID of the list becomes a key.
   v.object(Object.fromEntries(list.map(({ id }) => [id, added])) as Record<Id, typeof added>);
 
+/** Fluff was called Puff in earlier saves. */
+const animalName = v.pipe(
+  v.string(),
+  v.transform((name) => (name === "Puff" ? "Fluff" : name)),
+);
+
 const farm = v.object({
   animals: v.array(
     v.object({
       id: count,
       kind: idOf(animalKinds),
-      name: v.string(),
+      name: animalName,
       character: count,
       likes: idOf(treats),
       home: v.boolean(),
