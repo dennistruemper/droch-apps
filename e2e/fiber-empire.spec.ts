@@ -690,9 +690,10 @@ test.describe("in a German browser", () => {
     await pressed;
   });
 
-  test("no section cuts anything off on a narrow phone", async ({ page }) => {
+  test("nothing is cut off on a narrow phone", async ({ page }) => {
     await withoutFarm(page);
-    await openFarm(page, settled());
+    await openFarm(page, lateFarm());
+    await expect(page.getByRole("button", { name: "Ganzer Hof" })).toBeVisible();
 
     for (const width of [320, 360, 390, 430]) {
       await page.setViewportSize({ width, height: 700 });
@@ -702,7 +703,7 @@ test.describe("in a German browser", () => {
         await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
 
         const cut = await page.evaluate(() =>
-          [...document.querySelectorAll(".shop *:not(.sr-only)")]
+          [...document.querySelectorAll(":is(.resources, .shop) *:not(.sr-only)")]
             .filter(
               (element) =>
                 element.getClientRects().length &&

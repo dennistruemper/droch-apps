@@ -667,9 +667,10 @@
     width: 2.25rem;
     height: 2.5rem;
   }
-  /* The buttons stand beside the text and go below each other when they are too wide. */
+  /* The buttons stand beside the text and go below each other when they are too wide.
+     The longest word sets how narrow the text gets. */
   .row-body {
-    grid-template-columns: minmax(5.25rem, 1fr) auto;
+    grid-template-columns: minmax(min-content, 1fr) auto;
     align-items: center;
     gap: 0 0.5rem;
   }
@@ -677,6 +678,7 @@
     grid-column: 1;
   }
   .row-body h3 {
+    min-width: 5.25rem;
     font-size: 0.9375rem;
   }
   .row-body p {
