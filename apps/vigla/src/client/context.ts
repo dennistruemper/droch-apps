@@ -23,7 +23,8 @@ export type Vigla = {
   deviceId: () => string;
   now: () => number;
   today: () => string;
-  toast: (message: string) => void;
+  /** An "error" stands out and stays longer; its text must also be next to its input. */
+  toast: (message: string, kind?: "error") => void;
   update: () => UpdateState;
   /** Notes a screen location; a change of location counts as one more screen. */
   visited: (path: string) => void;

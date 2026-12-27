@@ -164,9 +164,6 @@ export const baselineChangeText = (change: BaselineChange, hasFallback: boolean)
 /** "1 test", "7 tests". */
 export const testsText = (count: number) => `${count} ${count === 1 ? "test" : "tests"}`;
 
-/** "1 match", "3 matches". */
-export const matchesText = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
-
 /** How a goal is measured, as the goal page names it. */
 export const trackKindLabels: Readonly<Record<TrackKind, string>> = {
   score: "Rubric score",
@@ -204,6 +201,13 @@ export function setDetails(set: Pick<TrainingSet, "amount" | "loadKg" | "rpe">) 
     ...(set.loadKg === null ? [] : [loadText(set.loadKg)]),
     ...(set.rpe === null ? [] : [effortText(set.amount.kind, set.rpe)]),
   ].join(" · ");
+}
+
+/** "1:05", the time since a set. */
+export function restText(ms: number) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
 /** "4 recorded, 1 skipped". */

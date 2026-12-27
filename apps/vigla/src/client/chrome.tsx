@@ -39,15 +39,18 @@ export function useSheetChanges(changed: () => boolean) {
 
 /**
  * A bottom sheet on the native modal dialog: focus containment, a visible Close, and
- * Escape and backdrop close. With unsaved changes every way of closing asks first.
+ * Escape and backdrop close. A `tall` sheet keeps its full height however little it
+ * holds, so a search at its top never moves or slips behind a keyboard. With unsaved changes every way of closing asks first.
  */
 export function Sheet(props: {
   open: boolean;
   title: string;
+  tall?: boolean;
   onClose: () => void;
   children: JSX.Element;
 }) {
   let dialog: HTMLDialogElement | undefined;
+  let heading: HTMLHeadingElement | undefined;
   let keep: HTMLButtonElement | undefined;
   // Read at the tap, not a signal still waiting for a flush.
   let changed = false;
@@ -87,8 +90,11 @@ export function Sheet(props: {
     (open) => {
       if (!dialog) return;
 
-      if (open && !dialog.open) dialog.showModal();
-      else if (!open && dialog.open) dialog.close();
+      if (open && !dialog.open) {
+        dialog.showModal();
+        // Not Close, which showModal would focus and outline as if it came first.
+        heading?.focus();
+      } else if (!open && dialog.open) dialog.close();
 
       if (!open) {
         changed = false;
@@ -99,7 +105,7 @@ export function Sheet(props: {
 
   return (
     <dialog
-      class="sheet"
+      class={{ sheet: true, tall: !!props.tall }}
       aria-label={props.title}
       ref={(element) => {
         dialog = element;
@@ -116,7 +122,14 @@ export function Sheet(props: {
     >
       <div class="grab" aria-hidden="true" />
       <div class="sheet-head">
-        <h3>{props.title}</h3>
+        <h3
+          tabindex="-1"
+          ref={(element) => {
+            heading = element;
+          }}
+        >
+          {props.title}
+        </h3>
         <button type="button" class="ghost compact" onClick={requestClose}>
           Close
         </button>

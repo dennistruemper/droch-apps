@@ -240,7 +240,8 @@ metric family but never convert numbers between variants.
 ### Training sets
 
 A set records reps or seconds, optional extra load in kilograms (negative for
-assistance), optional RPE from 1 to 10 and an optional short note. The exercise
+assistance; a +/− button next to the number sets the sign, since a phone's number pad
+has no minus), optional RPE from 1 to 10 and an optional short note. The exercise
 decides whether its sets record reps or seconds (see exercise units); a set has no
 unit toggle of its own.
 
@@ -509,7 +510,11 @@ A session is logged while it happens:
   with all but the latest three collapsed. Confirmed by the owner (replaces the
   earlier entry-first layout with focus and equipment folded below the set). Save set opens the next entry at once, with
   the same exercise and load, and puts the cursor in its amount within the same tap,
-  so a phone keeps its keyboard and a repeat needs only the amount. Changing an
+  so a phone keeps its keyboard and a repeat needs only the amount. A timed exercise
+  puts the focus on the stopwatch's Start instead, without a keyboard. The entry names
+  the exercise's last amount and load, and counts the rest since the last set for up to
+  an hour, both as information only. An error shows as a prominent toast as well as
+  above Save set, and marks the amount when that is the reason. Changing an
   already chosen exercise clears amount, load, effort, note and the stopwatch, here and
   in the past-session rows; values typed before the first pick stay. Cancel closes the
   entry and shows "+ Add set", which reopens it with the previous exercise and load;
@@ -518,7 +523,10 @@ A session is logged while it happens:
 - **Timed sets.** An exercise in seconds offers an optional stopwatch in the set
   entry. Stopping it, or Save set while it runs, fills the seconds unless they were
   typed; a typed value always wins, as on test days, and clearing it hands the amount
-  back to the stopwatch. It is kept with the set being entered and runs on across a
+  back to the stopwatch. Start counts down five seconds to get into position; a tap
+  meanwhile starts at once, Resume never waits, and Save set during the countdown
+  records nothing. The screen stays on while a stopwatch runs, here and on test days,
+  where the browser allows it. It is kept with the set being entered and runs on across a
   reload.
 - **Finish session** appends `training.session-finished` now. The length is the
   time between start and finish, shown as "42 min". Finishing needs at least one
@@ -573,15 +581,26 @@ HLC wins.
 
 A set's exercise is chosen in a picker sheet instead of a dropdown. It lists only
 active exercises linked to a focus goal (full or half) that today's equipment
-allows. "Recent" leads with the last five distinct exercises trained among them. The
+allows. "Recent" leads with the exercises of this session and the two sessions before it,
+whatever the focus is, since training often rotates over three focus days (requested by
+the owner, 2026-12-27; replaces the last five that match the focus). Those of the
+earlier sessions still need today's equipment. Without a session, such as in the
+past-session form, the three latest sessions count. The
 rest appear once each, under their first full goal in the fixed test order (else
 their first half goal), with their other shown goals named compactly; within a goal,
 full links come before half, recently trained first, then by name. Without focus and
 without an equipment selection it lists every exercise this way; exercises without a
 listed goal follow under "Other exercises". A search lists only its matches: exact
 names first, then names and then words that start with it, recently trained first,
-then by name. "Show all" drops focus and equipment for that pick. A search whose
-matches the filters hide says "N matches outside your filters" with Show.
+then by name. It always looks through all exercises: matches that focus or equipment
+leave out follow under "Outside focus and today's equipment", ready to pick. Typed
+words match in any order, and one typo per word (from four letters on) is forgiven
+when nothing matches as typed; without any letter there is no search. The phone's autocorrection is off for this field.
+"Show all" drops focus and equipment for that pick. An entry shows its other goals and
+the last amount, or its unit before the first set; full and half only set the order.
+The sheet keeps its full height above the keyboard, so the search never moves
+(requested by the owner after a real training, 2026-12-27; replaces "N matches outside
+your filters" with Show).
 
 ### Exercise units
 

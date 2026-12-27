@@ -78,7 +78,7 @@ so a review does not start by recreating a state by hand.
   scenario without an account gets one. Later deploys never change or delete
   existing accounts. The page `/test-accounts/` (only on test stages, linked from
   the app list) lists the accounts and creates a fresh copy with the next number.
-  Seeding both Vigla scenarios takes about 130 ms (about 1,060 events); one copy
+  Seeding the first two Vigla scenarios takes about 130 ms (about 1,060 events); one copy
   45–65 ms, so creating on demand needs no background work.
 - **Relative times.** Scenario data is built from the current ISO week in
   Europe/Berlin, so a fresh copy shows its state on every day of that week. Data

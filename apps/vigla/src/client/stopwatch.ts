@@ -39,6 +39,20 @@ export const stopStopwatch = (stopwatch: Stopwatch, now: number): Stopwatch => (
 export const toggleStopwatch = (stopwatch: Stopwatch, now: number): Stopwatch =>
   stopwatch.running ? stopStopwatch(stopwatch, now) : { ...stopwatch, running: true, since: now };
 
+/** Time to get into position between tapping Start and the first counted second. */
+export const leadInMs = 5000;
+
+/** Start from zero after the lead-in; the start lies in the future until then. */
+export const startWithLeadIn = (now: number): Stopwatch => ({
+  running: true,
+  since: now + leadInMs,
+  accumulatedMs: 0,
+});
+
+/** What is left of the lead-in, 0 once the time counts. */
+export const leadInLeft = (stopwatch: Stopwatch, now: number) =>
+  stopwatch.running ? Math.min(leadInMs, Math.max(0, stopwatch.since - now)) : 0;
+
 /** Seconds with one decimal, as recorded. */
 export const secondsOf = (ms: number) => Math.round(ms / 100) / 10;
 

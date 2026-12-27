@@ -221,6 +221,7 @@ function AddSet(props: { sessionId: string }) {
             <SetFields
               unit={input().exerciseId ? unitOf(input().exerciseId) : null}
               value={input()}
+              exerciseId={input().exerciseId}
               amountRef={(element) => {
                 amountInput = element;
               }}
@@ -245,6 +246,7 @@ function AddSet(props: { sessionId: string }) {
       <ExercisePickerSheet
         open={picking()}
         focusTrackIds={session()?.focusTrackIds ?? []}
+        sessionId={session()?.id ?? null}
         ignoreEquipment
         onPick={(exerciseId) => {
           setPicking(false);

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import {
   missingPresetEvents,
+  openSession,
   project,
   schedule,
   testDayStart,
@@ -66,6 +67,21 @@ describe("Vigla test scenarios", () => {
     expect(state.status.kind).toBe("overdue");
     expect(state.weeks.map((week) => week.state)).toEqual(["done", "done", "missed", "open"]);
     expect(testDayStart(projection, today)).toEqual({ ok: true });
+  });
+
+  it.each(days)("running-session has a fresh session with sets on %s", (today) => {
+    // Just after midnight in Berlin (either offset), where the session began yesterday.
+    for (const now of [noon(today), Date.parse(`${today}T00:05:00+01:00`)]) {
+      const projection = seeded("running-session", now);
+      const open = openSession(projection, now);
+
+      expectComplete(projection);
+      expect(open).toMatchObject({
+        stale: false,
+        session: { focusTrackIds: ["preset:push-up-standard", "preset:max-hang"] },
+      });
+      expect(open?.sets).toHaveLength(3);
+    }
   });
 
   // Instants where the UTC date differs from the Berlin date, or the offset changes.

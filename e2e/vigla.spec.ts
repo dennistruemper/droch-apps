@@ -496,7 +496,7 @@ test("Vigla keeps a discarded session out of history after an offline set syncs"
     await other.getByRole("button", { name: "Exercise: Choose exercise" }).click();
 
     const picker = other.getByRole("dialog", { name: "Choose exercise" });
-    await picker.getByRole("button", { name: "Push-ups full · reps", exact: true }).click();
+    await picker.getByRole("button", { name: "Push-ups reps", exact: true }).click();
     await phone.setOffline(true);
     await other.getByLabel("Reps", { exact: true }).fill("8");
     await other.getByRole("button", { name: "Save set", exact: true }).click();
@@ -590,12 +590,16 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await expect(page.getByRole("heading", { name: "Today I have…" })).toBeVisible();
   await focusHang.click();
   await expect(focusHang).toHaveAttribute("aria-pressed", "true");
+  // Assistance chosen before the exercise stays when the exercise is picked.
+  await page.getByRole("button", { name: "Assistance instead of extra load" }).click();
   // The picker lists the focus goal's exercises; the exercise decides the unit.
   await page.getByRole("button", { name: "Exercise: Choose exercise" }).click();
   const picker = page.getByRole("dialog", { name: "Choose exercise" });
   await expect(picker.getByRole("heading", { name: "Max hang" })).toBeVisible();
   await expect(picker.getByRole("heading", { name: "Max push-ups" })).toHaveCount(0);
-  await picker.getByRole("button", { name: /^Scap pulls full · reps$/ }).click();
+  await picker.getByRole("button", { name: /^Scap pulls reps$/ }).click();
+  await expect(page.getByLabel("Assistance, kg")).toBeVisible();
+  await page.getByRole("button", { name: "Assistance instead of extra load" }).click();
   await page.getByLabel("Reps", { exact: true }).fill("8");
   await page.getByLabel("Extra load, kg").fill("5");
   // Effort and note wait in a fold; reps ask for the reps left, one tap each.
@@ -631,6 +635,8 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByLabel("Reps", { exact: true }).fill("15000");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByRole("alert")).toContainText("Set 2: enter reps from 0 to 10000");
+  await expect(page.locator(".toast.error.show")).toContainText("Set 2: enter reps");
+  await expect(page.getByLabel("Reps", { exact: true })).toHaveAttribute("aria-invalid", "true");
   await page.getByLabel("Reps", { exact: true }).fill("6");
   await page.getByRole("button", { name: "Save set" }).click();
   await expect(page.getByText("Set 2 saved")).toBeVisible();
@@ -654,23 +660,31 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.getByRole("button", { name: "Keep" }).click();
   await expect(page.getByLabel("Reps", { exact: true })).toHaveValue("4");
   // The picker leads with recent exercises. Changing the exercise clears everything
-  // typed for the previous one, and the amount takes the focus.
+  // typed for the previous one. A timed exercise starts with its stopwatch instead of
+  // the amount, so no phone keyboard opens.
   await page.getByRole("button", { name: "Exercise: Scap pulls" }).click();
   await expect(picker.getByRole("heading", { name: "Recent" })).toBeVisible();
-  await picker.getByRole("button", { name: /^Dead hang full · seconds$/ }).click();
+  await picker.getByRole("button", { name: /^Dead hang seconds$/ }).click();
   await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue("");
-  await expect(page.getByLabel("Seconds", { exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Start stopwatch" })).toBeFocused();
   await expect(page.getByLabel("Extra load, kg")).toHaveValue("");
   // A timed set asks for an effort word instead, with nothing chosen yet.
   const effort = page.getByRole("group", { name: "Effort" });
   await expect(effort.getByRole("button")).toHaveText(["max", "hard", "medium", "easy"]);
   await expect(effort.getByRole("button", { pressed: true })).toHaveCount(0);
-  // A timed set can use a stopwatch; stopping it fills the seconds.
+  // A number pad has no minus: a button makes the load assistance.
+  await page.getByRole("button", { name: "Assistance instead of extra load" }).click();
+  await page.getByLabel("Assistance, kg").fill("10");
+  // A timed set can use a stopwatch, with a few seconds to get into position; stopping
+  // it fills the seconds.
   await page.getByRole("button", { name: "Start stopwatch" }).click();
+  await expect(page.getByRole("timer", { name: "Set stopwatch" })).toHaveText(/^Starts in \d$/);
+  await page.getByRole("button", { name: "Start now stopwatch" }).click();
   await expect(page.getByRole("timer", { name: "Set stopwatch" })).not.toHaveText("00:00.0");
   await page.getByRole("button", { name: "Stop stopwatch" }).click();
   await expect(page.getByLabel("Seconds", { exact: true })).toHaveValue(/^\d+(\.\d)?$/);
   await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByText(/^Discard this set \(Dead hang, .* s, -10 kg\)/)).toBeVisible();
   await page.getByRole("button", { name: "Discard set", exact: true }).click();
   // A saved set can still be corrected.
   await page.getByRole("button", { name: /^2\. Scap pulls/ }).click();
@@ -733,7 +747,7 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await picker.getByLabel("Search").fill("push");
   await expect(picker.locator(".ex-row b").first()).toHaveText(/^Push/);
   await expect(picker.locator(".ex-row b").last()).not.toHaveText(/^Push/);
-  await picker.getByRole("button", { name: /^Push-ups Push-ups · reps$/ }).click();
+  await picker.getByRole("button", { name: /^Push-ups reps$/ }).click();
   await page.getByLabel("Reps", { exact: true }).fill("20");
   await page.getByText("More · reps left, note").click();
   await repsLeft.getByRole("button", { name: "0", exact: true }).click();
@@ -802,7 +816,11 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
 
   // A new cadence applies from this week on and counts from the counted test week.
   await page.getByRole("link", { name: "Manage" }).click();
-  await page.getByRole("combobox", { name: "Test week every" }).selectOption("6");
+  const cadence = page.getByRole("combobox", { name: "Test week every" });
+  await cadence.focus();
+  await expect(cadence).not.toHaveCSS("box-shadow", "none");
+  await expect(cadence).toHaveCSS("padding-right", "32px");
+  await cadence.selectOption("6");
   await page.getByRole("button", { name: "Save cadence" }).click();
   await expect(page.getByText("Test cadence saved")).toBeVisible();
   await page.getByRole("link", { name: "Today" }).click();
@@ -1034,9 +1052,19 @@ test("Vigla adds custom goals, filters exercises by today's equipment and tests 
     // Box L-sit needs a box, which Park lacks.
     await expect(picker.getByText("No exercise fits.")).toBeVisible();
     await picker.getByLabel("Search").fill("box l");
-    await expect(picker.getByText("1 match outside your filters")).toBeVisible();
-    await picker.getByRole("button", { name: "Show", exact: true }).click();
-    await picker.getByRole("button", { name: /^Box L-sit L-sit · seconds$/ }).click();
+    // A search finds it anyway, apart from what fits.
+    await expect(
+      picker.getByRole("heading", { name: "Outside focus and today's equipment" }),
+    ).toBeVisible();
+    // The sheet keeps its height, so the search stays at the top with a single match.
+    const search = picker.getByLabel("Search");
+
+    // iOS zooms into a focused field with smaller text.
+    await expect(search).toHaveCSS("font-size", "16px");
+    const sheetTop = (await picker.boundingBox())!.y;
+
+    expect(sheetTop).toBeLessThan(100);
+    await picker.getByRole("button", { name: /^Box L-sit seconds$/ }).click();
     await expect(page.getByLabel("Seconds", { exact: true })).toBeVisible();
     await page.getByLabel("Seconds", { exact: true }).fill("12");
     await expectNoHorizontalScroll(page);

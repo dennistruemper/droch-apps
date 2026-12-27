@@ -113,6 +113,32 @@
   min-height: 44px;
 }
 
+/* The border draws the outline, so fields line up with labels and buttons. */
+.vigla input:not([type="checkbox"], [type="radio"], [type="range"]),
+.vigla select {
+  padding-inline: calc(var(--space-md) - var(--border-width));
+  border: var(--border-width) solid var(--color-fg);
+  box-shadow: none;
+}
+
+/* Room for the chevron, and the focus ring the rule above would remove. */
+.vigla select {
+  padding-inline-end: var(--space-xl);
+}
+
+.vigla select:focus {
+  box-shadow: inset 0 0 0 2px var(--color-fg);
+}
+
+.vigla input[aria-invalid="true"] {
+  border: 3px solid var(--color-fg);
+}
+
+/* A hint must not look like a value. */
+.vigla input::placeholder {
+  font-weight: 400;
+}
+
 .vigla [role="button"] {
   text-align: center;
   text-decoration: none;
@@ -311,7 +337,7 @@
 /* Below the top bar, clear of the tabs and the test-day actions. */
 .vigla .toast {
   position: fixed;
-  top: calc(env(safe-area-inset-top) + 72px);
+  top: calc(var(--visible-top, 0px) + env(safe-area-inset-top) + 72px);
   right: var(--space-md);
   left: var(--space-md);
   z-index: 20;
@@ -334,6 +360,18 @@
 .vigla .toast.show {
   opacity: 1;
   transform: none;
+}
+
+/* Something was not saved: larger, framed and marked. */
+.vigla .toast.error {
+  padding: var(--space-md);
+  outline: 3px solid var(--color-bg);
+  box-shadow: 0 0 0 6px var(--color-fg);
+  font-size: var(--font-size-base);
+}
+
+.vigla .toast.error::before {
+  content: "✕ ";
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1173,7 +1211,38 @@
   gap: var(--space-sm);
 }
 
+/* The sign of the load next to its number. */
+.vigla .load {
+  display: flex;
+  gap: var(--space-xs);
+}
+
+.vigla .load input {
+  font-weight: 600;
+}
+
+.vigla .load button {
+  flex: none;
+  width: 44px;
+  padding: 0;
+  font-size: var(--font-size-lg);
+}
+
+.vigla .rest {
+  margin-left: auto;
+  font-size: var(--font-size-sm);
+}
+
+/* What stopped Save set, right above it; framed, since a filled box looks like a button. */
+.vigla .set > p[role="alert"] {
+  padding: var(--space-sm) var(--space-md);
+  border: 3px solid var(--color-fg);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-base);
+}
+
 .vigla .set .hd {
+  gap: var(--space-sm);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1182,6 +1251,7 @@
 /* The exercise of a set: opens the picker sheet. */
 .vigla button.pick {
   justify-content: space-between;
+  padding-inline: var(--space-md);
   font-weight: 600;
   text-align: left;
 }
@@ -1281,6 +1351,12 @@
   font-size: var(--font-size-sm);
   font-weight: 600;
   cursor: pointer;
+}
+
+/* The fold itself is padded; Drochsign would indent its content a second time. */
+.vigla details.fold > summary,
+.vigla details.fold > :not(summary) {
+  padding-inline: 0;
 }
 
 .vigla details.fold > summary::before {
@@ -1389,7 +1465,8 @@
   inset: auto 0 0;
   width: 100%;
   max-width: 40rem;
-  max-height: 88dvh;
+  bottom: var(--keyboard, 0px);
+  max-height: calc(88dvh - var(--keyboard, 0px));
   margin: 0 auto;
   overflow: auto;
   padding: var(--space-md) var(--space-md) calc(var(--space-lg) + env(safe-area-inset-bottom));
@@ -1402,6 +1479,29 @@
 
 .vigla dialog.sheet::backdrop {
   background: rgb(0 0 0 / 45%);
+}
+
+.vigla dialog.sheet.tall {
+  /* Fill the gap beside the keyboard's rounded corners. */
+  box-shadow: 0 3rem 0 var(--color-bg);
+  height: calc(88dvh - var(--keyboard, 0px));
+}
+
+.vigla dialog.sheet.tall .sheet-head {
+  margin-bottom: var(--space-sm);
+}
+
+/* The heading takes the focus of an opened sheet; it is not a control. */
+.vigla dialog.sheet h3:focus {
+  outline: none;
+}
+
+/* Search stays in reach while the list scrolls under it. */
+.vigla dialog.sheet input[type="search"] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-bg);
 }
 
 .vigla dialog.sheet .grab {
@@ -1446,7 +1546,7 @@
 /* --- Sheet header: title and an always visible Close --- */
 .vigla .sheet-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-sm);
 }
@@ -1463,6 +1563,7 @@
 .vigla button:disabled,
 .vigla [role="button"][aria-disabled="true"] {
   border-color: color-mix(in srgb, var(--color-fg) 35%, var(--color-bg)) !important;
+  border-style: solid !important;
   background: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg));
   color: color-mix(in srgb, var(--color-fg) 55%, var(--color-bg));
   box-shadow: none;

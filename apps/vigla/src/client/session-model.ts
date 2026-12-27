@@ -9,7 +9,9 @@ import {
 import { setEvents, withExercise, type SetInput } from "./set-events.ts";
 import {
   idleStopwatch,
+  leadInLeft,
   secondsOf,
+  startWithLeadIn,
   stopStopwatch,
   stopwatchSchema,
   toggleStopwatch,
@@ -96,7 +98,7 @@ export type Model = {
   } | null;
   nextRequestId: number;
   /** Shown in the set entry, or next to Finish and Discard. */
-  error: { at: "entry" | "end"; text: string } | null;
+  error: { at: "entry" | "end"; text: string; field?: "amount" } | null;
 };
 
 export type Field = "amount" | "load" | "rpe" | "note";
@@ -141,11 +143,13 @@ export type Command =
   | { kind: "persist-draft"; sessionId: string; draft: StoredEntry | null }
   | { kind: "append"; requestId: number; drafts: EventDraft[] }
   | { kind: "announce"; text: string }
+  /** An error to show where it cannot be missed; the text stays next to its input too. */
+  | { kind: "announce-error"; text: string }
   /**
-   * Put the cursor in the amount field. Executed synchronously in the tap that caused
-   * it, so a phone keyboard opens.
+   * Go to what the next set starts with: the amount field, or the stopwatch of a timed
+   * exercise. Executed synchronously in the tap that caused it, so a phone keyboard opens.
    */
-  | { kind: "focus-amount" }
+  | { kind: "focus-entry" }
   /** The session ended; the screen goes back to Training. */
   | { kind: "leave" };
 
@@ -353,6 +357,9 @@ export const minutesText = (minutes: number) => `${minutes} min`;
 /** The entry with a running stopwatch stopped and its reading in an untyped amount. */
 function stopped(entry: Entry, now: number): Entry {
   if (!entry.stopwatch.running) return entry;
+
+  // Stopped before the first counted second: nothing was timed.
+  if (leadInLeft(entry.stopwatch, now)) return { ...entry, stopwatch: idleStopwatch };
   const stopwatch = stopStopwatch(entry.stopwatch, now);
 
   return {
@@ -392,9 +399,19 @@ export function update(model: Model, message: Message): Transition {
 function step(model: Model, message: Message): Transition {
   const unchanged: Transition = { model, commands: [] };
 
-  const fail = (at: "entry" | "end", text: string, patch: Partial<Model> = {}): Transition => ({
-    model: { ...model, ...patch, error: { at, text } },
-    commands: [],
+  const fail = (at: "entry" | "end", text: string): Transition => ({
+    model: { ...model, error: { at, text } },
+    commands: [{ kind: "announce-error", text }],
+  });
+
+  /** Save set refused the entry; the error names the field to mark, if it is one. */
+  const refuse = (
+    at: "entry" | "end",
+    entry: Entry,
+    { error: text, field }: { error: string; field?: "amount" },
+  ): Transition => ({
+    model: { ...model, entry, error: { at, text, ...(field ? { field } : {}) } },
+    commands: [{ kind: "announce-error", text }],
   });
 
   const append = (
@@ -498,7 +515,7 @@ function step(model: Model, message: Message): Transition {
       // A new set starts with the previous set's exercise and load.
       return {
         model: { ...model, entry: nextEntry(session.sets), error: null },
-        commands: [{ kind: "focus-amount" }],
+        commands: [{ kind: "focus-entry" }],
       };
     }
 
@@ -521,7 +538,7 @@ function step(model: Model, message: Message): Transition {
               },
           error: null,
         },
-        commands: [{ kind: "focus-amount" }],
+        commands: [{ kind: "focus-entry" }],
       };
     }
 
@@ -533,14 +550,22 @@ function step(model: Model, message: Message): Transition {
         amountTyped: message.field === "amount" ? !!message.text.trim() : entry.amountTyped,
       }));
     case "stopwatch-toggle":
-      return editEntry((entry) =>
-        entry.stopwatch.running
-          ? stopped(entry, message.now)
-          : {
-              ...entry,
-              stopwatch: toggleStopwatch(entry.stopwatch, message.now),
-            },
-      );
+      return editEntry((entry) => {
+        const { stopwatch } = entry;
+
+        // A second tap during the lead-in starts counting at once.
+        if (leadInLeft(stopwatch, message.now))
+          return { ...entry, stopwatch: { ...stopwatch, since: message.now } };
+
+        if (stopwatch.running) return stopped(entry, message.now);
+
+        return {
+          ...entry,
+          stopwatch: stopwatch.accumulatedMs
+            ? toggleStopwatch(stopwatch, message.now)
+            : startWithLeadIn(message.now),
+        };
+      });
     case "stopwatch-reset":
       return editEntry((entry) => ({
         ...entry,
@@ -580,7 +605,7 @@ function step(model: Model, message: Message): Transition {
         return fail("entry", `Save set ${model.submitted.number} again or discard it first.`);
       const { entry, number, checked } = checkedSet(message, session);
 
-      if (!checked.ok) return fail("entry", checked.error, { entry });
+      if (!checked.ok) return refuse("entry", entry, checked);
 
       // The next set opens at once with the same exercise and load, so the amount
       // field keeps focus (and a phone its keyboard) while the set is stored. The
@@ -592,7 +617,7 @@ function step(model: Model, message: Message): Transition {
 
       return {
         ...saving,
-        commands: [...saving.commands, { kind: "focus-amount" }],
+        commands: [...saving.commands, { kind: "focus-entry" }],
       };
     }
 
@@ -663,7 +688,7 @@ function step(model: Model, message: Message): Transition {
       if (!session.stale && model.confirm !== "finish") return unchanged;
       const { entry, number, checked } = checkedSet(message, session);
 
-      if (!checked.ok) return fail("end", checked.error, { entry });
+      if (!checked.ok) return refuse("end", entry, checked);
 
       // A stale session ends where it was left: at its last set, or its start.
       const left = session.stale ? (session.sets.at(-1)?.loggedAt ?? session.startedAt) : null;
@@ -710,6 +735,7 @@ function step(model: Model, message: Message): Transition {
       const pending = model.pending;
 
       if (pending?.requestId !== message.requestId) return unchanged;
+      const commands: Command[] = [{ kind: "announce-error", text: message.error }];
       const sent = pending.action === "save-set" ? model.submitted : null;
 
       // Nothing typed for the next set yet: the set that failed comes back into the
@@ -723,7 +749,7 @@ function step(model: Model, message: Message): Transition {
             submitted: null,
             error: { at: "entry", text: message.error },
           },
-          commands: [],
+          commands,
         };
 
       if (sent)
@@ -733,7 +759,7 @@ function step(model: Model, message: Message): Transition {
             pending: null,
             submitted: { ...sent, status: { kind: "failed", error: message.error } },
           },
-          commands: [],
+          commands,
         };
 
       return {
@@ -742,7 +768,7 @@ function step(model: Model, message: Message): Transition {
           pending: null,
           error: { at: pending.action === "save-set" ? "entry" : "end", text: message.error },
         },
-        commands: [],
+        commands,
       };
     }
   }

@@ -10,6 +10,7 @@ import {
 } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 import {
+  lastSets,
   localDate,
   minutesBetween,
   openSession,
@@ -22,7 +23,7 @@ import { ViglaContext } from "./context.ts";
 import { Screen } from "./chrome.tsx";
 import { TodayEquipment, TodayEquipmentText } from "./equipment.tsx";
 import { appendErrorText } from "./save-model.ts";
-import { clockTime, longDay, setDetails } from "./format.ts";
+import { clockTime, loadText, longDay, restText, setAmountText, setDetails } from "./format.ts";
 import { ExercisePickerSheet, SetFields, SetSheet } from "./exercise-picker.tsx";
 import { draftStorage } from "./drafts.ts";
 import { effortText, typedRpe } from "./effort.ts";
@@ -95,6 +96,7 @@ export function LiveSession() {
   const [editing, setEditing] = createSignal<string | null>(null);
   const drafts = draftStorage(vigla.user.id, "session");
   let amountInput: HTMLInputElement | undefined;
+  let startButton: HTMLButtonElement | undefined;
   let current = init(null);
   let disposed = false;
 
@@ -144,11 +146,17 @@ export function LiveSession() {
       case "announce":
         vigla.toast(command.text);
         break;
-      case "focus-amount":
+      case "announce-error":
+        vigla.toast(command.text, "error");
+        break;
+      case "focus-entry":
         // Render now and focus inside the tap, so a phone opens its keyboard; focusing
-        // later, after the tap, would leave the keyboard closed on iOS.
+        // later, after the tap, would leave the keyboard closed on iOS. A timed set
+        // starts with its stopwatch, which needs no keyboard.
         flush();
-        amountInput?.focus();
+
+        if (entryUnit() === "seconds") startButton?.focus();
+        else amountInput?.focus();
         break;
       case "leave":
         navigate("/vigla/training");
@@ -206,6 +214,17 @@ export function LiveSession() {
     const exerciseId = current.entry?.input.exerciseId;
 
     return exerciseId ? unitOf(exerciseId) : null;
+  };
+
+  /** "last 45 s · +5 kg", what to compare the set being entered with. */
+  const latest = createMemo(() => lastSets(vigla.projection()));
+
+  const lastText = () => {
+    const last = latest().get(entry()?.input.exerciseId ?? "");
+
+    return last
+      ? `last ${setAmountText(last)}${last.loadKg === null ? "" : ` · ${loadText(last.loadKg)}`}`
+      : "";
   };
 
   const exerciseName = (exerciseId: string) =>
@@ -422,6 +441,9 @@ export function LiveSession() {
                       <h2 class="sec-h">
                         Set {running().sets.length + (model().submitted ? 2 : 1)}
                       </h2>
+                      <Show when={!draft().stopwatch.running && running().sets.at(-1)}>
+                        {(last) => <RestTime since={last().loggedAt} />}
+                      </Show>
                       <Show when={running().sets.length && model().confirm !== "cancel-set"}>
                         <button
                           type="button"
@@ -467,13 +489,17 @@ export function LiveSession() {
                           : "Choose exercise"}
                       </span>
                       <Show when={draft().input.exerciseId}>
-                        <small aria-hidden="true">Change</small>
+                        <Show when={lastText()} fallback={<small aria-hidden="true">Change</small>}>
+                          <small>{lastText()}</small>
+                        </Show>
                       </Show>
                     </button>
                     <SetFields
                       unit={draft().input.exerciseId ? unitOf(draft().input.exerciseId) : null}
                       value={draft().input}
                       entryKey={running().sets.length}
+                      exerciseId={draft().input.exerciseId}
+                      amountInvalid={model().error?.field === "amount"}
                       amountRef={(element) => {
                         amountInput = element;
                       }}
@@ -493,6 +519,9 @@ export function LiveSession() {
                               now: Date.now(),
                             })
                           }
+                          startRef={(element) => {
+                            startButton = element;
+                          }}
                           onReset={() => dispatch({ kind: "stopwatch-reset" })}
                         />
                       </Show>
@@ -627,6 +656,7 @@ export function LiveSession() {
       <ExercisePickerSheet
         open={picking()}
         focusTrackIds={focus()}
+        sessionId={open()?.session.id ?? null}
         onPick={(exerciseId) => {
           // Close the sheet first, so the amount field can take focus within this tap.
           setPicking(false);
@@ -637,6 +667,25 @@ export function LiveSession() {
       />
       <SetSheet setId={editing()} onClose={() => setEditing(null)} />
     </Screen>
+  );
+}
+
+/** The time since the last set, for up to an hour. */
+function RestTime(props: { since: string }) {
+  const [now, setNow] = createSignal(Date.now());
+
+  onSettled(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+
+    return () => clearInterval(timer);
+  });
+
+  const rest = () => now() - Date.parse(props.since);
+
+  return (
+    <Show when={rest() < 3600000}>
+      <span class="rest num">Rest {restText(rest())}</span>
+    </Show>
   );
 }
 

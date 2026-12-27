@@ -1,9 +1,11 @@
 import { createEffect, createSignal, Show } from "solid-js";
-import { clockText, stopwatchMs, type Stopwatch } from "./stopwatch.ts";
+import { clockText, leadInLeft, stopwatchMs, type Stopwatch } from "./stopwatch.ts";
+import { useWakeLock } from "./wake-lock.ts";
 
 /**
  * An optional stopwatch for a timed set. Stopping it fills the seconds unless they
- * were typed; a typed value wins, as on test days.
+ * were typed; a typed value wins, as on test days. Start first counts down, so there
+ * is time to get into position; the screen stays on until Stop.
  */
 export function SetStopwatch(props: {
   stopwatch: Stopwatch;
@@ -11,6 +13,8 @@ export function SetStopwatch(props: {
   disabled?: boolean;
   onToggle: () => void;
   onReset: () => void;
+  /** Lets the screen go to Start for the next set. */
+  startRef?: (element: HTMLButtonElement) => void;
 }) {
   const [now, setNow] = createSignal(Date.now());
 
@@ -26,21 +30,31 @@ export function SetStopwatch(props: {
     },
   );
 
+  useWakeLock(() => props.stopwatch.running);
+
+  const leadIn = () => leadInLeft(props.stopwatch, now());
   const elapsed = () => stopwatchMs(props.stopwatch, now());
 
   return (
     <div class="set-watch">
       <div class="row">
         <b class="num grow" role="timer" aria-label="Set stopwatch">
-          {clockText(elapsed())}
+          {leadIn() ? `Starts in ${Math.ceil(leadIn() / 1000)}` : clockText(elapsed())}
         </b>
         <button
           type="button"
           class="compact"
+          ref={(element) => props.startRef?.(element)}
           disabled={props.disabled}
           onClick={() => props.onToggle()}
         >
-          {props.stopwatch.running ? "Stop" : elapsed() ? "Resume" : "Start"}
+          {leadIn()
+            ? "Start now"
+            : props.stopwatch.running
+              ? "Stop"
+              : elapsed()
+                ? "Resume"
+                : "Start"}
           <span class="visually-hidden"> stopwatch</span>
         </button>
         <button

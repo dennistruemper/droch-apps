@@ -208,7 +208,7 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(picker.filtered).toBe(false);
+    expect(picker).toMatchObject({ byFocus: false, byEquipment: false });
     expect(picker.hidden).toBe(0);
     expect(picker.groups.map((group) => group.trackId)).toEqual(project(base).trackOrder);
     // No exercise repeats, even one that pays onto three goals.
@@ -250,7 +250,7 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(picker.filtered).toBe(true);
+    expect(picker).toMatchObject({ byFocus: true, byEquipment: true });
     expect(names(picker)).toEqual([
       ["recent", ["Flexed-arm hang (-)"]],
       [
@@ -275,43 +275,68 @@ describe("exercise picker", () => {
       query: "",
     });
 
-    expect(all.filtered).toBe(false);
+    expect(all).toMatchObject({ byFocus: false, byEquipment: false });
     expect(all.groups[0]).toMatchObject({ kind: "recent" });
     expect(new Set(listedIds(all)).size).toBe(exercisePresets.length);
     expect(listedIds(all)).toHaveLength(exercisePresets.length);
   });
 
-  it("keeps at most five recent exercises, most recent first", () => {
-    const trained = [
-      "preset:exercise-dead-hang",
-      "preset:exercise-pull-ups",
-      "preset:exercise-chin-ups",
-      "preset:exercise-cossack-squat",
-      "preset:exercise-negative-pull-ups",
-      "preset:exercise-flexed-arm-hang",
-    ];
+  it("shows this session's exercises and those of the two before as recent, whatever the focus", () => {
+    const bar = "preset:exercise-dead-hang";
+    const horse = "preset:exercise-horse-stance-hold";
+    const towel = "preset:exercise-towel-hang";
+    const squats = "preset:exercise-bodyweight-squats";
 
     const projection = project([
       ...base,
-      ...phone([started("s0")], "2026-12-01T17:00:00+01:00"),
-      ...trained.flatMap((exerciseId, index) =>
-        phone([set(`set-${index}`, "s0", exerciseId)], `2026-12-0${index + 1}T18:00:00+01:00`),
+      ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
+      ...phone([started("a"), set("a1", "a", squats), finished("a")], "2026-12-03T18:00:00+01:00"),
+      ...phone(
+        [started("b"), set("b1", "b", horse), set("b2", "b", towel), finished("b")],
+        "2026-12-05T18:00:00+01:00",
       ),
+      // Without a set left, a session does not use up one of the two.
+      ...phone([started("empty"), finished("empty")], "2026-12-06T18:00:00+01:00"),
+      ...phone([started("c"), set("c1", "c", pushUps), finished("c")], "2026-12-07T18:00:00+01:00"),
+      ...phone([started("now", [hang])], "2026-12-08T18:00:00+01:00"),
+      ...phone([set("n1", "now", bar)], "2026-12-08T18:05:00+01:00"),
     ]);
 
-    const picker = exercisePicker(projection, {
+    const recent = (sessionId?: string) => {
+      const picker = exercisePicker(projection, {
+        today,
+        focusTrackIds: [hang],
+        showAll: false,
+        query: "",
+        ...(sessionId ? { sessionId } : {}),
+      });
+
+      // Shown as recent, an exercise is neither listed again nor counted as hidden.
+      expect(new Set(listedIds(picker)).size).toBe(listedIds(picker).length);
+      expect(picker.hidden).toBe(exercisePresets.length - listedIds(picker).length);
+
+      return picker.groups[0]?.entries.map((entry) => entry.exercise.id);
+    };
+
+    // The squats are three sessions back; the towel is not among today's equipment.
+    expect(recent("now")).toEqual([bar, pushUps, horse]);
+    // An earlier session looks back from itself and always keeps its own exercises.
+    expect(new Set(recent("b"))).toEqual(new Set([horse, towel, squats]));
+    // Without a session, the three latest count.
+    expect(recent()).toEqual([bar, pushUps, horse]);
+
+    const search = exercisePicker(projection, {
       today,
-      focusTrackIds: [],
+      focusTrackIds: [hang],
       showAll: false,
-      query: "",
+      query: "horse",
+      sessionId: "now",
     });
 
-    expect(picker.groups[0]?.entries.map((entry) => entry.exercise.id)).toEqual(
-      trained.slice(1).reverse(),
-    );
+    expect(names(search)).toEqual([["matches", ["Horse stance hold (-)"]]]);
   });
 
-  it("ranks exact and prefix name matches first and counts matches the filters hide", () => {
+  it("searches every exercise, ranks name matches first and keeps those outside the filters apart", () => {
     const projection = project([
       ...base,
       ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
@@ -343,14 +368,27 @@ describe("exercise picker", () => {
     expect(search("pull-ups").groups[0]?.entries[0]?.exercise.name).toBe("Pull-ups");
     expect(search("pull").groups[0]?.entries[0]?.otherTrackIds).toEqual([pullUps]);
 
-    // Push-up variants pay onto another goal: no match here, but some outside the filters.
-    expect(search("push-ups", [hang]).groups).toEqual([]);
-    expect(search("push-ups", [hang]).hiddenMatches).toBeGreaterThan(0);
+    // Push-up variants pay onto another goal: they follow as matches outside the filters.
+    expect(search("push-ups", [hang]).groups.map((group) => group.kind)).toEqual(["outside"]);
+    expect(search("push-ups", [hang]).groups[0]?.entries[0]?.exercise.name).toBe("Push-ups");
     // A towel hang needs a towel, which today's selection lacks.
-    expect(search("towel", [hang]).hiddenMatches).toBe(1);
-    expect(search("towel", [hang], true).hiddenMatches).toBe(0);
+    expect(names(search("towel", [hang]))).toEqual([["outside", ["Towel hang (-)"]]]);
     expect(names(search("towel", [hang], true))).toEqual([["matches", ["Towel hang (-)"]]]);
-    expect(search("", [hang]).hiddenMatches).toBe(0);
+    expect(names(search("hang", [hang])).map(([kind]) => kind)).toEqual(["matches", "outside"]);
+
+    // Words match in any order; one typo is forgiven only when nothing matches as typed.
+    const horse = [["outside", ["Horse stance hold (-)"]]];
+
+    for (const typed of ["horse", "stance horse", "hore", "hores", "horze stan", "Horse "])
+      expect(names(search(typed, [hang]))).toEqual(horse);
+    expect(names(search("horäse", [hang]))).toEqual(horse);
+
+    // Without a letter there is no search.
+    for (const typed of ["-", " (", "12"])
+      expect(names(search(typed, [hang]))).toEqual(names(search("", [hang])));
+    expect(search("hxxse", [hang]).groups).toEqual([]);
+    expect(search("xyz").groups).toEqual([]);
+    expect(search("pull").groups[0]?.entries[1]?.lastSet?.id).toBe("x");
 
     // A past session lists everything without the equipment of today.
     const backfill = exercisePicker(projection, {
@@ -361,7 +399,7 @@ describe("exercise picker", () => {
       ignoreEquipment: true,
     });
 
-    expect(backfill.filtered).toBe(false);
+    expect(backfill).toMatchObject({ byFocus: false, byEquipment: false });
     expect(backfill.hidden).toBe(0);
   });
 
