@@ -220,6 +220,10 @@ export const payloadSchemas = {
     everyWeeks: between(integerSchema, cadenceWeeks.min, cadenceWeeks.max),
     anchorWeek: mondaySchema,
   }),
+  /** The weekly email, off until switched on. The unsubscribe link writes one on the server. */
+  "mail.weekly-set": v.strictObject({ enabled: v.boolean() }),
+  /** Asks the server to send last week's email now; it changes nothing in the projection. */
+  "mail.last-week-requested": v.strictObject({}),
   "test.day-started": v.strictObject({
     testDayId: idSchema,
     plannedTrackIds: trackIds,

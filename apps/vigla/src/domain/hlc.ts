@@ -10,6 +10,9 @@ const maxCounter = 9999;
 /** The suffix namespace for recovered events, which did not come from a new device. */
 export const recoveryDevicePrefix = "recovered";
 
+/** The suffix namespace for events the server writes, such as an unsubscribe. */
+export const serverDevicePrefix = "server";
+
 export const deviceIdSchema = v.pipe(v.string(), v.regex(/^[a-z0-9]{8,32}$/u));
 
 /**

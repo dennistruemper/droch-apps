@@ -8,13 +8,13 @@ review changed in [reviews](reviews.md).
 
 `@repo/vigla` exports `./contracts`, `./domain` and `./server`.
 
-| Folder           | Contents                                                                                                                                                                                                                                                           |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                                                 |
-| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                                                 |
-| `src/server/`    | `schema.ts` (events and server log tables), `store.ts` (push, pull, log ID, erase), `seed.ts` ([test scenarios](../../../docs/architecture.md#test-accounts) `test-week`, `overdue` and `running-session`, pushed through the store), `index.ts` (`createRoutes`). |
-| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules).                                  |
-| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                                                  |
+| Folder           | Contents                                                                                                                                                                                                                                                                                         |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/domain/`    | Pure, browser-safe code: `hlc.ts`, `envelope.ts`, `events.ts` (catalogue, payload schemas, upcasters, `stampEvents`), `projection.ts`, `presets.ts`, `progress.ts`, `equipment.ts`, `training.ts`.                                                                                               |
+| `src/contracts/` | `appDefinition` (with `serviceWorker`), sync limits, request and response schemas.                                                                                                                                                                                                               |
+| `src/server/`    | `schema.ts` (events, server log and weekly email tables), `store.ts` (push, pull, log ID, erase), `seed.ts` ([test scenarios](../../../docs/architecture.md#test-accounts) `test-week`, `overdue`, `running-session` and `weekly-email`, pushed through the store), `index.ts` (`createRoutes`). |
+| `src/client/`    | IndexedDB store, sync model and adapter, test-day model, form models and event builders, chart geometry, screens, `vigla.css`, `sw.ts` with its pure `sw-routes.ts`, and `register-sw.ts`. See [client modules](#client-modules).                                                                |
+| `public/`        | `manifest.webmanifest` and icons.                                                                                                                                                                                                                                                                |
 
 The account flow comes from `@repo/shared/account`. Vigla passes its texts, a
 cached user and a `rememberUser` callback; `last-user.ts` stores the last user with
@@ -76,6 +76,9 @@ removed. Payload schemas live in `src/domain/events.ts`, one entry per
   `exercise.contribution-removed`, last edit wins per `(exerciseId, trackId)`
 - `schedule.test-cadence-set {everyWeeks, anchorWeek}` (4–10 weeks; the anchor is a
   Monday and a due week of the new grid, which applies from the event's week on)
+
+- `mail.weekly-set {enabled}` (weekly email, off without an event)
+- `mail.last-week-requested {}` (asks the server for one email; the projection ignores it)
 
 **Testing:**
 
@@ -219,6 +222,17 @@ replay on startup is therefore fine.
   carries the `logId` and is validated before sending.
 - The route calls the shared `renewSession`. When the shared auth service extends
   the session, the cookie is set again.
+- `weekly-mail.ts` sends the [weekly email](decisions.md#weekly-email). A worker checks
+  every minute; from Monday 08:00 Berlin time it projects the events of every user
+  whose last `mail.weekly-set` switched it on before then, builds `weeklyReport`
+  (pure, in the domain) and renders it in `weekly-mail-content.ts` as HTML and text.
+  A `mail.last-week-requested` event wakes the worker at once.
+  `weekly_mails` holds one row per user and Monday or request. Each attempt is recorded before it is
+  made, with the time of the next one (5 minutes, doubling up to 4 hours, 8 attempts),
+  so a restart neither skips nor repeats a sent email. Only a crash between Mailtrap's
+  acceptance and the final write can repeat one.
+- `GET` and `POST /api/vigla/weekly-email/unsubscribe` are authorized by an HMAC of the
+  user ID, not by a session or Origin, so mail apps can use one-click unsubscribe.
 - `erase(userId)` deletes a user's rows. No HTTP route exposes it yet.
 
 ## Client

@@ -87,6 +87,8 @@ const accepted: [EventType, unknown, unknown?][] = [
   ["equipment.today-set", { equipmentIds: [], floorOnly: true }],
   ["schedule.test-cadence-set", { everyWeeks: 4, anchorWeek: "2026-12-07" }],
   ["schedule.test-cadence-set", { everyWeeks: 10, anchorWeek: "2024-01-01" }],
+  ["mail.weekly-set", { enabled: true }],
+  ["mail.last-week-requested", {}],
   ["test.day-started", { testDayId: "d", plannedTrackIds: [] }],
   [
     "test.result-recorded",

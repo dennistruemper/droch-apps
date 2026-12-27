@@ -748,11 +748,43 @@ drift more reliably than a comment.
 
 ### Privacy
 
-Fitness results may count as health data. No third parties and no analytics. Each
+Fitness results may count as health data. No analytics, and no third parties except
+Mailtrap for users who switch on the [weekly email](#weekly-email). Each
 user's data is isolated by `actorId` on the server and by database name on the
 client. The server is the backup; erasing a user deletes their rows. Free-text notes
 are limited to 1000 characters. Same-origin sibling apps could technically read
 Vigla's IndexedDB and caches; this is the accepted shared-origin trade-off.
+
+### Weekly email
+
+The owner chose the content from examples and wanted a switch in the user settings.
+
+- **Opt-in.** "Weekly email" in Manage › Account is off by default. The choice is the
+  event `mail.weekly-set {enabled}`, so it works offline and syncs like other changes.
+- **When.** Monday 08:00 Europe/Berlin for everyone, also after a week without
+  training. Someone who switches it on after 08:00 gets the first one next Monday.
+  After an outage of more than 48 hours that week's email is dropped, because "last
+  week" would mislead.
+- **Last week's email on request.** Switching it on asks whether to send last week's
+  email now. **Send now** writes `mail.last-week-requested`; the server sends it when
+  the event arrives, at most ten a day per user. It also counts as that week's Monday
+  email, so asking on Monday at 07:00 does not bring the same email again at 08:00.
+- **Content.** The test week status; last week's sessions, sets and time next to the
+  week before; sets per goal for last week, the week before and the average of the
+  last two periods between test weeks (8 weeks at the default cadence, fewer while
+  there is less history). A goal without sets last week names when it was last
+  trained. Start, latest and target per goal follow only after a week with a counted
+  test day. No single sessions, best sets, changes or target dates.
+- **Mean, not median:** the median of a goal trained every few weeks is 0.
+- **Unsubscribe.** Every email has a signed link that works without signing in.
+  Opening it only asks, because link scanners open links; the post writes a
+  `mail.weekly-set` event with a server device ID and the user's `actorId`. This is
+  the one Vigla route besides sync; it carries no domain data.
+- **Mailtrap** receives the training numbers in the email. The owner accepted this;
+  only users who switch the email on are affected, and the privacy policy says so.
+
+The test-day summary shows start and target for the same reason the email does: they
+matter right after a test, not every week.
 
 ### Accepted risks
 

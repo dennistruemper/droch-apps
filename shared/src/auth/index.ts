@@ -307,6 +307,24 @@ export function createAuthService(options: {
         return account;
       });
     },
+    /**
+     * Test stages only: give a test account a real address, so its mail is delivered.
+     * False when the address already has an account.
+     */
+    readdressTestAccount(id: string, email: string): boolean {
+      if (!options.testMode) throw new Error("Test accounts exist only in test mode");
+
+      return db.transaction(() => {
+        if (db.select().from(users).where(eq(users.email, email)).get()) return false;
+
+        db.update(users)
+          .set({ email })
+          .where(and(eq(users.id, id), like(users.email, `%@${testAccountDomain}`)))
+          .run();
+
+        return true;
+      });
+    },
     /** Test stages only: remove a test account, for example after its seed failed. */
     deleteTestAccount(id: string) {
       if (!options.testMode) throw new Error("Test accounts exist only in test mode");

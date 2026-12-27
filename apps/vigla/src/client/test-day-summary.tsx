@@ -1,6 +1,12 @@
 import { createMemo, For, Show, useContext } from "solid-js";
 import { useNavigate } from "@solidjs/router";
-import { countedTestDays, resultChange, trackName } from "../domain/index.ts";
+import {
+  activeGoals,
+  countedTestDays,
+  goalSummary,
+  resultChange,
+  trackName,
+} from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { ChangeText } from "./change.tsx";
 import { DiscardTestDay } from "./today.tsx";
@@ -22,14 +28,23 @@ export function Summary(props: {
 
     if (!day) return [];
     const counted = countedTestDays(projection);
+    // Start and target belong to the current goals, so older test days leave them out.
+    const current = !day.completed || counted.at(-1)?.id === day.id;
+    const goals = current ? activeGoals(projection) : [];
 
     return props.model.trackIds.map((trackId, index) => {
       const entry = day.entries.get(trackId);
       const result = entry?.kind === "result" ? projection.results.get(entry.resultId) : undefined;
       const value = result && !result.voided ? result.value : null;
 
+      const goal = goals.find((active) => active.track.id === trackId)?.goal;
+      const baseline = goal ? goalSummary(projection, goal)?.baseline : null;
+
       return {
         trackId,
+        progress: goal
+          ? `${baseline ? `start ${formatValue(baseline.value)} · ` : ""}target ${formatValue(goal.target)}`
+          : null,
         label: `${index + 1}. ${trackName(projection, trackId).name}`,
         unit: projection.tracks.get(trackId)?.unit ?? "",
         value,
@@ -84,6 +99,9 @@ export function Summary(props: {
                   >
                     {row.label}
                   </button>
+                  <Show when={row.progress}>
+                    <small>{row.progress}</small>
+                  </Show>
                 </td>
                 <td class="r num">
                   <b>{row.value === null ? "—" : formatValue(row.value)}</b>

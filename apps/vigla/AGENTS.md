@@ -19,7 +19,8 @@ and the shared account module in `shared/src/account/`.
 ## Implementation rules
 
 - Events are the only domain data on the wire (`POST /api/vigla/sync`). Do not add
-  server read models or other domain endpoints.
+  stored server read models or other domain endpoints.
+- The weekly email's unsubscribe link is the only other route. It writes an event.
 - Never rename or remove an event type. Change a payload by adding a version with
   an upcaster in `src/domain/events.ts`. The projection reads only latest payloads;
   never fill missing fields there.

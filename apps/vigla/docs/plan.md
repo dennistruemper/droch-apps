@@ -21,7 +21,7 @@ reviews changed is in [reviews](reviews.md).
 
 Derived tags and their `multiEntry` index, snapshots (only once a measured cold
 replay exceeds about 100 ms), a server push nudge instead of polling, server
-reactions such as "behind schedule" mails, a balance score, export, encryption and
+reactions beyond the weekly email, a balance score, export, encryption and
 reminders.
 
 ## Open questions

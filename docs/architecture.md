@@ -293,7 +293,7 @@ The auth module owns requesting a code, verifying it, session lookup, and logout
 The mail module owns Mailtrap integration. Apps consume these APIs without handling
 verification internals. A server-only auth delivery-address lookup resolves stable user
 IDs for app-authorized recipients; emails never enter browser account contracts. The
-backend supplies the same environment-selected mail sender to auth and Kunludo.
+backend supplies the same environment-selected mail sender to auth, Kunludo and Vigla.
 Asynchronous cleanup handlers are awaited before database connections close.
 The mail transport cancels unused provider response bodies on successful and failed
 HTTP responses. Cleanup failures do not change delivery status or expose provider text.
@@ -352,7 +352,8 @@ otherwise it logs a warning and tries again at the next start. A failure is logg
 and never stops the start.
 `GET /test-accounts/` lists the scenarios and their accounts (`<app>.<scenario>.<n>@…`
 for copies). `POST /test-accounts/<app>/<scenario>` checks the origin, creates the
-next copy and redirects back. In other modes neither route nor the app-list link
+next copy and redirects back; an optional `email` field gives the copy a real address
+that receives mail. In other modes neither route nor the app-list link
 exists. The test-mode mail sender skips `@droch.dev`. See the
 [decision](decisions.md#test-accounts-on-test-stages--2026-12-13).
 

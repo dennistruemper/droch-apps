@@ -1,6 +1,6 @@
 import * as v from "valibot";
 import { createHash, randomBytes } from "node:crypto";
-import { and, asc, count, eq, gt } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray } from "drizzle-orm";
 import type { connectDatabase } from "@repo/shared/database";
 import {
   canonicalJson,
@@ -8,6 +8,7 @@ import {
   maxClockAheadMs,
   parseHlc,
   readPayload,
+  upcast,
   type Envelope,
 } from "../domain/index.ts";
 import {
@@ -16,7 +17,7 @@ import {
   type RejectionReason,
   type StoredEvent,
 } from "../contracts/index.ts";
-import { events, serverLog } from "./schema.ts";
+import { events, serverLog, weeklyMails } from "./schema.ts";
 
 type Database = ReturnType<typeof connectDatabase>["db"];
 
@@ -70,6 +71,14 @@ export type PushOutcome = {
   skewed: number;
   /** Stored conflict winners that no longer parse and were left out. */
   unreadable: UnreadableRow[];
+};
+
+export type WeeklyMailSetting = {
+  userId: string;
+  enabled: boolean;
+  /** When the server received the choice. */
+  receivedAt: number;
+  request: { id: string; receivedAt: number } | null;
 };
 
 const skewLimit = 10 * 60 * 1000;
@@ -269,8 +278,72 @@ export function createEventStore(
 
       return created;
     },
+    /** Every readable event of a user, for the weekly email's projection. */
+    all(userId: string): Envelope[] {
+      return db
+        .select()
+        .from(events)
+        .where(eq(events.actorId, userId))
+        .orderBy(asc(events.serverSeq))
+        .all()
+        .flatMap((row) => storedEvent(row)?.event ?? []);
+    },
+    /** The user's last event in HLC order. */
+    lastEventId(userId: string) {
+      return (
+        db
+          .select({ id: events.id })
+          .from(events)
+          .where(eq(events.actorId, userId))
+          .orderBy(desc(events.id))
+          .limit(1)
+          .get()?.id ?? null
+      );
+    },
+    /**
+     * Each user's current weekly email choice (the last by HLC) with the time it arrived,
+     * and their last request to send last week's email now.
+     */
+    weeklyMailSettings() {
+      const rows = db
+        .select()
+        .from(events)
+        .where(inArray(events.type, ["mail.weekly-set", "mail.last-week-requested"]))
+        .orderBy(asc(events.id))
+        .all();
+
+      const settings = new Map<string, WeeklyMailSetting>();
+
+      for (const row of rows) {
+        const stored = storedEvent(row);
+        const event = stored && upcast(stored.event);
+
+        const current = settings.get(row.actorId) ?? {
+          userId: row.actorId,
+          enabled: false,
+          receivedAt: row.receivedAt,
+          request: null,
+        };
+
+        if (event?.type === "mail.weekly-set")
+          settings.set(row.actorId, {
+            ...current,
+            enabled: event.payload.enabled,
+            receivedAt: row.receivedAt,
+          });
+        else if (event?.type === "mail.last-week-requested")
+          settings.set(row.actorId, {
+            ...current,
+            request: { id: event.id, receivedAt: row.receivedAt },
+          });
+      }
+
+      return [...settings.values()];
+    },
     /** Erasure removes all of a user's rows; sequence numbers are never reused. */
     erase(userId: string) {
+      db.delete(weeklyMails).where(eq(weeklyMails.userId, userId)).run();
+
       return db
         .delete(events)
         .where(eq(events.actorId, userId))

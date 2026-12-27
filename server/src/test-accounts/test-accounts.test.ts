@@ -115,6 +115,36 @@ describe("test accounts", () => {
     );
   });
 
+  it("gives a copy a real address without showing it on the public page", async () => {
+    const f = fixture();
+
+    const create = (email: string) =>
+      f.app.request("/test-accounts/vigla/weekly-email", {
+        method: "POST",
+        headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ email }).toString(),
+      });
+
+    const response = await create("Vera@example.test");
+    const html = await (await f.app.request(response.headers.get("location")!)).text();
+
+    expect(response.status).toBe(303);
+    expect(html).toContain("Sign in with your email address.");
+    expect(html.toLowerCase()).not.toContain("vera@");
+
+    await f.auth.request("vera@example.test");
+    const { user } = f.auth.verify("vera@example.test", "9999");
+
+    expect(user.name).toBe("Weekly email");
+    expect(f.auth.deliveryAddress(user.id)).toBe("vera@example.test");
+
+    // An existing account keeps its data, and no half-made copy stays behind.
+    expect((await create("vera@example.test")).status).toBe(409);
+    expect((await create("not an address")).status).toBe(400);
+    expect((await create(`someone@${testAccountDomain}`)).status).toBe(400);
+    expect(f.auth.testAccounts()).toEqual([]);
+  });
+
   it("confirms only scenario accounts, not other test-domain accounts", async () => {
     const f = fixture();
     const other = f.auth.createTestAccount("someone", "Someone");
@@ -236,6 +266,7 @@ describe("test stage start", () => {
       `vigla.overdue@${testAccountDomain}`,
       `vigla.running-session@${testAccountDomain}`,
       `vigla.test-week@${testAccountDomain}`,
+      `vigla.weekly-email@${testAccountDomain}`,
     ]);
     expect((await routes.request("/test-accounts/")).status).toBe(200);
   });
