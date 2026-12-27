@@ -1,6 +1,7 @@
 import type { JSX } from "@solidjs/web";
 import { createSignal, For, Show } from "solid-js";
 import {
+  amount as formatted,
   animalKinds,
   benchRoom,
   byId,
@@ -14,6 +15,7 @@ import {
   dyes,
   fondest,
   hasLetters,
+  inline,
   keepsakes,
   knownCrops,
   knownRecipes,
@@ -25,6 +27,7 @@ import {
   people,
   recipes,
   reward,
+  same,
   salePrice,
   stepIndex,
   stepProgress,
@@ -39,11 +42,14 @@ import {
   type Farm,
   type FarmAnimal,
   type Letter,
+  type Localized,
   type RecipeId,
   type TreatId,
   type WantedColor,
 } from "../domain/index.ts";
 import type { FarmAction } from "./game-model.ts";
+import { useText } from "./language.ts";
+import { joined, sectionNames, taskNames, texts } from "./texts.ts";
 
 type PanelProps = { farm: Farm; dispatch: (action: FarmAction) => void };
 
@@ -94,6 +100,8 @@ function Action(props: {
 
 /** Wanted pieces, each with how many are ready. */
 function Goods(props: { farm: Farm; goods: Bundle }) {
+  const t = useText();
+
   return (
     <ul class="goods">
       <For each={recipes.filter(({ id }) => props.goods[id])}>
@@ -105,10 +113,8 @@ function Goods(props: { farm: Farm; goods: Bundle }) {
             <li class={{ complete: ready() >= wanted() }}>
               <Picture id={id} />
               <span>
-                {counted(id, wanted())}
-                <span class="have">
-                  {ready()} of {wanted()} ready
-                </span>
+                {t(counted(id, wanted()))}
+                <span class="have">{t(texts.readyOf(ready(), wanted()))}</span>
               </span>
             </li>
           );
@@ -119,81 +125,76 @@ function Goods(props: { farm: Farm; goods: Bundle }) {
 }
 
 function LetterCard(props: PanelProps & { letter: Letter }) {
+  const t = useText();
   const template = () => letterTemplate(props.letter);
   const sender = () => byId(people, template().from).name;
 
   return (
     <li class="letter">
-      <h3>{sender()}</h3>
-      <p>{template().text}</p>
+      <h3>{t(sender())}</h3>
+      <p>{t(template().text)}</p>
       <Goods farm={props.farm} goods={template().goods} />
       <div class="actions">
         <Action
           ready={canGive(props.farm, template().goods)}
-          label={`Give · ${reward(template().goods)} buttons, ${sender()}`}
+          label={t(joined(", ", texts.give(reward(template().goods)), sender()))}
           onPress={() => props.dispatch({ kind: "answer-letter", letter: props.letter.id })}
         >
-          Give · {reward(template().goods)} buttons
+          {t(texts.give(reward(template().goods)))}
         </Action>
         <button
           type="button"
           class="quiet"
-          aria-label={`Swap the letter from ${sender()}`}
+          aria-label={t(texts.swapLetterFrom(sender()))}
           onClick={() => props.dispatch({ kind: "pass-letter", letter: props.letter.id })}
         >
-          Swap letter
+          {t(texts.swapLetter)}
         </button>
       </div>
     </li>
   );
 }
 
-const taskNames = {
-  sheep: "Shear sheep",
-  alpaca: "Shear alpacas",
-  angora: "Brush a bunny",
-  goat: "Comb goats",
-} as const;
-
 /** Two dyes make a colour, which is shown before anything is used up. */
 function Pots(props: PanelProps & { color: WantedColor }) {
+  const t = useText();
   const [first, setFirst] = createSignal<DyeId>("red");
   const [second, setSecond] = createSignal<DyeId>("red");
-  const [answer, setAnswer] = createSignal("");
+  const [answer, setAnswer] = createSignal<Localized | null>(null);
   const mixture = () => mixed(first(), second());
 
   const choices = [
-    { name: "First pot", value: first, set: setFirst },
-    { name: "Second pot", value: second, set: setSecond },
+    { id: "first-pot", name: texts.firstPot, value: first, set: setFirst },
+    { id: "second-pot", name: texts.secondPot, value: second, set: setSecond },
   ];
 
   const show = () => {
     if (mixture().id === props.color.id) {
-      setAnswer("");
+      setAnswer(null);
       props.dispatch({ kind: "mix", first: first(), second: second() });
-    } else setAnswer(`“A lovely ${mixture().name.toLowerCase()},” says Linnea. “But no.”`);
+    } else setAnswer(texts.wrongColour(mixture().name));
   };
 
   return (
     <div class="pots">
-      <p>{props.color.wish}</p>
+      <p>{t(props.color.wish)}</p>
       <For each={choices}>
-        {({ name, value, set }) => (
+        {({ id, name, value, set }) => (
           <fieldset class="choices">
-            <legend>{name}</legend>
+            <legend>{t(name)}</legend>
             <For each={dyes}>
               {(dye) => (
                 <label>
                   <input
                     type="radio"
-                    name={name}
+                    name={id}
                     checked={value() === dye.id}
                     onChange={() => {
                       set(dye.id);
-                      setAnswer("");
+                      setAnswer(null);
                     }}
                   />
-                  {dye.name} ({props.farm.fibers[dye.id]})
+                  {t(dye.name)} ({t(formatted(props.farm.fibers[dye.id]))})
                 </label>
               )}
             </For>
@@ -202,43 +203,44 @@ function Pots(props: PanelProps & { color: WantedColor }) {
       </For>
       <p class="mixture">
         <span class="swatch" style={{ background: mixture().shade }} />
-        {mixture().name}
+        {t(mixture().name)}
       </p>
       <Action ready={canMix(props.farm, first(), second())} onPress={show}>
-        Show Linnea
+        {t(texts.showLinnea)}
       </Action>
-      <p role="status">{answer()}</p>
+      <p role="status">{t(answer() ?? same(""))}</p>
     </div>
   );
 }
 
 function StoryTask(props: PanelProps) {
+  const t = useText();
   const task = () => currentStep(props.farm).task;
 
-  const label = () => {
+  const label = (): Localized | null => {
     const now = task();
 
     switch (now.kind) {
       case "tend":
         return taskNames[now.animal];
       case "help":
-        return "Answer letters";
+        return texts.answerLetters;
       case "befriend":
-        return "Win their trust with treats";
+        return texts.winTrust;
       case "search":
-        return "Look around the farm";
+        return texts.lookAround;
       case "pick":
-        return now.crops.length > 1 ? "Pick the dye plants" : "Collect empty cocoons";
+        return now.crops.length > 1 ? texts.pickDyes : texts.collectCocoons;
       case "make":
-        return `Make ${byId(recipes, now.recipe).name.toLowerCase()}`;
+        return texts.make(byId(recipes, now.recipe).name);
       case "wait":
-        return "Give it time";
+        return texts.giveTime;
       case "mix":
-        return "Mix the colours";
+        return texts.mixColours;
       case "read":
       case "deliver":
       case "end":
-        return "";
+        return null;
       default:
         return now satisfies never;
     }
@@ -247,10 +249,10 @@ function StoryTask(props: PanelProps) {
   const amount = () => {
     const progress = stepProgress(props.farm);
 
-    if (!progress) return "";
+    if (!progress) return same("");
     const { done, of } = progress;
 
-    return task().kind === "wait" ? `${Math.ceil(of - done)} s left` : `${done} of ${of}`;
+    return task().kind === "wait" ? texts.secondsLeft(Math.ceil(of - done)) : texts.outOf(done, of);
   };
 
   const reading = () => {
@@ -276,7 +278,7 @@ function StoryTask(props: PanelProps) {
       <Show when={reading()}>
         {(button) => (
           <button type="button" onClick={() => props.dispatch({ kind: "read-on" })}>
-            {button()}
+            {t(button())}
           </button>
         )}
       </Show>
@@ -288,21 +290,23 @@ function StoryTask(props: PanelProps) {
               ready={canGive(props.farm, wanted().goods)}
               onPress={() => props.dispatch({ kind: "deliver" })}
             >
-              Give to {byId(people, wanted().to).name}
+              {t(texts.giveTo(byId(people, wanted().to).name))}
             </Action>
           </>
         )}
       </Show>
       <Show when={label()}>
-        <div class="task">
-          <span>{label()}</span>
-          <span class="amount">{amount()}</span>
-          <progress
-            aria-label={label()}
-            value={stepProgress(props.farm)?.done ?? 0}
-            max={stepProgress(props.farm)?.of ?? 1}
-          />
-        </div>
+        {(name) => (
+          <div class="task">
+            <span>{t(name())}</span>
+            <span class="amount">{t(amount())}</span>
+            <progress
+              aria-label={t(name())}
+              value={stepProgress(props.farm)?.done ?? 0}
+              max={stepProgress(props.farm)?.of ?? 1}
+            />
+          </div>
+        )}
       </Show>
       <Show when={wantedColor(props.farm)}>{(color) => <Pots {...props} color={color()} />}</Show>
       <Show when={spots().length}>
@@ -317,12 +321,12 @@ function StoryTask(props: PanelProps) {
                       type="button"
                       onClick={() => props.dispatch({ kind: "search", spot: spot.id })}
                     >
-                      {spot.name}
+                      {t(spot.name)}
                     </button>
                   }
                 >
-                  <strong>{spot.name}</strong>
-                  <p>{spot.found}</p>
+                  <strong>{t(spot.name)}</strong>
+                  <p>{t(spot.found)}</p>
                 </Show>
               </li>
             )}
@@ -334,22 +338,21 @@ function StoryTask(props: PanelProps) {
 }
 
 export function StoryPanel(props: PanelProps) {
+  const t = useText();
   const step = () => currentStep(props.farm);
   const chapter = () => chapters.find(({ number }) => number === step().chapter)!;
 
   return (
     <>
       <article class="story">
-        <h2>
-          Chapter {chapter().number}: {chapter().title}
-        </h2>
-        <h3>{step().title}</h3>
-        <p>{step().text}</p>
-        <Show when={step().from}>{(from) => <p class="signed">{from()}</p>}</Show>
+        <h2>{t(texts.chapter(chapter().number, chapter().title))}</h2>
+        <h3>{t(step().title)}</h3>
+        <p>{t(step().text)}</p>
+        <Show when={step().from}>{(from) => <p class="signed">{t(from())}</p>}</Show>
         <StoryTask {...props} />
       </article>
       <Show when={hasLetters(props.farm)}>
-        <h2>Letters</h2>
+        <h2>{t(texts.letters)}</h2>
         <ul>
           <For each={props.farm.letters} keyed={(letter) => letter.id}>
             {(letter) => (
@@ -363,22 +366,22 @@ export function StoryPanel(props: PanelProps) {
 }
 
 function AnimalCard(props: PanelProps & { animal: FarmAnimal; treat: TreatId }) {
+  const t = useText();
+  const name = () => same(props.animal.name);
   const kind = () => byId(animalKinds, props.animal.kind);
 
   const work = () => {
     const { strokes, verb } = kind();
 
-    return strokes > 1 ? `${verb} ${props.animal.strokes}/${strokes}` : verb;
+    return strokes > 1 ? joined(" ", verb, same(`${props.animal.strokes}/${strokes}`)) : verb;
   };
 
-  const taste = () => {
+  const taste = (): Localized | null => {
     const { tried, likes } = props.animal;
 
-    if (tried.includes(likes)) return `Loves ${byId(treats, likes).name.toLowerCase()}`;
+    if (tried.includes(likes)) return texts.loves(byId(treats, likes).name);
 
-    return tried.length
-      ? `Not so keen on ${tried.map((id) => byId(treats, id).name.toLowerCase()).join(" or ")}`
-      : "";
+    return tried.length ? texts.dislikes(tried.map((id) => byId(treats, id).name)) : null;
   };
 
   return (
@@ -386,40 +389,38 @@ function AnimalCard(props: PanelProps & { animal: FarmAnimal; treat: TreatId }) 
       <Picture id={props.animal.kind} />
       <div class="row-body">
         <h3>
-          {props.animal.name}
+          {t(name())}
           <span
             class="hearts"
             role="img"
-            aria-label={`Fondness ${props.animal.fondness} of ${fondest}`}
+            aria-label={t(texts.fondness(props.animal.fondness, fondest))}
           >
             {"♥".repeat(props.animal.fondness)}
             <span>{"♡".repeat(fondest - props.animal.fondness)}</span>
           </span>
         </h3>
-        <Show when={props.animal.home} fallback={<p>Keeps its distance</p>}>
-          <progress aria-label={`${props.animal.name}’s coat`} value={props.animal.coat} max="1" />
+        <Show when={props.animal.home} fallback={<p>{t(texts.shy)}</p>}>
+          <progress aria-label={t(texts.coatOf(name()))} value={props.animal.coat} max="1" />
         </Show>
-        <Show when={taste()}>
-          <p>{taste()}</p>
-        </Show>
+        <Show when={taste()}>{(liking) => <p>{t(liking())}</p>}</Show>
         <div class="actions">
           <Show when={props.animal.home}>
             <Action
               ready={props.animal.coat === 1}
-              label={`${work()}, ${props.animal.name}`}
+              label={t(joined(", ", work(), name()))}
               onPress={() => props.dispatch({ kind: "tend", animal: props.animal.id })}
             >
-              {work()}
+              {t(work())}
             </Action>
           </Show>
           <Action
             ready={props.farm.treats > 0}
-            label={`Treat ${props.animal.name} to ${byId(treats, props.treat).name.toLowerCase()}`}
+            label={t(texts.treatTo(name(), byId(treats, props.treat).name))}
             onPress={() =>
               props.dispatch({ kind: "give-treat", animal: props.animal.id, treat: props.treat })
             }
           >
-            Treat
+            {t(texts.treat)}
           </Action>
         </div>
       </div>
@@ -428,17 +429,18 @@ function AnimalCard(props: PanelProps & { animal: FarmAnimal; treat: TreatId }) 
 }
 
 export function AnimalsPanel(props: PanelProps) {
+  const t = useText();
   const [treat, setTreat] = createSignal<TreatId>("clover");
   // The shy ones are what the story is waiting for.
   const animals = () => props.farm.animals.toSorted((a, b) => Number(a.home) - Number(b.home));
 
   return (
     <>
-      <h2 class="sr-only">Animals</h2>
+      <h2 class="sr-only">{t(sectionNames.Animals)}</h2>
       <fieldset class="treat-bar">
-        <legend class="sr-only">Treat to give</legend>
+        <legend class="sr-only">{t(texts.treatToGive)}</legend>
         <p>
-          Treats <strong>{`${props.farm.treats} of ${treatRoom}`}</strong>
+          {t(texts.treats)} <strong>{t(texts.outOf(props.farm.treats, treatRoom))}</strong>
         </p>
         <For each={treats}>
           {({ id, name }) => (
@@ -450,7 +452,7 @@ export function AnimalsPanel(props: PanelProps) {
                 onChange={() => setTreat(id)}
               />
               <img src={image(id)} alt="" width="24" height="24" />
-              {name}
+              {t(name)}
             </label>
           )}
         </For>
@@ -481,14 +483,16 @@ const minutes = (seconds: number) =>
     .join(" ");
 
 export function GardenPanel(props: PanelProps) {
+  const t = useText();
+
   return (
     <>
-      <h2 class="sr-only">Garden</h2>
+      <h2 class="sr-only">{t(sectionNames.Garden)}</h2>
       <p class="stock">
         <For each={dyes}>
           {(dye) => (
             <span>
-              {dye.name} <strong>{props.farm.fibers[dye.id]}</strong>
+              {t(dye.name)} <strong>{t(formatted(props.farm.fibers[dye.id]))}</strong>
             </span>
           )}
         </For>
@@ -500,19 +504,19 @@ export function GardenPanel(props: PanelProps) {
               <Picture id={id} />
               <div class="row-body">
                 <h3>
-                  {name}{" "}
+                  {t(name)}{" "}
                   <span class="amount">
-                    {amount} {gives}
+                    {amount} {t(inline(byId(materials, gives).name))}
                   </span>
                 </h3>
-                <progress aria-label={`${name}, grown`} value={props.farm.garden[id]} max="1" />
+                <progress aria-label={t(texts.grown(name))} value={props.farm.garden[id]} max="1" />
                 <div class="actions">
                   <Action
                     ready={props.farm.garden[id] === 1}
-                    label={`Pick, ${name.toLowerCase()}`}
+                    label={t(texts.pickCrop(name))}
                     onPress={() => props.dispatch({ kind: "pick", crop: id })}
                   >
-                    Pick
+                    {t(texts.pick)}
                   </Action>
                   <Show when={props.farm.garden[id] < 1}>
                     <span class="amount wait">
@@ -530,6 +534,7 @@ export function GardenPanel(props: PanelProps) {
 }
 
 export function CraftPanel(props: PanelProps) {
+  const t = useText();
   const speed = () => workSpeed(props.farm);
 
   const needs = (id: RecipeId) => {
@@ -537,29 +542,26 @@ export function CraftPanel(props: PanelProps) {
 
     return materials
       .filter((material) => wanted[material.id])
-      .map((material) => `${wanted[material.id]} ${material.name.toLowerCase()}`)
+      .map((material) => `${wanted[material.id]} ${t(inline(material.name))}`)
       .join(", ");
   };
 
   return (
-    <Show
-      when={knownRecipes(props.farm).length}
-      fallback={<p>Nana’s needles are waiting. You need some wool first.</p>}
-    >
-      <section class="bench" aria-label="Workbench">
+    <Show when={knownRecipes(props.farm).length} fallback={<p>{t(texts.noWoolYet)}</p>}>
+      <section class="bench" aria-label={t(texts.workbench)}>
         <h2>
-          Workbench{" "}
+          {t(texts.workbench)}{" "}
           <span class="amount">
-            {props.farm.bench.length} of {benchRoom(props.farm)}
+            {t(texts.outOf(props.farm.bench.length, benchRoom(props.farm)))}
           </span>
         </h2>
         <Show when={props.farm.bench[0]}>
           {(work) => (
             <div class="task">
-              <span>{byId(recipes, work().recipe).name}</span>
+              <span>{t(byId(recipes, work().recipe).name)}</span>
               <span class="amount">{minutes(work().left / speed())}</span>
               <progress
-                aria-label={byId(recipes, work().recipe).name}
+                aria-label={t(byId(recipes, work().recipe).name)}
                 value={byId(recipes, work().recipe).work - work().left}
                 max={byId(recipes, work().recipe).work}
               />
@@ -568,10 +570,10 @@ export function CraftPanel(props: PanelProps) {
         </Show>
         <Show when={props.farm.bench.length > 1}>
           <p>
-            Next:{" "}
+            {t(texts.next)}{" "}
             {props.farm.bench
               .slice(1)
-              .map(({ recipe }) => byId(recipes, recipe).name.toLowerCase())
+              .map(({ recipe }) => t(inline(byId(recipes, recipe).name)))
               .join(", ")}
           </p>
         </Show>
@@ -583,7 +585,7 @@ export function CraftPanel(props: PanelProps) {
               <Picture id={id} />
               <div class="row-body">
                 <h3>
-                  {name} <span class="amount">{props.farm.goods[id]} ready</span>
+                  {t(name)} <span class="amount">{t(texts.ready(props.farm.goods[id]))}</span>
                 </h3>
                 <p>
                   {needs(id)} · {minutes(work / speed())}
@@ -591,18 +593,18 @@ export function CraftPanel(props: PanelProps) {
                 <div class="actions">
                   <Action
                     ready={canCraft(props.farm, id)}
-                    label={`Craft ${name.toLowerCase()}`}
+                    label={t(texts.craftRecipe(name))}
                     onPress={() => props.dispatch({ kind: "craft", recipe: id })}
                   >
-                    Craft
+                    {t(texts.craft)}
                   </Action>
                   <Show when={props.farm.helpers["yarn-shop"] && salePrice(props.farm, id)}>
                     <Action
                       ready={props.farm.goods[id] > 0}
-                      label={`Sell · ${salePrice(props.farm, id)} buttons, ${name.toLowerCase()}`}
+                      label={t(texts.sellRecipe(salePrice(props.farm, id), name))}
                       onPress={() => props.dispatch({ kind: "sell", recipe: id })}
                     >
-                      Sell · {salePrice(props.farm, id)}
+                      {t(texts.sell(salePrice(props.farm, id)))}
                     </Action>
                   </Show>
                 </div>
@@ -616,12 +618,11 @@ export function CraftPanel(props: PanelProps) {
 }
 
 export function MarketPanel(props: PanelProps) {
+  const t = useText();
+
   return (
-    <Show
-      when={offers(props.farm).length}
-      fallback={<p>The market opens once the neighbours know you.</p>}
-    >
-      <h2 class="sr-only">Market</h2>
+    <Show when={offers(props.farm).length} fallback={<p>{t(texts.marketClosed)}</p>}>
+      <h2 class="sr-only">{t(sectionNames.Market)}</h2>
       <ul>
         <For each={offers(props.farm)} keyed={(offer) => offer.id}>
           {(offer) => (
@@ -629,20 +630,18 @@ export function MarketPanel(props: PanelProps) {
               <Picture id={offer().id} />
               <div class="row-body">
                 <h3>
-                  {offer().name}{" "}
-                  <span class="amount">
-                    {offer().owned} of {offer().room}
-                  </span>
+                  {t(offer().name)}{" "}
+                  <span class="amount">{t(texts.outOf(offer().owned, offer().room))}</span>
                 </h3>
-                <p>{offer().effect}</p>
+                <p>{t(offer().effect)}</p>
                 <Show when={offer().owned < offer().room}>
                   <div class="actions">
                     <Action
                       ready={props.farm.buttons >= offer().price}
-                      label={`Buy · ${offer().price} buttons, ${offer().name.toLowerCase()}`}
+                      label={t(joined(", ", texts.buy(offer().price), inline(offer().name)))}
                       onPress={() => props.dispatch({ kind: "buy", offer: offer().id })}
                     >
-                      Buy · {offer().price} buttons
+                      {t(texts.buy(offer().price))}
                     </Action>
                   </div>
                 </Show>
@@ -656,6 +655,7 @@ export function MarketPanel(props: PanelProps) {
 }
 
 export function BookPanel(props: PanelProps) {
+  const t = useText();
   const past = () => story.slice(0, stepIndex(props.farm.step));
   const friends = () => people.filter(({ id }) => props.farm.helped[id]);
   const made = () => recipes.filter(({ id }) => props.farm.made[id]);
@@ -663,42 +663,45 @@ export function BookPanel(props: PanelProps) {
   return (
     <div class="book">
       <h2>
-        Nana’s tapestry{" "}
-        <span class="amount">
-          {panels(props.farm).length} of {tapestrySize}
-        </span>
+        {t(texts.tapestry)}{" "}
+        <span class="amount">{t(texts.outOf(panels(props.farm).length, tapestrySize))}</span>
       </h2>
       <ol class="tapestry">
         <For each={Array.from({ length: tapestrySize }, (_, index) => index)}>
           {(index) => (
             <li class={{ home: index < panels(props.farm).length }}>
-              {panels(props.farm)[index] ?? <span class="sr-only">Still missing</span>}
+              <Show
+                when={panels(props.farm)[index]}
+                fallback={<span class="sr-only">{t(texts.missing)}</span>}
+              >
+                {(panel) => t(panel())}
+              </Show>
             </li>
           )}
         </For>
       </ol>
       <Show when={friends().length}>
-        <h2>Friends</h2>
+        <h2>{t(texts.friends)}</h2>
         <ul class="entries">
           <For each={friends()}>
             {({ id, name, role }) => (
               <li>
-                <strong>{name}</strong>
-                <span>{role}</span>
-                <span class="amount">Helped {props.farm.helped[id]}×</span>
+                <strong>{t(name)}</strong>
+                <span>{t(role)}</span>
+                <span class="amount">{t(texts.helped(props.farm.helped[id]))}</span>
               </li>
             )}
           </For>
         </ul>
       </Show>
       <Show when={made().length}>
-        <h2>Made by hand</h2>
+        <h2>{t(texts.handmade)}</h2>
         <ul class="entries">
           <For each={made()}>
             {({ id, name }) => (
               <li>
-                <strong>{name}</strong>
-                <span class="amount">{props.farm.made[id]}×</span>
+                <strong>{t(name)}</strong>
+                <span class="amount">{t(texts.times(props.farm.made[id]))}</span>
               </li>
             )}
           </For>
@@ -706,12 +709,12 @@ export function BookPanel(props: PanelProps) {
       </Show>
       <Show when={past().length}>
         <details>
-          <summary>The story so far</summary>
+          <summary>{t(texts.storySoFar)}</summary>
           <For each={past()}>
             {({ title, text }) => (
               <>
-                <h3>{title}</h3>
-                <p>{text}</p>
+                <h3>{t(title)}</h3>
+                <p>{t(text)}</p>
               </>
             )}
           </For>
@@ -719,11 +722,11 @@ export function BookPanel(props: PanelProps) {
       </Show>
       <Show when={props.farm.keepsakes.length}>
         <details>
-          <summary>From the old days ({props.farm.keepsakes.length})</summary>
+          <summary>{t(texts.oldDays(props.farm.keepsakes.length))}</summary>
           <p>
             {keepsakes
               .filter(({ id }) => props.farm.keepsakes.includes(id))
-              .map(({ name }) => `★ ${name}`)
+              .map(({ name }) => `★ ${t(name)}`)
               .join(", ")}
           </p>
         </details>

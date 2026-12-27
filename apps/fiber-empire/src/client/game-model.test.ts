@@ -16,12 +16,12 @@ const load = (farm: Farm, savedAt: number | null = null): Message => ({
   savedAt,
   chosenStyle: null,
   gatherButton: null,
-  warning: "",
+  warning: null,
   now: 1_000_000,
 });
 
 const now = 1_000_000;
-const start = (farm = newFarm()) => update(init().model, load(farm)).model;
+const start = (farm = newFarm()) => update(init("en").model, load(farm)).model;
 
 function playing(model: Model) {
   if (model.screen.kind !== "playing") throw new Error("Expected a running game");
@@ -29,7 +29,7 @@ function playing(model: Model) {
   return model.screen;
 }
 
-const texts = (model: Model) => playing(model).notices.map(({ text }) => text);
+const texts = (model: Model) => playing(model).notices.map(({ text }) => text.en);
 
 const run = (model: Model, ...messages: Message[]) =>
   messages.reduce((current, message) => update(current, message).model, model);
@@ -44,7 +44,7 @@ const shorn = () => {
 const wealthy = (): Farm => ({ ...readOn(newFarm()), step: "neighbours", buttons: 10_000 });
 
 test("nothing plays or saves before the saved game is loaded", () => {
-  const { model } = init();
+  const { model } = init("en");
 
   for (const message of [
     { kind: "lend-hand" },
@@ -61,28 +61,38 @@ test("a second load cannot replace a running game", () => {
 });
 
 test("coats grow while the page is closed, and the player hears about it", () => {
-  const back = update(init().model, load(shorn(), now - 3_600_000)).model;
+  const back = update(init("en").model, load(shorn(), now - 3_600_000)).model;
   expect(playing(back).farm.animals[0]!.coat).toBe(1);
   expect(texts(back)).toEqual(["While you were away, 1 coat has grown back."]);
 
-  const quick = update(init().model, load(shorn(), now - 30_000)).model;
+  const quick = update(init("en").model, load(shorn(), now - 30_000)).model;
   expect(playing(quick).farm.animals[0]!.coat).toBeCloseTo(0.25);
   expect(texts(quick)).toEqual([]);
 });
 
 test("a save from the future takes nothing away", () => {
-  const model = update(init().model, load(shorn(), now + 3_600_000)).model;
+  const model = update(init("en").model, load(shorn(), now + 3_600_000)).model;
   expect(playing(model).farm).toEqual(shorn());
 });
 
 test("the summary names what was finished", () => {
   const farm = newFarm();
   const made = { ...farm, made: { ...farm.made, scarf: 2, beanie: 1 } };
-  expect(whileAway(farm, made)).toBe(
-    "While you were away, 2 scarves got finished and 1 beanie got finished.",
-  );
+  expect(whileAway(farm, made)).toEqual({
+    en: "While you were away, 2 scarves got finished and 1 beanie got finished.",
+    de: "Während du weg warst: 2 Schals wurden fertig und 1 Mütze wurde fertig.",
+  });
   expect(whileAway(farm, farm)).toBeNull();
-  expect(whileAway(farm, readOn(farm))).toBe("While you were away, Biscuit moved in.");
+  expect(whileAway(farm, readOn(farm))).toEqual({
+    en: "While you were away, Biscuit moved in.",
+    de: "Während du weg warst: Biscuit ist eingezogen.",
+  });
+
+  const picked = { ...farm, step: "dye-garden", garden: { ...farm.garden, weld: 0 } };
+  const grown = { ...picked, garden: { ...picked.garden, weld: 1 } };
+  expect(whileAway(picked, grown)?.de).toBe(
+    "Während du weg warst: Im Garten gibt es etwas zu ernten.",
+  );
 });
 
 test("a clock set back neither undoes growth nor stops saving", () => {
@@ -112,7 +122,7 @@ test("reset needs a confirmation, starts over and keeps the settings", () => {
 
   expect(update(model, { kind: "reset" })).toEqual({
     model,
-    commands: [{ kind: "confirm-reset" }],
+    commands: [{ kind: "confirm-reset", language: "en" }],
   });
 
   const done = update(model, { kind: "reset-confirmed" });
@@ -151,4 +161,20 @@ test("an action that changes nothing leaves the model alone", () => {
   const model = start();
   expect(update(model, { kind: "deliver" }).model).toBe(model);
   expect(update(model, { kind: "sell", recipe: "scarf" }).model).toBe(model);
+});
+
+test("a language is chosen at any time, kept by a reset and stored apart from the farm", () => {
+  const { model } = init("en");
+  const choose = { kind: "choose-language", language: "de" } as const;
+  expect(update(model, choose)).toEqual({
+    model: { ...model, language: "de" },
+    commands: [{ kind: "save-language", language: "de" }],
+  });
+
+  const german = run(start(shorn()), choose);
+  expect(german.screen).toEqual(start(shorn()).screen);
+  expect(update(german, { kind: "reset" }).commands).toEqual([
+    { kind: "confirm-reset", language: "de" },
+  ]);
+  expect(run(german, { kind: "reset-confirmed" }).language).toBe("de");
 });

@@ -17,6 +17,7 @@ import {
   type RecipeId,
   type TreatId,
 } from "./goods.ts";
+import { same, type Localized } from "./language.ts";
 import { letterTemplates } from "./letters.ts";
 import { newcomers, stepIndex, story, type NewcomerId } from "./story.ts";
 
@@ -507,8 +508,8 @@ export type OfferId = AnimalKindId | HelperId;
 
 export type Offer = {
   id: OfferId;
-  name: string;
-  effect: string;
+  name: Localized;
+  effect: Localized;
   price: number;
   owned: number;
   room: number;
@@ -516,8 +517,8 @@ export type Offer = {
 
 const stalls: readonly {
   id: OfferId;
-  name: string;
-  effect: string;
+  name: Localized;
+  effect: Localized;
   price: number;
   growth: number;
   room: number;
@@ -525,8 +526,8 @@ const stalls: readonly {
 }[] = [
   {
     id: "sheep",
-    name: "Sheep",
-    effect: "Gives wool.",
+    name: { en: "Sheep", de: "Schaf" },
+    effect: { en: "Gives wool.", de: "Gibt Wolle." },
     price: 14,
     growth: 1.35,
     room: byId(animalKinds, "sheep").room,
@@ -534,8 +535,8 @@ const stalls: readonly {
   },
   {
     id: "alpaca",
-    name: "Alpaca",
-    effect: "Gives alpaca fiber.",
+    name: { en: "Alpaca", de: "Alpaka" },
+    effect: { en: "Gives alpaca fiber.", de: "Gibt Alpakawolle." },
     price: 40,
     growth: 1.4,
     room: byId(animalKinds, "alpaca").room,
@@ -543,8 +544,8 @@ const stalls: readonly {
   },
   {
     id: "angora",
-    name: "Angora bunny",
-    effect: "Gives angora. Prefers the brush.",
+    name: { en: "Angora bunny", de: "Angorakaninchen" },
+    effect: { en: "Gives angora. Prefers the brush.", de: "Gibt Angora. Mag lieber die Bürste." },
     price: 70,
     growth: 1.5,
     room: byId(animalKinds, "angora").room,
@@ -552,8 +553,11 @@ const stalls: readonly {
   },
   {
     id: "goat",
-    name: "Cashmere goat",
-    effect: "Gives cashmere. Likes to be combed.",
+    name: { en: "Cashmere goat", de: "Kaschmirziege" },
+    effect: {
+      en: "Gives cashmere. Likes to be combed.",
+      de: "Gibt Kaschmir. Lässt sich gern kämmen.",
+    },
     price: 90,
     growth: 1.5,
     room: byId(animalKinds, "goat").room,
@@ -561,8 +565,11 @@ const stalls: readonly {
   },
   {
     id: "spinning-wheel",
-    name: "Spinning wheel",
-    effect: "You craft 35% faster and can line up one more piece.",
+    name: { en: "Spinning wheel", de: "Spinnrad" },
+    effect: {
+      en: "You craft 35% faster and can line up one more piece.",
+      de: "Du werkelst 35 % schneller und kannst ein Stück mehr einplanen.",
+    },
     price: 25,
     growth: 2,
     room: 4,
@@ -570,8 +577,8 @@ const stalls: readonly {
   },
   {
     id: "barn",
-    name: "Shearing barn",
-    effect: "Shears sheep and alpacas for you.",
+    name: { en: "Shearing barn", de: "Schurscheune" },
+    effect: { en: "Shears sheep and alpacas for you.", de: "Schert Schafe und Alpakas für dich." },
     price: 60,
     growth: 2.2,
     room: 3,
@@ -580,8 +587,11 @@ const stalls: readonly {
   },
   {
     id: "yarn-shop",
-    name: "Yarn shop",
-    effect: "Sells what you have to spare. A bigger shop gets better prices.",
+    name: { en: "Yarn shop", de: "Wollladen" },
+    effect: {
+      en: "Sells what you have to spare. A bigger shop gets better prices.",
+      de: "Verkauft, was du übrig hast. Ein größerer Laden erzielt bessere Preise.",
+    },
     price: 50,
     growth: 2,
     room: 3,
@@ -589,8 +599,11 @@ const stalls: readonly {
   },
   {
     id: "watering-can",
-    name: "Watering can",
-    effect: "The garden grows a third faster.",
+    name: { en: "Watering can", de: "Gießkanne" },
+    effect: {
+      en: "The garden grows a third faster.",
+      de: "Der Garten wächst ein Drittel schneller.",
+    },
     price: 45,
     growth: 2,
     room: 3,
@@ -601,11 +614,19 @@ const stalls: readonly {
 const isAnimal = (id: OfferId): id is AnimalKindId => animalKinds.some((kind) => kind.id === id);
 
 /** Says when the barn rests, as it looks broken to players who have plenty. */
-function barnEffect(owned: number, room: number) {
+function barnEffect(owned: number, room: number): Localized {
   const limit = Math.max(1, owned) * roomPerBarn;
-  const next = owned > 0 && owned < room ? ` One more barn makes it ${limit + roomPerBarn}.` : "";
+  const more = limit + roomPerBarn;
 
-  return `Shears sheep and alpacas for you while you have less than ${limit} of their fiber.${next}`;
+  const next =
+    owned > 0 && owned < room
+      ? { en: ` One more barn makes it ${more}.`, de: ` Mit einer weiteren sind es ${more}.` }
+      : same("");
+
+  return {
+    en: `Shears sheep and alpacas for you while you have less than ${limit} of their fiber.${next.en}`,
+    de: `Schert Schafe und Alpakas für dich, solange du von ihrer Wolle weniger als ${limit} hast.${next.de}`,
+  };
 }
 
 export function offers(farm: Farm): Offer[] {
@@ -643,7 +664,7 @@ export function buy(farm: Farm, id: OfferId): Farm {
   const animal: FarmAnimal = {
     id: farm.serial,
     kind: id,
-    name: spareNames[id].find((name) => !taken.has(name)) ?? offer.name,
+    name: spareNames[id].find((name) => !taken.has(name)) ?? offer.name.en,
     character: offer.owned,
     likes: treats[draw(farm.serial, treats.length)]!.id,
     home: true,

@@ -80,6 +80,17 @@ export {
 
 export { keepsakes } from "./keepsakes.ts";
 
+export {
+  amount,
+  inline,
+  language,
+  languages,
+  localeLanguage,
+  same,
+  type Language,
+  type Localized,
+} from "./language.ts";
+
 export { readSave, writeSave, type Saved } from "./save.ts";
 
 export {

@@ -18,11 +18,14 @@ import {
   type CropId,
   type DyeId,
   type Farm,
+  type Language,
+  type Localized,
   type OfferId,
   type RecipeId,
   type TreatId,
 } from "../domain/index.ts";
 import { describe, whileAway } from "./feedback.ts";
+import { texts } from "./texts.ts";
 
 export const saveInterval = 5_000;
 export const noticeDuration = 9_000;
@@ -39,7 +42,7 @@ const mostNotices = 3;
 
 export type Notice = {
   id: number;
-  text: string;
+  text: Localized;
   until: number;
   /** The setting it points to; using that setting ends the notice. */
   about?: "animal-style" | "gather-button";
@@ -59,7 +62,11 @@ export type Playing = {
   noticeCount: number;
 };
 
-export type Model = { screen: { kind: "loading" } | Playing; warning: string };
+export type Model = {
+  screen: { kind: "loading" } | Playing;
+  language: Language;
+  warning: Localized | null;
+};
 
 /** Everything a player can do on the farm. */
 export type FarmAction =
@@ -86,10 +93,11 @@ export type Message =
       savedAt: number | null;
       chosenStyle: AnimalStyleId | null;
       gatherButton: boolean | null;
-      warning: string;
+      warning: Localized | null;
       now: number;
     }
   | { kind: "tick"; now: number }
+  | { kind: "choose-language"; language: Language }
   | { kind: "choose-style"; style: AnimalStyleId }
   | { kind: "show-button"; shown: boolean }
   | { kind: "page-hidden" }
@@ -100,14 +108,18 @@ export type Message =
 export type Command =
   | { kind: "load" }
   | { kind: "save"; farm: Farm; now: number }
+  | { kind: "save-language"; language: Language }
   | { kind: "save-style"; style: AnimalStyleId }
   | { kind: "save-button"; shown: boolean }
-  | { kind: "confirm-reset" };
+  | { kind: "confirm-reset"; language: Language };
 
 export type Transition = { model: Model; commands: Command[] };
 
-export function init(): Transition {
-  return { model: { screen: { kind: "loading" }, warning: "" }, commands: [{ kind: "load" }] };
+export function init(language: Language): Transition {
+  return {
+    model: { screen: { kind: "loading" }, language, warning: null },
+    commands: [{ kind: "load" }],
+  };
 }
 
 function act(farm: Farm, action: FarmAction): Farm {
@@ -143,7 +155,7 @@ function act(farm: Farm, action: FarmAction): Farm {
   }
 }
 
-function announce(screen: Playing, text: string, about?: Notice["about"]): Playing {
+function announce(screen: Playing, text: Localized, about?: Notice["about"]): Playing {
   const notice: Notice = {
     id: screen.noticeCount,
     text,
@@ -174,18 +186,14 @@ function proceed(screen: Playing, farm: Farm): Playing {
     herdSize(screen.farm) < styleHintHerd &&
     herdSize(farm) >= styleHintHerd
   )
-    next = announce(next, "You can change the animal style in Settings.", "animal-style");
+    next = announce(next, texts.styleHint, "animal-style");
 
   if (
     screen.gatherButton === null &&
     screen.farm.clicks < buttonHintClicks &&
     farm.clicks >= buttonHintClicks
   )
-    next = announce(
-      next,
-      "The yarn ball does the same as its button. You can hide the button in Settings.",
-      "gather-button",
-    );
+    next = announce(next, texts.buttonHint, "gather-button");
 
   return next;
 }
@@ -196,8 +204,14 @@ export function update(model: Model, message: Message): Transition {
 
   if (message.kind === "storage-failed")
     return {
-      model: { ...model, warning: "Your progress can’t be saved in this browser." },
+      model: { ...model, warning: texts.saveFailed },
       commands: [],
+    };
+
+  if (message.kind === "choose-language")
+    return {
+      model: { ...model, language: message.language },
+      commands: [{ kind: "save-language", language: message.language }],
     };
 
   if (screen.kind === "loading") {
@@ -219,7 +233,7 @@ export function update(model: Model, message: Message): Transition {
     };
 
     return {
-      model: { screen: summary ? announce(playing, summary) : playing, warning },
+      model: { ...model, screen: summary ? announce(playing, summary) : playing, warning },
       commands: [],
     };
   }
@@ -269,7 +283,7 @@ export function update(model: Model, message: Message): Transition {
     case "page-hidden":
       return { model, commands: [{ kind: "save", farm: screen.farm, now: screen.tickedAt }] };
     case "reset":
-      return { model, commands: [{ kind: "confirm-reset" }] };
+      return { model, commands: [{ kind: "confirm-reset", language: model.language }] };
     case "reset-confirmed": {
       const farm = newFarm();
 

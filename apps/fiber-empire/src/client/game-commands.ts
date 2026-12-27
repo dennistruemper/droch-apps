@@ -1,11 +1,33 @@
 import { createAppStorage } from "@repo/shared/storage";
 import { appDefinition } from "../contracts/index.ts";
-import { animalStyle, newFarm, readSave, writeSave } from "../domain/index.ts";
+import {
+  animalStyle,
+  language,
+  localeLanguage,
+  newFarm,
+  readSave,
+  writeSave,
+  type Language,
+} from "../domain/index.ts";
 import type { Command, Message } from "./game-model.ts";
+import { texts } from "./texts.ts";
+
+/** The language the player chose, or else the one that fits the browser. */
+export function readLanguage(): Language {
+  let chosen: Language | null = null;
+
+  try {
+    chosen = language(createAppStorage(appDefinition.id, window.localStorage).get("language"));
+  } catch {
+    // Without storage the browser decides.
+  }
+
+  return chosen ?? localeLanguage(navigator.language);
+}
 
 export function execute(command: Command): Message | null {
   if (command.kind === "confirm-reset")
-    return window.confirm("Reset the game? The story starts over and your farm will be lost.")
+    return window.confirm(texts.confirmReset[command.language])
       ? { kind: "reset-confirmed" }
       : null;
 
@@ -17,6 +39,12 @@ export function execute(command: Command): Message | null {
 
     if (command.kind === "save") {
       storage.set("game", JSON.stringify(writeSave(command.farm, command.now)));
+
+      return null;
+    }
+
+    if (command.kind === "save-language") {
+      storage.set("language", command.language);
 
       return null;
     }
@@ -39,7 +67,7 @@ export function execute(command: Command): Message | null {
     const raw = storage.get("game");
     const saved = raw === null ? { farm: newFarm(), savedAt: null } : readSave(JSON.parse(raw));
 
-    return { kind: "loaded", ...saved, chosenStyle, gatherButton, warning: "", now: Date.now() };
+    return { kind: "loaded", ...saved, chosenStyle, gatherButton, warning: null, now: Date.now() };
   } catch {
     if (command.kind === "load")
       return {
@@ -48,7 +76,7 @@ export function execute(command: Command): Message | null {
         savedAt: null,
         chosenStyle,
         gatherButton,
-        warning: "Your saved game couldn’t be loaded, so this is a new one.",
+        warning: texts.loadFailed,
         now: Date.now(),
       };
 

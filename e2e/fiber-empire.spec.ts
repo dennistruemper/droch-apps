@@ -627,3 +627,115 @@ test("the yarn ball gathers without the button, which the keyboard still finds",
   await page.keyboard.press("Enter");
   await expect(farmView(page)).toContainText("1/10");
 });
+
+const language = (page: Page) => page.locator("html");
+
+/** Late in the story, when every section has all its controls. */
+const settled = () =>
+  opened({
+    step: "home",
+    buttons: 123_456,
+    goods: { ...newFarm().goods, "granny-square": 12, socks: 3 },
+    helped: { ...newFarm().helped, brandt: 4 },
+    made: { ...newFarm().made, mittens: 20 },
+    helpers: { "spinning-wheel": 1, barn: 1, "yarn-shop": 1, "watering-can": 1 },
+    bench: [
+      { recipe: "mittens", left: 200 },
+      { recipe: "granny-square", left: 20 },
+    ],
+  });
+
+test.describe("in a German browser", () => {
+  // Austria stands for all variants of German.
+  test.use({ locale: "de-AT" });
+
+  test("the game is German until the player chooses English, which stays", async ({ page }) => {
+    await withoutFarm(page);
+    await openFarm(page, settled());
+    await expect(language(page)).toHaveAttribute("lang", "de");
+    await expect(page.getByRole("heading", { name: "Der Hof gehört dir" })).toBeVisible();
+    await expect(resource(page, "Knöpfe")).toHaveText("123.456");
+    await page.getByRole("button", { name: "Tiere" }).click();
+    await expect(page.getByRole("button", { name: "Scheren, Biscuit" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "Einstellungen" })).toBeVisible();
+    await expect(page.getByLabel("Dein Design")).toBeVisible();
+    await page.getByLabel("Sprache").selectOption("English");
+    await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    await expect(page.getByLabel("Your theme")).toBeVisible();
+    await page.getByRole("button", { name: "Close settings" }).click();
+    await expect(page.getByRole("button", { name: "Shear, Biscuit" })).toBeVisible();
+    await expect(language(page)).toHaveAttribute("lang", "en");
+    await expect(resource(page, "Buttons")).toHaveText("123,456");
+
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "The farm is yours" })).toBeVisible();
+    await expect(language(page)).toHaveAttribute("lang", "en");
+  });
+
+  test("notices, warnings and the reset confirmation are German", async ({ page }) => {
+    await withoutFarm(page);
+    await openWith(page, writeSave(opened({ buttons: -5 }), 0));
+    await expect(page.getByRole("alert")).toContainText("konnte nicht geladen werden");
+    await expect(farmView(page)).toContainText("braucht WebGL");
+    await page.getByRole("button", { name: "Tor öffnen" }).click();
+    await expect(page.getByRole("status")).toContainText("Biscuit ist eingezogen.");
+    await page.getByRole("button", { name: "Einstellungen", exact: true }).click();
+    const asked = page.waitForEvent("dialog");
+    const pressed = page.getByRole("button", { name: "Spiel zurücksetzen" }).click();
+    const dialog = await asked;
+    expect(dialog.message()).toContain("Die Geschichte beginnt von vorn");
+    await dialog.dismiss();
+    await pressed;
+  });
+
+  test("nothing is cut off on a narrow phone", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await withoutFarm(page);
+    await openFarm(page, lateFarm());
+    await expect(page.getByRole("button", { name: "Ganzer Hof" })).toBeVisible();
+
+    for (const width of [320, 360, 390, 430]) {
+      await page.setViewportSize({ width, height: 700 });
+
+      for (const name of ["Story", "Tiere", "Garten", "Werkeln", "Markt", "Buch"]) {
+        await page.locator(".sections").getByRole("button", { name }).click();
+        await expect(page.getByRole("region", { name, exact: true })).toBeVisible();
+
+        // A button grows a little below the pointer, at the edge even past the screen.
+        await page.mouse.move(0, 0);
+
+        const cut = await page.evaluate(() =>
+          [...document.querySelectorAll(":is(.resources, .shop) *:not(.sr-only)")]
+            .filter(
+              (element) =>
+                element.getClientRects().length &&
+                (element.scrollWidth > element.clientWidth + 1 ||
+                  element.getBoundingClientRect().right > innerWidth + 0.5) &&
+                getComputedStyle(element).display !== "inline",
+            )
+            .map((element) => `${element.tagName}.${element.className}: ${element.textContent}`),
+        );
+
+        expect(cut, `${name} at ${width}`).toEqual([]);
+      }
+    }
+  });
+});
+
+test.describe("in a browser of another language", () => {
+  test.use({ locale: "fr-FR" });
+
+  test("the game is English until the player chooses German, which stays", async ({ page }) => {
+    await withoutFarm(page);
+    await page.goto("/fiber-empire/");
+    await expect(page.getByRole("button", { name: "Open the gate" })).toBeVisible();
+    await expect(language(page)).toHaveAttribute("lang", "en");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByLabel("Language").selectOption("Deutsch");
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Tor öffnen" })).toBeVisible();
+    await expect(language(page)).toHaveAttribute("lang", "de");
+  });
+});

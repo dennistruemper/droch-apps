@@ -1,9 +1,9 @@
 /** The looks a player can give the animals. The first one is the default. */
 export const animalStyles = [
-  { id: "natural", name: "Natural" },
-  { id: "paper", name: "Paper" },
-  { id: "knitted", name: "Knitted" },
-  { id: "storybook", name: "Storybook" },
+  { id: "natural", name: { en: "Natural", de: "Natürlich" } },
+  { id: "paper", name: { en: "Paper", de: "Papier" } },
+  { id: "knitted", name: { en: "Knitted", de: "Gestrickt" } },
+  { id: "storybook", name: { en: "Storybook", de: "Bilderbuch" } },
 ] as const;
 
 export type AnimalStyleId = (typeof animalStyles)[number]["id"];

@@ -242,7 +242,7 @@ describe("time away", () => {
     const effect = (barn: number) =>
       offers({ ...rested(), helpers: { ...newFarm().helpers, barn } }).find(
         ({ id }) => id === "barn",
-      )!.effect;
+      )!.effect.en;
 
     const shears = "Shears sheep and alpacas for you while you have less than";
     expect(effect(0)).toBe(`${shears} 40 of their fiber.`);
@@ -398,6 +398,14 @@ describe("saved games", () => {
     };
 
     expect(readSave({ version: 2, savedAt: 1, farm: older }).farm).toEqual(farm);
+  });
+
+  test("a bunny saved under its former name goes by the new one", () => {
+    const { farm } = playUntil("puff");
+    const saved = JSON.stringify(writeSave(farm, 5));
+    const earlier = saved.replace('"name":"Fluff"', '"name":"Puff"');
+    expect(earlier).not.toBe(saved);
+    expect(readSave(JSON.parse(earlier)).farm).toEqual(farm);
   });
 
   test("impossible values are refused", () => {

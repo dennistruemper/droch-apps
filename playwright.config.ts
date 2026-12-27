@@ -30,6 +30,8 @@ export default defineConfig({
   use: {
     baseURL,
     browserName: "chromium",
+    // Fiber Empire follows the browser; its German tests choose their own locale.
+    locale: "en-US",
     ...(process.env.PLAYWRIGHT_CHANNEL ? { channel: process.env.PLAYWRIGHT_CHANNEL } : {}),
     trace: "retain-on-failure",
   },
