@@ -58,5 +58,5 @@ import type { ViglaOptions } from "@repo/vigla/server";
 
 export type ApplicationOptions = PokerOptions &
   Pick<VortojOptions, "resolveUser"> &
-  Pick<ViglaOptions, "renewSession"> &
+  Pick<ViglaOptions, "renewSession" | "weeklyMail"> &
   Pick<KunludoOptions, "joinSecret" | "sendMail" | "deliveryAddress">;

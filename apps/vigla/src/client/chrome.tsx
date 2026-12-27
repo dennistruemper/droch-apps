@@ -10,7 +10,7 @@ import {
 } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { useLocation, useNavigate } from "@solidjs/router";
-import { parseHlc, recoveryDevicePrefix } from "../domain/index.ts";
+import { parseHlc, recoveryDevicePrefix, serverDevicePrefix } from "../domain/index.ts";
 import { ViglaContext } from "./context.ts";
 import { isFinallyRejected, type StoredRecord } from "./event-store.ts";
 import { isFinalRejection } from "../contracts/index.ts";
@@ -204,6 +204,7 @@ function devices(records: readonly StoredRecord[]) {
     if (
       hlc &&
       !hlc.deviceId.startsWith(recoveryDevicePrefix) &&
+      !hlc.deviceId.startsWith(serverDevicePrefix) &&
       (latest.get(hlc.deviceId) ?? 0) < hlc.wall
     )
       latest.set(hlc.deviceId, hlc.wall);

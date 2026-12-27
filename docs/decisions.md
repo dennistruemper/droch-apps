@@ -74,6 +74,11 @@ so a review does not start by recreating a state by hand.
   previews run on `*.apps.droch.dev`.
 - **No mail to test accounts.** In test mode the mail sender skips `@droch.dev`;
   those accounts sign in with `9999`. Other addresses keep their delivery.
+- **Own address, optional.** Since 2026-12-27 a copy can be created for a real address,
+  so mail such as Vigla's weekly email can be tested with prepared data. The page is
+  public and never shows that address; an address that already has an account is
+  refused, and a preview makes at most 50 such copies per start. This adds no exposure:
+  anyone can already request a sign-in mail to any address on a preview.
 - **Seeded on first start, copied on demand.** When a test stage starts, every
   scenario without an account gets one. Later deploys never change or delete
   existing accounts. The page `/test-accounts/` (only on test stages, linked from

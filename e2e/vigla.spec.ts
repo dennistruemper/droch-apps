@@ -417,6 +417,8 @@ test("Vigla records a test day, works offline and syncs a correction to another 
     await page.getByRole("button", { name: "Finish" }).click();
 
     await expect(page.getByRole("heading", { name: /^Test day, / })).toBeVisible();
+    await expect(page.getByRole("row", { name: /Max hang/ })).toContainText("target 60");
+    await expectNoHorizontalScroll(page);
     await page.getByRole("button", { name: "Complete test day" }).click();
     await expect(page.getByText("Test day completed")).toBeVisible();
     await expect(page.getByRole("heading", { name: /^Next test / })).toBeVisible();
@@ -439,6 +441,19 @@ test("Vigla records a test day, works offline and syncs a correction to another 
     await expect(page.locator(".big")).toContainText("45");
     await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Offline · 1 unsynced");
 
+    // The weekly email is off by default; switching it on is a change like any other.
+    await page.goto("/vigla/manage");
+    const weeklyEmail = page.getByRole("switch", { name: "Weekly email" });
+    await expect(weeklyEmail).not.toBeChecked();
+    await weeklyEmail.click();
+    await expect(weeklyEmail).toBeChecked();
+    await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Offline · 2 unsynced");
+    // Last week's email is only sent when asked for.
+    await page.getByRole("button", { name: "Send now" }).click();
+    await expect(page.getByText("Send last week's email now?")).toHaveCount(0);
+    await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Offline · 3 unsynced");
+    await expectNoHorizontalScroll(page);
+
     await laptop.setOffline(false);
     await expect(syncStatus(page)).toHaveAccessibleName("Sync status: Synced", {
       timeout: 15_000,
@@ -458,6 +473,7 @@ test("Vigla records a test day, works offline and syncs a correction to another 
       await expectNoHorizontalScroll(other);
     }
 
+    await expect(other.getByRole("switch", { name: "Weekly email" })).toBeChecked();
     await phone.close();
 
     // The worker's scope is /vigla/; sibling apps stay uncontrolled.
@@ -807,8 +823,10 @@ test("Vigla logs training, corrects and retires, and recovers from an expired se
   await page.reload();
   await expect(heels).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("row", { name: /^1\. Deep squat form 0 / })).toBeVisible();
-  await expect(page.getByRole("row", { name: /^2\. Max hang 30 s/ })).toBeVisible();
+  await expect(
+    page.getByRole("row", { name: /^1\. Deep squat form .*target \d+ 0 / }),
+  ).toBeVisible();
+  await expect(page.getByRole("row", { name: /^2\. Max hang .*target \d+ 30 s/ })).toBeVisible();
   await page.getByRole("button", { name: "Complete test day" }).click();
   await expect(
     page.getByRole("heading", { name: /^Next test week: .* \(in 4 weeks\)$/ }),

@@ -77,6 +77,7 @@ describe("runtime configuration", () => {
       logout: vi.fn<AuthService["logout"]>(),
       testAccounts: vi.fn<AuthService["testAccounts"]>(),
       createTestAccount: vi.fn<AuthService["createTestAccount"]>(),
+      readdressTestAccount: vi.fn<AuthService["readdressTestAccount"]>(),
       deleteTestAccount: vi.fn<AuthService["deleteTestAccount"]>(),
     };
 

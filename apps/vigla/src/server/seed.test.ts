@@ -10,6 +10,8 @@ import {
   project,
   schedule,
   testDayStart,
+  weeklyReport,
+  weekStart,
   type Projection,
 } from "../domain/index.ts";
 import { createEventStore } from "./store.ts";
@@ -82,6 +84,19 @@ describe("Vigla test scenarios", () => {
       });
       expect(open?.sets).toHaveLength(3);
     }
+  });
+
+  it.each(days)("weekly-email had a test day and one session last week on %s", (today) => {
+    const projection = seeded("weekly-email", noon(today));
+    const report = weeklyReport(projection, weekStart(today));
+
+    expectComplete(projection);
+    expect(report.status).toMatchObject({ kind: "next", weeksUntil: 3 });
+    expect(report.lastWeek).toMatchObject({ sessions: 1, sets: 10 });
+    expect(report.weekBefore.sessions).toBe(3);
+    expect(report.averageWeeks).toBe(8);
+    expect(report.results).toHaveLength(7);
+    expect(report.goals.filter((goal) => goal.lastTrained)).not.toHaveLength(0);
   });
 
   // Instants where the UTC date differs from the Berlin date, or the offset changes.

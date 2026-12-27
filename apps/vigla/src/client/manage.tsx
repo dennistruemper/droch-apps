@@ -285,6 +285,7 @@ export function Manage() {
             Sign out
           </button>
         </article>
+        <WeeklyEmail />
         <RemoveDeviceData />
         <a class="plain-link" href="/">
           ← All apps
@@ -303,6 +304,83 @@ export function Manage() {
       <EquipmentPresetSheet presetId={preset()} onClose={() => setPreset(null)} />
       <SyncSheet open={syncOpen()} onClose={() => setSyncOpen(false)} />
     </Screen>
+  );
+}
+
+/** The choice is an event like any other change, so it also works offline. */
+function WeeklyEmail() {
+  const vigla = useContext(ViglaContext);
+  const enabled = () => vigla.projection().weeklyMail;
+
+  const [asking, setAsking] = createSignal(false);
+
+  const action = createSaveAction<"on" | "off" | "send">({
+    append: (drafts) => vigla.append(drafts),
+    toast: vigla.toast,
+    onDone: (done) => {
+      setAsking(done === "on");
+      vigla.toast(
+        done === "send"
+          ? vigla.online()
+            ? "Sending last week's email"
+            : "Last week's email is sent once you are online"
+          : `Weekly email ${done}`,
+      );
+    },
+  });
+
+  return (
+    <article class="stack">
+      <label class="check">
+        <input
+          type="checkbox"
+          role="switch"
+          aria-describedby="vigla-weekly-email-note"
+          checked={enabled()}
+          disabled={action.busy()}
+          onChange={(event) => {
+            const next = event.currentTarget.checked;
+
+            // The switch shows the stored choice; it moves once the change is saved.
+            event.currentTarget.checked = enabled();
+            action.submit(next ? "on" : "off", () => ({
+              ok: true,
+              value: [{ type: "mail.weekly-set", payload: { enabled: next } }],
+            }));
+          }}
+        />
+        Weekly email
+      </label>
+      <small id="vigla-weekly-email-note">
+        Monday morning: the next test week and last week's sets per goal.
+      </small>
+      <Show when={asking() && enabled()}>
+        <div class="stack confirm" role="group" aria-label="Last week's email">
+          <p>Send last week's email now?</p>
+          <div class="row">
+            <button
+              type="button"
+              class="grow"
+              disabled={action.busy()}
+              onClick={() =>
+                action.submit("send", () => ({
+                  ok: true,
+                  value: [{ type: "mail.last-week-requested", payload: {} }],
+                }))
+              }
+            >
+              Send now
+            </button>
+            <button type="button" class="ghost grow" onClick={() => setAsking(false)}>
+              Not now
+            </button>
+          </div>
+        </div>
+      </Show>
+      <Show when={action.error()}>
+        <p role="alert">{action.error()}</p>
+      </Show>
+    </article>
   );
 }
 

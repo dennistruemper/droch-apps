@@ -165,6 +165,8 @@ export type Projection = {
   equipmentSelection: EquipmentSelection | null;
   /** Every cadence change in HLC order; each applies from the week of its own date. */
   cadenceChanges: readonly CadenceChange[];
+  /** Whether the user wants the weekly email; the last edit by HLC wins. */
+  weeklyMail: boolean;
   testDays: ReadonlyMap<string, TestDay>;
   results: ReadonlyMap<string, Result>;
   sessions: ReadonlyMap<string, Session>;
@@ -208,6 +210,7 @@ export function project(events: readonly Envelope[]): Projection {
   const removedEquipment = new Set<string>();
   const removedPresets = new Set<string>();
   let equipmentSelection: EquipmentSelection | null = null;
+  let weeklyMail = false;
 
   for (const raw of canonicalOrder(events)) {
     const event = upcast(raw);
@@ -495,6 +498,12 @@ export function project(events: readonly Envelope[]): Projection {
           anchorWeek: event.payload.anchorWeek,
         });
         break;
+      case "mail.weekly-set":
+        weeklyMail = event.payload.enabled;
+        break;
+      case "mail.last-week-requested":
+        // Only the server's mail worker acts on it.
+        break;
       case "test.day-started":
         if (testDays.has(event.payload.testDayId)) {
           orphan();
@@ -755,6 +764,7 @@ export function project(events: readonly Envelope[]): Projection {
       floorOnly: equipmentSelection.floorOnly,
     },
     cadenceChanges,
+    weeklyMail,
     testDays,
     results,
     sessions,

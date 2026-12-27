@@ -1,4 +1,10 @@
-export type Mail = { to: string; subject: string; text: string };
+export type Mail = {
+  to: string;
+  subject: string;
+  text: string;
+  html?: string;
+  headers?: Record<string, string>;
+};
 
 export type SendMail = (mail: Mail, signal?: AbortSignal) => Promise<void>;
 
@@ -27,6 +33,8 @@ export function createMailSender(options: {
           to: [{ email: mail.to }],
           subject: mail.subject,
           text: mail.text,
+          ...(mail.html ? { html: mail.html } : {}),
+          ...(mail.headers ? { headers: mail.headers } : {}),
         }),
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(10000)])

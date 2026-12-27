@@ -1303,6 +1303,15 @@
   margin: 0;
 }
 
+/* Full width and slim padding keep short button labels on one line on small phones. */
+.vigla .confirm .row {
+  align-self: stretch;
+}
+
+.vigla .confirm .row > .grow {
+  padding-inline: var(--space-sm);
+}
+
 /* The optional stopwatch of a timed set. */
 .vigla .set-watch {
   display: flex;

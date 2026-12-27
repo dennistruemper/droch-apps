@@ -6,7 +6,7 @@ export const privacyPath = "/datenschutz/";
 const email = '<a href="mailto:drochapps@roch.digital">drochapps@roch.digital</a>';
 
 const body = `<h1>Datenschutz</h1>
-<p>Stand: 14. Dezember 2026</p>
+<p>Stand: 27. Dezember 2026</p>
 
 <h2>Verantwortlicher</h2>
 <p>Dennis Roch<br>E-Mail: ${email}</p>
@@ -15,7 +15,7 @@ const body = `<h1>Datenschutz</h1>
 <p>Die Apps laufen auf einem Server der Hetzner Online GmbH in Deutschland. Anfragen gehen über Cloudflare (Cloudflare, Inc., USA), das dabei deine IP-Adresse verarbeitet. Server und Proxy speichern keine Zugriffsprotokolle. Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO).</p>
 
 <h2>Konto und App-Daten</h2>
-<p>Für das Konto speichern wir E-Mail-Adresse, Anzeigenamen und Sitzungen; eine Sitzung gilt bis zu 30 Tage. Anmeldecodes und Benachrichtigungen versenden wir über Mailtrap (Railsware Products Studio LLC, USA). Zum Schutz vor Missbrauch speichern wir je E-Mail-Adresse die Code-Anfragen bis zu einem Löschwunsch.</p>
+<p>Für das Konto speichern wir E-Mail-Adresse, Anzeigenamen und Sitzungen; eine Sitzung gilt bis zu 30 Tage. Anmeldecodes und Benachrichtigungen versenden wir über Mailtrap (Railsware Products Studio LLC, USA). Die wöchentliche Vigla-E-Mail mit deinen Trainingsdaten senden wir nur, wenn du sie einschaltest; du kannst sie jederzeit wieder abbestellen. Zum Schutz vor Missbrauch speichern wir je E-Mail-Adresse die Code-Anfragen bis zu einem Löschwunsch.</p>
 <p>Daten, die du in den Apps eingibst, etwa Teams, Spiele oder Trainingsziele, speichern wir zur Bereitstellung der App. Andere sehen sie nur, soweit du sie mit ihnen teilst. Sie bleiben bis zur Löschung deines Kontos gespeichert; Scrum-poker-Räume werden 30 Tage nach der letzten Aktivität gelöscht. Rechtsgrundlage ist Art. 6 Abs. 1 lit. b DSGVO.</p>
 
 <h2>Cookies und Browserspeicher</h2>

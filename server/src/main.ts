@@ -123,7 +123,18 @@ const applicationOptions = (id: string): ApplicationOptions => {
     ...(configuration.AUTH_SECRET ? { joinSecret: configuration.AUTH_SECRET } : {}),
     resolveUser: (token) => auth?.lookup(token) ?? null,
     ...(id === "vigla"
-      ? { renewSession: (token: string | undefined) => auth?.renew(token) ?? null }
+      ? {
+          renewSession: (token: string | undefined) => auth?.renew(token) ?? null,
+          ...(auth && configuration.AUTH_SECRET
+            ? {
+                weeklyMail: {
+                  send: sendMail,
+                  deliveryAddress: (userId: string) => auth.deliveryAddress(userId),
+                  secret: configuration.AUTH_SECRET,
+                },
+              }
+            : {}),
+        }
       : {}),
     ...(id === "kunludo"
       ? { sendMail, deliveryAddress: (userId: string) => auth?.deliveryAddress(userId) ?? null }

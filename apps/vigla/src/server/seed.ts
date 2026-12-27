@@ -1,6 +1,5 @@
 import {
   addDays,
-  localIso,
   presetEvents,
   presetTrackOrder,
   presets,
@@ -12,6 +11,7 @@ import {
   type HlcState,
 } from "../domain/index.ts";
 import type { connectDatabase } from "@repo/shared/database";
+import { berlinDate, berlinIso, instantAt } from "./berlin-time.ts";
 import { createEventStore } from "./store.ts";
 
 /**
@@ -39,38 +39,15 @@ export const testScenarios = [
     description:
       "A training session is running, with Push-ups and Hang as focus and three sets saved. For the set entry, the stopwatch and the exercise search on a phone. The session counts as left open after 12 hours; create a fresh copy then.",
   },
+  {
+    id: "weekly-email",
+    title: "Weekly email",
+    description:
+      "Fills every part of the weekly email: a test day last week and only one session, so some goals show when they were last trained. Turn it on in Manage › Account and send last week's email.",
+  },
 ] as const;
 
 export type TestScenarioId = (typeof testScenarios)[number]["id"];
-
-const timeZone = "Europe/Berlin";
-
-const offsetFormat = new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: "longOffset" });
-
-/** Minutes Europe/Berlin is ahead of UTC at an instant. */
-function offsetMinutes(instant: number) {
-  const name = offsetFormat.formatToParts(instant).find((part) => part.type === "timeZoneName");
-  const match = /GMT([+-])(\d{2}):(\d{2})/.exec(name?.value ?? "");
-
-  return match ? (match[1] === "-" ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) : 0;
-}
-
-/** The instant of a Berlin wall-clock time on a local date. */
-function instantAt(date: string, hour: number, minute = 0) {
-  const wall = Date.parse(`${date}T00:00:00Z`) + (hour * 60 + minute) * 60000;
-  const first = wall - offsetMinutes(wall) * 60000;
-
-  return wall - offsetMinutes(first) * 60000;
-}
-
-function occurredAt(instant: number) {
-  return localIso(instant, offsetMinutes(instant));
-}
-
-/** Today's local date in Berlin. */
-function berlinDate(instant: number) {
-  return occurredAt(instant).slice(0, 10);
-}
 
 type Timed = { at: number; draft: EventDraft };
 
@@ -130,12 +107,22 @@ const sessionDays: readonly { weekday: number; hour: number; minute: number }[] 
   { weekday: 5, hour: 10, minute: 0 },
 ];
 
-const shape: Record<TestScenarioId, { testWeeks: number[]; trainingWeeks: [number, number] }> = {
+const shape: Record<
+  TestScenarioId,
+  {
+    testWeeks: number[];
+    trainingWeeks: [number, number];
+    /** Sessions in the last training week; three without it. */
+    lastWeekSessions?: number;
+  }
+> = {
   // Due weeks −8, −4 and 0: this week is due.
   "test-week": { testWeeks: [-8, -4], trainingWeeks: [-8, -1] },
   // Due weeks −14, −10, −6 and −2: −6 missed, overdue since −2.
   overdue: { testWeeks: [-14, -10], trainingWeeks: [-14, -1] },
   "running-session": { testWeeks: [-8, -4], trainingWeeks: [-8, -1] },
+  // Due weeks −5 and −1, both tested; the next one is in three weeks.
+  "weekly-email": { testWeeks: [-5, -1], trainingWeeks: [-9, -1], lastWeekSessions: 1 },
 };
 
 /**
@@ -146,13 +133,13 @@ export function scenarioEvents(
   scenario: TestScenarioId,
   options: { userId: string; deviceId: string; now: number },
 ): DomainEvent[] {
-  const { testWeeks, trainingWeeks } = shape[scenario];
+  const { testWeeks, trainingWeeks, lastWeekSessions = sessionDays.length } = shape[scenario];
   const thisWeek = weekStart(berlinDate(options.now));
   const monday = (week: number) => addDays(thisWeek, week * 7);
   const timed: Timed[] = [];
   const add = (at: number, draft: EventDraft) => timed.push({ at, draft });
 
-  const start = instantAt(addDays(monday(testWeeks[0]!), -7), 19);
+  const start = instantAt(addDays(monday(Math.min(testWeeks[0]!, trainingWeeks[0])), -7), 19);
 
   for (const draft of presetEvents()) add(start, draft);
 
@@ -227,7 +214,9 @@ export function scenarioEvents(
   let sessionIndex = 0;
 
   for (let week = trainingWeeks[0]; week <= trainingWeeks[1]; week++) {
-    for (const day of sessionDays) {
+    const count = week === trainingWeeks[1] ? lastWeekSessions : sessionDays.length;
+
+    for (const day of sessionDays.slice(0, count)) {
       const date = addDays(monday(week), day.weekday);
 
       const template = sessionTemplates[sessionIndex % sessionTemplates.length]!;
@@ -270,7 +259,7 @@ export function scenarioEvents(
 
   return timed.flatMap(({ at, draft }) => {
     const stamped = stampEvents(
-      { state, deviceId: options.deviceId, now: at, occurredAt: occurredAt(at) },
+      { state, deviceId: options.deviceId, now: at, occurredAt: berlinIso(at) },
       options.userId,
       [draft],
     );

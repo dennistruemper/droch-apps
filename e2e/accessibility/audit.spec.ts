@@ -235,6 +235,11 @@ test("Vigla home, goal sheet, test day and goal detail", async ({ page }, info) 
   // The confirmation fades in; a scan during the fade measures a half-transparent toast.
   await expect(page.locator(".vigla .toast.show")).toHaveCSS("opacity", "1");
   await scan(page, info, "manage");
+  await page.getByRole("switch", { name: "Weekly email" }).click();
+  await expect(page.getByRole("button", { name: "Send now" })).toBeVisible();
+  await expect(page.locator(".vigla .toast.show")).toHaveCSS("opacity", "1");
+  await scan(page, info, "manage-weekly-email");
+  await page.getByRole("button", { name: "Not now" }).click();
   await page.getByRole("link", { name: "Today" }).click();
   await page.getByRole("button", { name: "Start test day…" }).click();
   await expect(page.getByRole("button", { name: "Start now" })).toBeVisible();

@@ -13,6 +13,14 @@ import {
 } from "../contracts/index.ts";
 import { createEventStore } from "./store.ts";
 import { createRateLimit } from "./rate-limit.ts";
+import {
+  createUnsubscribeLinks,
+  createWeeklyMailWorker,
+  unsubscribe,
+  unsubscribePath,
+} from "./weekly-mail.ts";
+import type { SendMail } from "@repo/shared/mail";
+import { escapeHtml } from "./weekly-mail-content.ts";
 
 export { appDefinition };
 
@@ -27,6 +35,14 @@ export type ViglaOptions = {
   resolveUser?: (token: string | undefined) => User | null;
   /** Sliding sessions: Vigla's sync renews the shared session while it is used. */
   renewSession?: (token: string | undefined) => { user: User; renewed: boolean } | null;
+  /** The weekly email; without it no mail is sent and unsubscribe links do not exist. */
+  weeklyMail?: {
+    send: SendMail;
+    deliveryAddress: (userId: string) => string | null;
+    /** Signs the unsubscribe links. */
+    secret: string;
+  };
+  registerCleanup?: (cleanup: () => void | Promise<void>) => void;
   now?: () => number;
   /** Overrides `syncLimits.requestsPerMinute`, for tests. */
   requestsPerMinute?: number;
@@ -48,6 +64,50 @@ export function createRoutes(options?: ViglaOptions) {
     windowMs: 60_000,
     now,
   });
+
+  let mailWorker: ReturnType<typeof createWeeklyMailWorker> | null = null;
+
+  if (options.weeklyMail) {
+    const { send, deliveryAddress, secret } = options.weeklyMail;
+    const links = createUnsubscribeLinks(secret, options.origin);
+
+    mailWorker = createWeeklyMailWorker(options.db, {
+      store,
+      send,
+      deliveryAddress,
+      unsubscribeLink: (userId) => links.link(userId),
+      origin: options.origin,
+      now,
+      ...(options.ready ? { ready: options.ready } : {}),
+    });
+
+    mailWorker.start();
+    options.registerCleanup?.(() => mailWorker?.stop());
+
+    // The signed link is the authorization: mail apps post it without a session or Origin.
+    routes.on(["GET", "POST"], unsubscribePath, (c) => {
+      c.header("Cache-Control", "no-store");
+      const userId = c.req.query("user") ?? "";
+
+      if (options.ready && !options.ready())
+        return c.html(page("<p>Vigla is being updated. Try again shortly.</p>"), 503);
+
+      if (!links.verify(userId, c.req.query("token") ?? ""))
+        return c.html(page("<p>This unsubscribe link is not valid.</p>"), 400);
+
+      // Link scanners open links in mails, so opening it only asks.
+      if (c.req.method !== "POST")
+        return c.html(
+          page(
+            `<form method="post" action="${escapeHtml(links.link(userId))}"><button>Unsubscribe</button></form>`,
+          ),
+        );
+
+      unsubscribe(store, userId, now());
+
+      return c.html(page("<p>You are unsubscribed.</p>"));
+    });
+  }
 
   routes.onError((error, c) => {
     const reference = randomUUID();
@@ -136,6 +196,8 @@ export function createRoutes(options?: ViglaOptions) {
       options.eventsPerUser,
     );
 
+    if (request.output.push.some(isMailRequest)) mailWorker?.wake();
+
     // Each log line names the client build that sent the request, so a refusal or an
     // unreadable row can be traced to the app version involved.
     const { build } = request.output;
@@ -167,6 +229,20 @@ export function createRoutes(options?: ViglaOptions) {
   });
 
   return routes;
+}
+
+/** Whether a pushed event asks for last week's email; the worker checks everything else. */
+const isMailRequest = (event: unknown) =>
+  !!event &&
+  typeof event === "object" &&
+  "type" in event &&
+  event.type === "mail.last-week-requested";
+
+/** The small page behind an unsubscribe link. */
+function page(content: string) {
+  return `<!doctype html>
+<html lang="en" data-theme="paper"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vigla weekly email</title><link rel="stylesheet" href="/styles/index.css"></head>
+<body><main><h1>Vigla weekly email</h1>${content}<p><a href="/vigla/">Open Vigla</a></p></main></body></html>`;
 }
 
 /** How often each value occurs: `{ invalid: 2, quota: 1 }`. */

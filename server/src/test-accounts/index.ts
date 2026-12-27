@@ -2,7 +2,8 @@ import * as v from "valibot";
 import { Hono } from "hono";
 import { randomBytes } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
-import type { AuthService, TestAccount } from "@repo/shared/auth";
+import { testAccountDomain, type AuthService, type TestAccount } from "@repo/shared/auth";
+import { requestCodeSchema } from "@repo/shared/contracts/auth";
 import { applications } from "../registry/index.ts";
 
 export type TestScenario = { id: string; title: string; description: string };
@@ -30,10 +31,16 @@ export type AppTestAccounts = {
 /** Checks a registry entry's shape where it is used. */
 const registered = (entry: AppTestAccounts) => entry;
 
-type Auth = Pick<AuthService, "testAccounts" | "createTestAccount" | "deleteTestAccount">;
+type Auth = Pick<
+  AuthService,
+  "testAccounts" | "createTestAccount" | "deleteTestAccount" | "readdressTestAccount"
+>;
 
 /** Copies of one scenario a preview may hold, so a public preview cannot be filled up. */
 export const copiesPerScenario = 50;
+
+/** Copies for real addresses since the start; they are not listed, so they count apart. */
+export const addressedCopies = 50;
 
 const routeSchema = v.object({
   app: v.pipe(v.string(), v.regex(/^[a-z][a-z0-9-]*$/u)),
@@ -53,6 +60,8 @@ export function createTestAccounts(options: {
 }) {
   const now = options.now ?? Date.now;
   const log = options.log ?? ((message, details) => console.info(message, details));
+
+  let addressed = 0;
 
   const copies = (accounts: readonly TestAccount[], base: string) => {
     const pattern = new RegExp(`^${base.replaceAll(".", "\\.")}(?:\\.\\d+)?@`, "u");
@@ -116,12 +125,13 @@ export function createTestAccounts(options: {
       });
       routes.get("/test-accounts/", (c) => {
         const created = c.req.query("created");
+        const own = c.req.query("own") !== undefined;
 
         return c.html(
-          page(options.sources, options.auth.testAccounts(), now(), copies, created ?? null),
+          page(options.sources, options.auth.testAccounts(), now(), copies, created ?? null, own),
         );
       });
-      routes.post("/test-accounts/:app/:scenario", (c) => {
+      routes.post("/test-accounts/:app/:scenario", async (c) => {
         const route = v.safeParse(routeSchema, c.req.param());
         const found = route.success ? find(route.output.app, route.output.scenario) : null;
 
@@ -134,14 +144,36 @@ export function createTestAccounts(options: {
             409,
           );
 
+        const entered = (await c.req.parseBody()).email;
+        const address = entered ? v.safeParse(requestCodeSchema, { email: entered }) : null;
+
+        if (address && (!address.success || address.output.email.endsWith(`@${testAccountDomain}`)))
+          return c.text("Enter a valid email address.", 400);
+
+        if (address && addressed >= addressedCopies)
+          return c.text("This preview has no more copies for own addresses.", 409);
+
         const started = performance.now();
         const { account, records } = create(found.source, found.scenario);
+
+        if (address) {
+          addressed++;
+
+          if (!options.auth.readdressTestAccount(account.id, address.output.email)) {
+            options.auth.deleteTestAccount(account.id);
+
+            return c.text("This address already has an account on this preview.", 409);
+          }
+        }
 
         log("Test account created", {
           scenario: base,
           records,
           milliseconds: Math.round(performance.now() - started),
         });
+
+        // The page is public, so it never shows a real address.
+        if (address) return c.redirect("/test-accounts/?own", 303);
 
         return c.redirect(`/test-accounts/?created=${encodeURIComponent(account.email)}`, 303);
       });
@@ -179,6 +211,7 @@ function page(
   now: number,
   copies: (accounts: readonly TestAccount[], base: string) => TestAccount[],
   created: string | null,
+  own: boolean,
 ) {
   // Only scenario accounts are confirmed, so other test-domain accounts stay unlisted.
   const createdAccount = sources
@@ -201,7 +234,7 @@ function page(
               )
               .join(
                 "",
-              )}</ul><form method="post" action="/test-accounts/${source.appId}/${scenario.id}"><button type="submit">Create a fresh copy</button></form></article>`;
+              )}</ul><form method="post" action="/test-accounts/${source.appId}/${scenario.id}"><label>Your email (optional, to receive its mail)<input type="email" name="email" autocomplete="email"></label><button type="submit">Create a fresh copy</button></form></article>`;
           })
           .join("")}</section>`,
     )
@@ -210,7 +243,7 @@ function page(
   return `<!doctype html>
 <html lang="en" data-theme="paper"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Test accounts · Droch apps</title><link rel="icon" type="image/svg+xml" href="/styles/favicon.svg"><link rel="stylesheet" href="/styles/index.css"></head>
 <body><header><strong><a href="/">Droch apps</a></strong></header>
-<main><h1>Test accounts</h1><p>Sign in with code <code>9999</code>. These accounts receive no email.</p>${createdAccount ? `<p role="status">Created <code>${escape(createdAccount.email)}</code>.</p>` : ""}${sections}</main></body></html>`;
+<main><h1>Test accounts</h1><p>Sign in with code <code>9999</code>. The listed accounts receive no email.</p>${own ? `<p role="status">Created. Sign in with your email address.</p>` : ""}${createdAccount ? `<p role="status">Created <code>${escape(createdAccount.email)}</code>.</p>` : ""}${sections}</main></body></html>`;
 }
 
 /**

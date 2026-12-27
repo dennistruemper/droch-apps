@@ -386,6 +386,11 @@ export const goldenPayloads: readonly GoldenPayload[] = [
     payload: { everyWeeks: 10, anchorWeek: "2027-01-04" },
   },
 
+  // Weekly email
+  { type: "mail.weekly-set", version: 1, label: "switched on", payload: { enabled: true } },
+  { type: "mail.weekly-set", version: 1, label: "switched off", payload: { enabled: false } },
+  { type: "mail.last-week-requested", version: 1, label: "requested", payload: {} },
+
   // Test days
   {
     type: "test.day-started",

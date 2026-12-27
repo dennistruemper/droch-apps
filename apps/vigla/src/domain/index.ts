@@ -14,3 +14,5 @@ export * from "./progress.ts";
 export * from "./equipment.ts";
 
 export * from "./training.ts";
+
+export * from "./weekly-report.ts";

@@ -33,6 +33,7 @@ const areas: Record<string, string> = {
   exercise: "Exercise",
   equipment: "Equipment",
   schedule: "Test cadence",
+  mail: "Email",
   test: "Test day",
   training: "Training",
 };
