@@ -229,9 +229,9 @@ export const recipes = [
   },
   {
     id: "mittens",
-    name: { en: "Angora mittens", de: "Angorafäustlinge" },
-    one: { en: "pair of angora mittens", de: "Paar Angorafäustlinge" },
-    many: { en: "pairs of angora mittens", de: "Paar Angorafäustlinge" },
+    name: { en: "Angora mittens", de: "Fäustlinge" },
+    one: { en: "pair of angora mittens", de: "Paar Fäustlinge" },
+    many: { en: "pairs of angora mittens", de: "Paar Fäustlinge" },
     needs: { wool: 2, angora: 3 },
     work: 210,
     worth: 32,
