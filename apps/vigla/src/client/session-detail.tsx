@@ -246,6 +246,7 @@ function AddSet(props: { sessionId: string }) {
       <ExercisePickerSheet
         open={picking()}
         focusTrackIds={session()?.focusTrackIds ?? []}
+        sessionId={session()?.id ?? null}
         ignoreEquipment
         onPick={(exerciseId) => {
           setPicking(false);

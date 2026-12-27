@@ -581,7 +581,11 @@ HLC wins.
 
 A set's exercise is chosen in a picker sheet instead of a dropdown. It lists only
 active exercises linked to a focus goal (full or half) that today's equipment
-allows. "Recent" leads with the last five distinct exercises trained among them. The
+allows. "Recent" leads with the exercises of this session and the two sessions before it,
+whatever the focus is, since training often rotates over three focus days (requested by
+the owner, 2026-12-27; replaces the last five that match the focus). Those of the
+earlier sessions still need today's equipment. Without a session, such as in the
+past-session form, the three latest sessions count. The
 rest appear once each, under their first full goal in the fixed test order (else
 their first half goal), with their other shown goals named compactly; within a goal,
 full links come before half, recently trained first, then by name. Without focus and

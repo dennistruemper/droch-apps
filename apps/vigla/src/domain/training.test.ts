@@ -281,34 +281,59 @@ describe("exercise picker", () => {
     expect(listedIds(all)).toHaveLength(exercisePresets.length);
   });
 
-  it("keeps at most five recent exercises, most recent first", () => {
-    const trained = [
-      "preset:exercise-dead-hang",
-      "preset:exercise-pull-ups",
-      "preset:exercise-chin-ups",
-      "preset:exercise-cossack-squat",
-      "preset:exercise-negative-pull-ups",
-      "preset:exercise-flexed-arm-hang",
-    ];
+  it("shows this session's exercises and those of the two before as recent, whatever the focus", () => {
+    const bar = "preset:exercise-dead-hang";
+    const horse = "preset:exercise-horse-stance-hold";
+    const towel = "preset:exercise-towel-hang";
+    const squats = "preset:exercise-bodyweight-squats";
 
     const projection = project([
       ...base,
-      ...phone([started("s0")], "2026-12-01T17:00:00+01:00"),
-      ...trained.flatMap((exerciseId, index) =>
-        phone([set(`set-${index}`, "s0", exerciseId)], `2026-12-0${index + 1}T18:00:00+01:00`),
+      ...phone([{ type: "equipment.today-set", payload: { equipmentIds: ["bar"] } }]),
+      ...phone([started("a"), set("a1", "a", squats), finished("a")], "2026-12-03T18:00:00+01:00"),
+      ...phone(
+        [started("b"), set("b1", "b", horse), set("b2", "b", towel), finished("b")],
+        "2026-12-05T18:00:00+01:00",
       ),
+      // Without a set left, a session does not use up one of the two.
+      ...phone([started("empty"), finished("empty")], "2026-12-06T18:00:00+01:00"),
+      ...phone([started("c"), set("c1", "c", pushUps), finished("c")], "2026-12-07T18:00:00+01:00"),
+      ...phone([started("now", [hang])], "2026-12-08T18:00:00+01:00"),
+      ...phone([set("n1", "now", bar)], "2026-12-08T18:05:00+01:00"),
     ]);
 
-    const picker = exercisePicker(projection, {
+    const recent = (sessionId?: string) => {
+      const picker = exercisePicker(projection, {
+        today,
+        focusTrackIds: [hang],
+        showAll: false,
+        query: "",
+        ...(sessionId ? { sessionId } : {}),
+      });
+
+      // Shown as recent, an exercise is neither listed again nor counted as hidden.
+      expect(new Set(listedIds(picker)).size).toBe(listedIds(picker).length);
+      expect(picker.hidden).toBe(exercisePresets.length - listedIds(picker).length);
+
+      return picker.groups[0]?.entries.map((entry) => entry.exercise.id);
+    };
+
+    // The squats are three sessions back; the towel is not among today's equipment.
+    expect(recent("now")).toEqual([bar, pushUps, horse]);
+    // An earlier session looks back from itself and always keeps its own exercises.
+    expect(new Set(recent("b"))).toEqual(new Set([horse, towel, squats]));
+    // Without a session, the three latest count.
+    expect(recent()).toEqual([bar, pushUps, horse]);
+
+    const search = exercisePicker(projection, {
       today,
-      focusTrackIds: [],
+      focusTrackIds: [hang],
       showAll: false,
-      query: "",
+      query: "horse",
+      sessionId: "now",
     });
 
-    expect(picker.groups[0]?.entries.map((entry) => entry.exercise.id)).toEqual(
-      trained.slice(1).reverse(),
-    );
+    expect(names(search)).toEqual([["matches", ["Horse stance hold (-)"]]]);
   });
 
   it("searches every exercise, ranks name matches first and keeps those outside the filters apart", () => {

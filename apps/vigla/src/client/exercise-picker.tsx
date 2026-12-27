@@ -35,13 +35,15 @@ import type { Field } from "./session-model.ts";
 
 /**
  * Pick the exercise for a set: only exercises linked to a focus goal that today's
- * equipment allows, grouped by goal. "Show all" drops both filters for this pick, and a
+ * equipment allows, grouped by goal, after the exercises of this session (`sessionId`)
+ * and the two before it. "Show all" drops both filters for this pick, and a
  * search always looks through all exercises.
  * A past session passes `ignoreEquipment`, since today's equipment says nothing about it.
  */
 export function ExercisePickerSheet(props: {
   open: boolean;
   focusTrackIds: readonly string[];
+  sessionId?: string | null;
   ignoreEquipment?: boolean;
   onPick: (exerciseId: string) => void;
   onClose: () => void;
@@ -50,6 +52,7 @@ export function ExercisePickerSheet(props: {
     <Sheet open={props.open} title="Choose exercise" tall onClose={props.onClose}>
       <PickerList
         focusTrackIds={props.focusTrackIds}
+        sessionId={props.sessionId ?? null}
         ignoreEquipment={!!props.ignoreEquipment}
         onPick={props.onPick}
       />
@@ -59,6 +62,7 @@ export function ExercisePickerSheet(props: {
 
 function PickerList(props: {
   focusTrackIds: readonly string[];
+  sessionId?: string | null;
   ignoreEquipment: boolean;
   onPick: (id: string) => void;
 }) {
@@ -70,6 +74,7 @@ function PickerList(props: {
     exercisePicker(vigla.projection(), {
       today: vigla.today(),
       focusTrackIds: props.focusTrackIds,
+      sessionId: props.sessionId ?? null,
       showAll: showAll(),
       query: query(),
       ignoreEquipment: props.ignoreEquipment,

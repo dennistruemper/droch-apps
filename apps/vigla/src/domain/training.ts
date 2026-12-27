@@ -66,7 +66,7 @@ export type PickerEntry = {
 };
 
 /**
- * "recent": the last exercises trained; "goal": exercises whose first full (else half)
+ * "recent": exercises of this session and the ones before it; "goal": exercises whose first full (else half)
  * shown goal is `trackId`; "other": exercises without a shown goal; "matches": a search,
  * best matches first; "outside": matches that the focus or today's equipment leaves out.
  */
@@ -85,8 +85,35 @@ export type ExercisePicker = {
   hidden: number;
 };
 
-/** How many recently trained exercises lead the picker. */
-export const recentExercises = 5;
+/** Exercises of this session and this many before it lead the picker: a three-day split. */
+export const recentSessionsBefore = 2;
+
+/**
+ * The exercises of a session and of the ones trained before it, apart. Sessions without
+ * sets do not count. Without a session, such as while logging a past one, only the
+ * latest ones count, one more of them.
+ */
+function recentlyTrained(projection: Projection, sessionId: string | null) {
+  const current = sessionId ? projection.sessions.get(sessionId) : undefined;
+
+  const exercisesOf = (session: Session) =>
+    liveSets(projection, session).map((set) => set.exerciseId);
+
+  const before = [...projection.sessions.values()]
+    .filter(
+      (session) =>
+        session !== current &&
+        (!current || Date.parse(session.startedAt) <= Date.parse(current.startedAt)) &&
+        liveSets(projection, session).length > 0,
+    )
+    .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt))
+    .slice(0, current ? recentSessionsBefore : recentSessionsBefore + 1);
+
+  return {
+    current: new Set(current ? exercisesOf(current) : []),
+    before: new Set(before.flatMap(exercisesOf)),
+  };
+}
 
 /** The latest set of each exercise, from sets that are not voided. */
 export function lastSets(projection: Projection): ReadonlyMap<string, TrainingSet> {
@@ -159,8 +186,9 @@ function matchRank(name: string, query: string) {
 
 /**
  * The exercises to pick from for a set. Without `showAll`, only exercises linked to a
- * focus goal (full or half) that today's equipment allows. The recently trained ones
- * lead; the rest appear once each, under their first full (else half) goal in the fixed
+ * focus goal (full or half) that today's equipment allows. The exercises of this session
+ * and the two before it lead whatever the focus is, those of earlier sessions only if
+ * today's equipment allows them; the rest appear once each, under their first full (else half) goal in the fixed
  * order, full links before half, recently trained first, then by name. A search lists
  * the matches alone: exact names, then names and then words that start with it. It looks
  * through all exercises; matches outside the filters follow in their own group. Only a
@@ -175,6 +203,8 @@ export function exercisePicker(
     focusTrackIds: readonly string[];
     showAll: boolean;
     query: string;
+    /** The session the set belongs to; "Recent" looks back from it. */
+    sessionId?: string | null;
     ignoreEquipment?: boolean;
   },
 ): ExercisePicker {
@@ -219,10 +249,23 @@ export function exercisePicker(
   const recency = (a: Exercise, b: Exercise) =>
     usedAt(b) - usedAt(a) || a.name.localeCompare(b.name);
 
+  const trained = recentlyTrained(projection, input.sessionId ?? null);
+  const usable = new Set(input.showAll ? all : equipment.shown);
+
+  const recent = all
+    .filter(
+      (exercise) =>
+        trained.current.has(exercise.id) ||
+        (trained.before.has(exercise.id) && usable.has(exercise)),
+    )
+    .sort(recency);
+
+  const inside = new Set([...allowed, ...recent]);
+
   const counts = {
     byFocus: focused,
     byEquipment: !input.showAll && equipment.active,
-    hidden: all.length - allowed.length,
+    hidden: all.length - inside.size,
   };
 
   if (query) {
@@ -235,8 +278,6 @@ export function exercisePicker(
     const ranked = matching
       .sort((a, b) => matchRank(a.name, query) - matchRank(b.name, query) || recency(a, b))
       .map((item) => entry(item, null));
-
-    const inside = new Set(allowed);
 
     const groups: PickerGroup[] = [
       {
@@ -253,11 +294,6 @@ export function exercisePicker(
 
     return { groups: groups.filter((group) => group.entries.length), ...counts };
   }
-
-  const recent = allowed
-    .filter((exercise) => used.has(exercise.id))
-    .sort(recency)
-    .slice(0, recentExercises);
 
   const rest = allowed.filter((exercise) => !recent.includes(exercise));
   const home = (exercise: Exercise) => goalsOf(exercise)[0] ?? null;

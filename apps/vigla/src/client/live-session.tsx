@@ -668,6 +668,7 @@ export function LiveSession() {
       <ExercisePickerSheet
         open={picking()}
         focusTrackIds={focus()}
+        sessionId={open()?.session.id ?? null}
         onPick={(exerciseId) => {
           // Close the sheet first, so the amount field can take focus within this tap.
           setPicking(false);
