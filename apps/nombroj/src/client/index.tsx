@@ -1,7 +1,7 @@
 import * as v from "valibot";
 import { render } from "@solidjs/web";
 import type { JSX } from "@solidjs/web";
-import { createSignal, For, onSettled, Show } from "solid-js";
+import { createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import { Account } from "@repo/shared/account";
 import type { User } from "@repo/shared/contracts/auth";
 import { AppAppearance } from "@repo/shared/settings";
@@ -13,6 +13,7 @@ import {
   type Statistics,
 } from "../contracts/index.ts";
 import { AcrossApps } from "./across.tsx";
+import { Objections } from "./objections.tsx";
 import {
   allApps,
   init,
@@ -249,6 +250,7 @@ function Overview(props: {
 const pages = [
   { path: "/nombroj/", title: "Apps" },
   { path: "/nombroj/across/", title: "Across apps" },
+  { path: "/nombroj/objections/", title: "Objections" },
 ] as const;
 
 function Dashboard() {
@@ -287,17 +289,17 @@ function Dashboard() {
   };
 
   const location = useLocation();
-  const across = () => location.pathname.startsWith("/nombroj/across");
+
+  const currentPage = () =>
+    pages.find((page) => `${location.pathname}/`.startsWith(page.path) && page !== pages[0]) ??
+    pages[0];
 
   return (
     <>
       <nav aria-label="Statistics">
         <For each={pages}>
           {(page) => (
-            <a
-              href={page.path}
-              aria-current={across() === (page.path === "/nombroj/across/") ? "page" : undefined}
-            >
+            <a href={page.path} aria-current={currentPage() === page ? "page" : undefined}>
               {page.title}
             </a>
           )}
@@ -320,18 +322,21 @@ function Dashboard() {
       </Show>
       <Show when={statistics()}>
         {(loaded) => (
-          <Show
-            when={across()}
-            fallback={
+          <Switch>
+            <Match when={currentPage().title === "Apps"}>
               <Overview
                 statistics={loaded()}
                 open={model().open}
                 toggle={(app) => dispatch({ kind: "toggle", app })}
               />
-            }
-          >
-            <AcrossApps statistics={loaded()} />
-          </Show>
+            </Match>
+            <Match when={currentPage().title === "Across apps"}>
+              <AcrossApps statistics={loaded()} />
+            </Match>
+            <Match when={currentPage().title === "Objections"}>
+              <Objections />
+            </Match>
+          </Switch>
         )}
       </Show>
     </>
@@ -362,7 +367,7 @@ function layout(user: () => User | null, signOut: () => Promise<void>, content: 
   );
 }
 
-// One route for both pages, so switching between them keeps the loaded statistics.
+// One route for all pages, so switching between them keeps the loaded statistics.
 const Router = createRouter({
   base: "/nombroj",
   routes: [

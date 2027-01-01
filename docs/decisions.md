@@ -70,7 +70,8 @@ accounts and email addresses are never shown; the server only returns totals. Th
 session lookup handed to each app notes the last day per account and app, with plain
 user IDs: they are random UUIDs, and a keyed hash could be reversed by anyone holding
 the auth database. Apps report which accounts have data in them. GPC and DNT do not
-apply here; the privacy page offers objection by email. Comparing visitors with
+apply here; the privacy page offers objection by email, which
+the owner records on the "Objections" page. Comparing visitors with
 signed-in accounts gives a rough idea of how much traffic is unrecognized bots.
 
 **Colors (2027-01-01):** the circle of apps used together gives each app its own color,

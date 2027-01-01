@@ -8,6 +8,13 @@
       "when": 1798802180206,
       "tag": "0000_panoramic_demogoblin",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798814300367,
+      "tag": "0001_calm_shinko_yamashiro",
+      "breakpoints": true
     }
   ]
 }

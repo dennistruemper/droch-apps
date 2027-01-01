@@ -33,6 +33,11 @@ export const counters = sqliteTable(
   (table) => [primaryKey({ columns: [table.day, table.app, table.kind, table.key] })],
 );
 
+/** Accounts that objected to the account statistics; nothing else is kept about them. */
+export const objections = sqliteTable("objections", {
+  userId: text("user_id").primaryKey(),
+});
+
 /** The last day each account used an app. */
 export const usage = sqliteTable(
   "usage",

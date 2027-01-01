@@ -206,6 +206,13 @@ const applicationOptions = (id: string): ApplicationOptions => {
       ? {
           isAdmin,
           statistics: () => statistics.statistics(trackedApps, auth?.countAccounts() ?? 0),
+          setObjection: (email: string, objects: boolean) => {
+            const userId = auth?.accountId(email);
+
+            if (userId) statistics.setObjection(userId, objects);
+
+            return Boolean(userId);
+          },
         }
       : {}),
     ...(id === "kunludo"

@@ -258,6 +258,11 @@ export function createAuthService(options: {
         null
       );
     },
+    accountId(email: string): string | null {
+      return (
+        db.select({ id: users.id }).from(users).where(eq(users.email, email)).get()?.id ?? null
+      );
+    },
     /** Every registered account. */
     countAccounts(): number {
       return db.select({ total: count() }).from(users).get()!.total;
