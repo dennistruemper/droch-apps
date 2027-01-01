@@ -462,8 +462,9 @@ The backend's `server/src/analytics/` module owns `analytics.sqlite`. It counts 
 served app document and the app list, and notes which signed-in accounts use which app
 when an app resolves their session. Every listed app with server routes also provides
 `accountIds` in its registry entry. The unlisted `nombroj` app has no database; it
-shows what the backend hands it. There is no client script, cookie or browser
-storage. Details and privacy rules are in
+shows what the backend hands it. The static app list asks `/api/nombroj/access` whether
+to show its entry, because the session cookie is only sent to `/api`. Counting uses no client script, cookie or
+browser storage. Details and privacy rules are in
 [Nombroj](../apps/nombroj/AGENTS.md).
 
 ## Avantaĝo

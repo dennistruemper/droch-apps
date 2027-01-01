@@ -7,6 +7,19 @@ import type { PageLoad } from "../analytics/index.ts";
 /** The app list at `/`, counted like an app in the visitor statistics. */
 export const homeId = "home";
 
+/**
+ * Shows the unlisted entries to accounts that may open them. The session cookie only
+ * reaches `/api`, so the page asks there. `pageshow` also fires when the browser
+ * restores the page after signing in or out.
+ */
+const revealEntries = `addEventListener("pageshow", () => {
+  for (const entry of document.querySelectorAll("[data-access]"))
+    fetch(entry.dataset.access)
+      .then((response) => response.json())
+      .then(({ allowed }) => { entry.hidden = allowed !== true; })
+      .catch(() => { entry.hidden = true; });
+});`;
+
 export type FrontendResponse = { body: Uint8Array | string; contentType: string };
 
 export type FrontendReader = (appId: string, pathname: string) => Promise<FrontendResponse | null>;
@@ -118,14 +131,13 @@ export function createApplication(options: {
 <html lang="en" data-theme="paper"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Droch apps</title><link rel="icon" type="image/svg+xml" href="/styles/favicon.svg"><link rel="stylesheet" href="/styles/index.css"></head>
 <body><header><strong>Droch apps</strong><small>A little collection of hobby apps</small></header>
 <main><h1>Explore the apps.</h1>${applications
-      .filter((application) => !("unlisted" in application))
       .map(
         (application) =>
-          `<article><h2><a href="/${application.id}/">${application.title}</a></h2><p>${application.description}</p></article>`,
+          `<article${"unlisted" in application ? ` hidden data-access="/api/${application.id}/access"` : ""}><h2><a href="/${application.id}/">${application.title}</a></h2><p>${application.description}</p></article>`,
       )
       .join(
         "",
-      )}${options.testAccountRoutes ? `<article><h2><a href="/test-accounts/">Test accounts</a></h2></article>` : ""}</main><footer><a href="${privacyPath}" lang="de">Datenschutz</a></footer></body></html>`);
+      )}${options.testAccountRoutes ? `<article><h2><a href="/test-accounts/">Test accounts</a></h2></article>` : ""}</main><footer><a href="${privacyPath}" lang="de">Datenschutz</a></footer><script>${revealEntries}</script></body></html>`);
   });
   app.get("/styles/*", async (context) => {
     const stylesheet = await options.readFrontend("styles", context.req.path);

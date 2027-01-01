@@ -30,6 +30,22 @@ describe("statistics route", () => {
     expect(await response.json()).toEqual(statistics);
   });
 
+  it("tells the app list who may open the statistics, without an error for the others", async () => {
+    const allowed = async (options: Parameters<typeof routes>[0], request?: RequestInit) => {
+      const response = await routes(options).request("/access", request);
+
+      expect(response.status).toBe(200);
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+
+      return response.json();
+    };
+
+    expect(await allowed({ admin: true }, signedIn)).toEqual({ allowed: true });
+    expect(await allowed({ admin: true })).toEqual({ allowed: false });
+    expect(await allowed({}, signedIn)).toEqual({ allowed: false });
+    expect(await allowed({ ready: false, admin: true }, signedIn)).toEqual({ allowed: false });
+  });
+
   it("waits for pending migrations", async () => {
     expect(
       (await routes({ ready: false, admin: true }).request("/statistics", signedIn)).status,

@@ -36,6 +36,18 @@ export function createRoutes(options?: NombrojOptions) {
     return c.json(v.parse(statisticsSchema, options.statistics()));
   });
 
+  /** Lets the app list show its entry; always 200, since most visitors may not. */
+  routes.get("/access", (c) => {
+    c.header("Cache-Control", "no-store");
+
+    const user =
+      !options.ready || options.ready()
+        ? options.resolveUser?.(getCookie(c, `${options.cookieName}_auth`))
+        : null;
+
+    return c.json({ allowed: Boolean(user && options.isAdmin?.(user.id)) });
+  });
+
   return routes;
 }
 
