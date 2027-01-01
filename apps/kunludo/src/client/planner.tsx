@@ -472,17 +472,19 @@ export function Planner(props: { user: User; logout: () => void }) {
                 <Show when={model().error}>
                   <div class="zs-banner" role="alert">
                     {model().error}
-                    <Show when={model().retry}>
-                      <button
-                        disabled={!!model().pending}
-                        onClick={() => dispatch({ kind: "retry" })}
-                      >
-                        Anfrage erneut senden
+                    <div>
+                      <Show when={model().retry}>
+                        <button
+                          disabled={!!model().pending}
+                          onClick={() => dispatch({ kind: "retry" })}
+                        >
+                          Anfrage erneut senden
+                        </button>
+                      </Show>
+                      <button disabled={busy()} onClick={() => dispatch({ kind: "load" })}>
+                        Aktualisieren
                       </button>
-                    </Show>{" "}
-                    <button disabled={busy()} onClick={() => dispatch({ kind: "load" })}>
-                      Aktualisieren
-                    </button>
+                    </div>
                   </div>
                 </Show>
                 <Show when={model().notice}>

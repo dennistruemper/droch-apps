@@ -1,17 +1,8 @@
-.account-bar,
-.account-actions,
-.game-actions,
 .tile-editor-actions {
   display: flex;
-  gap: 0.75rem;
+  gap: var(--space-sm);
   flex-wrap: wrap;
   align-items: center;
-}
-.account-bar {
-  justify-content: space-between;
-}
-.account-bar button {
-  padding: 0.3rem 0.7rem;
 }
 .tile-editor-rows {
   display: grid;
@@ -379,8 +370,9 @@ body:has(.game-shell) {
   font-size: 12px;
 }
 .game-actions {
+  display: flex;
+  align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
 }
 .game-actions button {
   min-height: 44px;
@@ -438,9 +430,12 @@ body:has(.game-shell) {
   font-size: 20px;
 }
 .game-dialog > button,
-.game-dialog article button {
+.game-dialog .dialog-actions button {
   min-height: 44px;
-  margin: 4px 0;
+}
+.game-dialog > button,
+.game-dialog .dialog-actions {
+  margin-block: 4px;
 }
 .bonus-key {
   --board-cell: 44px;
@@ -566,7 +561,6 @@ body:has(.game-shell) {
 
 .tile-editor-actions button {
   padding: 0.3rem 0.6rem;
-  margin: 0.25rem;
 }
 
 .account-note {

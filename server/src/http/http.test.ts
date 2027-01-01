@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
-import { createApplication } from "./index.ts";
+import { createApplication, homeId } from "./index.ts";
 import { databaseDefinitions } from "../registry/index.ts";
 
 describe("HTTP composition", () => {
@@ -48,6 +48,7 @@ describe("HTTP composition", () => {
     expect(await (await app.request("/")).text()).not.toContain("observo");
     expect(databaseDefinitions.map(({ id }) => id)).toEqual([
       "auth",
+      "analytics",
       "kunludo",
       "poker",
       "vortoj",
@@ -103,6 +104,33 @@ describe("HTTP composition", () => {
     expect((await unready.request("/health/live")).status).toBe(200);
     expect((await unready.request("/health/ready")).status).toBe(503);
   });
+  it("counts served pages for the statistics, except assets and Nombroj itself", async () => {
+    const loads: { app: string; path: string; agent: string | undefined }[] = [];
+
+    const counted = createApplication({
+      ready: async () => true,
+      readFrontend: async (_id, path) =>
+        path.endsWith(".js")
+          ? { body: "", contentType: "text/javascript" }
+          : { body: "page", contentType: "text/html" },
+      recordVisit: (load) =>
+        loads.push({ app: load.app, path: load.path, agent: load.header("User-Agent") }),
+    });
+
+    const headers = { "User-Agent": "Browser" };
+
+    await counted.request("/", { headers });
+    await counted.request("/vortoj/room/1?x=1", { headers });
+    await counted.request("/vortoj/assets/index.js", { headers });
+    await counted.request("/nombroj/", { headers });
+
+    expect(loads).toEqual([
+      { app: homeId, path: "/", agent: "Browser" },
+      { app: "vortoj", path: "/vortoj/room/1", agent: "Browser" },
+    ]);
+    expect(await (await counted.request("/")).text()).not.toContain('href="/nombroj/"');
+  });
+
   it("serves the privacy policy in German and links it from the app list", async () => {
     const redirect = await app.request("/datenschutz");
     expect(redirect.status).toBe(308);
@@ -115,8 +143,7 @@ describe("HTTP composition", () => {
     expect(page).toContain('<html lang="de"');
     expect(page).toContain("<h1>Datenschutz</h1>");
     expect(page).toContain("§ 25 Abs. 2 Nr. 2 TDDDG");
-    // Only current processing is described; analytics is added with its implementation.
-    expect(page).not.toMatch(/analytics|Besucherstatistik/iu);
+    expect(page).toContain("Global Privacy Control");
     expect(await (await app.request("/")).text()).toContain('href="/datenschutz/"');
   });
   it("mounts the browser-only calculator without an API or database", async () => {

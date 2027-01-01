@@ -14,6 +14,8 @@ import type { SendMail } from "@repo/shared/mail";
 
 export { appDefinition };
 
+export { accountIds } from "./accounts.ts";
+
 export { testAccounts } from "./seed.ts";
 
 export type KunludoOptions = {

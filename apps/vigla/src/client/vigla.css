@@ -581,6 +581,7 @@
 
 /* --- Lists and facts --- */
 .vigla .list {
+  display: block;
   padding: 0;
   overflow: hidden;
   border: var(--border-width) solid var(--color-fg);
@@ -1531,15 +1532,6 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-md);
-}
-
-/* Shared sign-in form buttons */
-.account-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-sm);
-  margin-top: var(--space-sm);
 }
 
 /* Score goal slider */

@@ -6,7 +6,7 @@ import { resolve, join } from "node:path";
 import { randomUUID } from "node:crypto";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createVortojService } from "./service.ts";
-import { createRoutes } from "./index.ts";
+import { accountIds, createRoutes } from "./index.ts";
 import { snapshotSchema, type GameCommand } from "../contracts/index.ts";
 
 const cleanup: (() => void)[] = [];
@@ -132,6 +132,10 @@ describe("Vortoj durable rooms", () => {
     );
     f.service.deleteSet(f.a, set.id);
     expect(f.service.snapshot(room.id, f.a).tileSet.name).toBe("Ä and Æ");
+
+    // Both have data: one owns and joined a room, the other only saved a tile set.
+    f.service.saveSet(f.b, { name: "Mine", tiles: [{ letter: "A", count: 40, points: 1 }] });
+    expect(accountIds(f.db.db).toSorted()).toEqual([f.a.id, f.b.id].toSorted());
   });
   it("bounds room creation per owner without blocking another account or existing games", () => {
     const f = fixture();

@@ -39,6 +39,32 @@ select:disabled {
   border-color: var(--color-fg) !important;
 }
 
+/* Neighbouring buttons never touch: an element that holds only buttons spaces them.
+   Zero specificity, so any app rule wins; a deliberately joined group sets its own gap.
+   Buttons between other content need an element of their own. */
+:where(div, p, form, nav, header, footer):where(
+    :has(
+      > :is(button, [type="submit"], [type="button"], [type="reset"], [role="button"])
+        + :is(button, [type="submit"], [type="button"], [type="reset"], [role="button"])
+    )
+  ):where(
+    :not(:has(> :not(button, [type="submit"], [type="button"], [type="reset"], [role="button"])))
+  ) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
+/* The sign-in buttons keep the same distance from the field above them. */
+.account-actions {
+  margin-top: var(--space-sm);
+}
+
+/* Drochsign spaces labelled groups twice as far; buttons keep one distance everywhere. */
+[role="group"] {
+  gap: var(--space-sm);
+}
+
 [data-theme="antique-paper"] {
   --color-bg: #f3e8c8;
   --color-fg: #231f18;

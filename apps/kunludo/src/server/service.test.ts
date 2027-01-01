@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import * as v from "valibot";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { createTeamService } from "./service.ts";
-import { createRoutes } from "./index.ts";
+import { accountIds, createRoutes } from "./index.ts";
 import { profiles } from "./schema.ts";
 import { teamInputSchema, type Action } from "../contracts/index.ts";
 
@@ -62,6 +62,16 @@ function fixture() {
 }
 
 describe("teams, privacy and transactional planning", () => {
+  it("reports accounts without the people admins added by name", () => {
+    const f = fixture(),
+      teamId = f.create();
+
+    f.enter(teamId);
+    f.send(alice, { kind: "add-guest", teamId, name: "Grandpa" });
+
+    expect(accountIds(f.connection.db).toSorted()).toEqual(["alice", "bob"]);
+  });
+
   it("creates the account as admin, uses one identity across unrestricted clubs and rejects named rosters", () => {
     const f = fixture(),
       a = f.create(alice, "Adults", "Club A"),

@@ -263,6 +263,7 @@ describe("test stage start", () => {
         .sort(),
     ).toEqual([
       `kunludo.guests@${testAccountDomain}`,
+      `nombroj.owner@${testAccountDomain}`,
       `vigla.overdue@${testAccountDomain}`,
       `vigla.running-session@${testAccountDomain}`,
       `vigla.test-week@${testAccountDomain}`,

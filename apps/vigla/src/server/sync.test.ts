@@ -11,7 +11,7 @@ import { createTestMailSender } from "@repo/shared/mail";
 import { formatHlc, stampEvents, type EventDraft } from "../domain/index.ts";
 import { syncLimits, syncResponseSchema } from "../contracts/index.ts";
 import { goldenEnvelopes, goldenPayloads } from "../domain/fixtures/index.ts";
-import { createRoutes } from "./index.ts";
+import { accountIds, createRoutes } from "./index.ts";
 import { createEventStore } from "./store.ts";
 import { events, serverLog } from "./schema.ts";
 
@@ -155,6 +155,7 @@ describe("Vigla sync endpoint", () => {
     ]);
     expect(first.events).toEqual(pushed.map((event, index) => ({ event, serverSeq: index + 1 })));
     expect(first).toMatchObject({ cursor: 2, hasMore: false, rejected: [] });
+    expect(accountIds(f.vigla.db)).toEqual([alice.user.id]);
 
     // A retry after a lost response stores nothing twice.
     const retry = await f.syncOk(alice, 2, [...pushed].reverse());

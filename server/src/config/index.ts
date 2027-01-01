@@ -41,6 +41,20 @@ const configurationSchema = v.object({
     3000,
   ),
   NODE_ENV: v.optional(v.picklist(["development", "production", "test"]), "production"),
+  /** Comma-separated addresses of accounts that may open the visitor statistics. */
+  ADMIN_EMAILS: v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((value) =>
+        value
+          .split(",")
+          .map((email) => email.trim().toLowerCase())
+          .filter(Boolean),
+      ),
+      v.array(emailAddressSchema),
+    ),
+    "",
+  ),
   SESSION_COOKIE_NAME: v.optional(
     v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_-]+$/u)),
     "droch_session",

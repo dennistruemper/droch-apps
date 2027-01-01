@@ -53,12 +53,6 @@ button {
   letter-spacing: 0.14em;
   font-weight: 700;
 }
-.zs-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  align-items: center;
-}
 .zs-team-actions {
   margin-bottom: 1.5rem;
 }
@@ -100,9 +94,6 @@ button.secondary {
   flex-wrap: wrap;
 }
 .zs-filters {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
   margin-block: 0.5rem 1.5rem;
 }
 .zs-filters button,
@@ -189,10 +180,6 @@ button.secondary {
   border-top: 1px solid color-mix(in srgb, var(--color-fg) 20%, transparent);
   padding-top: 1rem;
   margin-top: 1rem;
-}
-.zs-answer-buttons {
-  display: flex;
-  gap: 0.4rem;
 }
 .zs-status {
   font-size: 0.85rem;
@@ -307,8 +294,8 @@ summary {
   border: 1px solid var(--color-fg);
   margin: 1rem 0;
 }
-.zs-banner button {
-  margin-left: 1rem;
+.zs-banner > div {
+  margin-top: var(--space-sm);
 }
 .zs-editor,
 .zs-code {
@@ -388,9 +375,6 @@ summary {
 .zs-pin {
   font-size: 1.8rem;
   letter-spacing: 0.18em;
-}
-.zs-code button {
-  margin-right: 0.5rem;
 }
 .zs-empty {
   padding: 2rem 0;

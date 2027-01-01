@@ -1,0 +1,97 @@
+import type { Page } from "@playwright/test";
+import { randomUUID } from "node:crypto";
+import { test, expect, localStackMode } from "./fixtures.ts";
+
+// Headless browsers count as automated clients, so visits use an ordinary browser name.
+test.use({
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+});
+
+async function signIn(page: Page, email: string) {
+  await page.goto("/nombroj/");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await page.getByLabel("Sign-in code").fill("9999");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+}
+
+test("an administrator sees counted visits per app", async ({ page, baseURL }) => {
+  test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
+
+  await page.goto("/poker/");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator('a[href="/nombroj/"]')).toHaveCount(0);
+
+  await signIn(page, "nombroj.owner@droch.dev");
+
+  const button = page.getByRole("button", { name: "Scrum poker" });
+  const poker = page.getByRole("row").filter({ has: button });
+
+  await expect(page.getByRole("columnheader", { name: "Visitors today" })).toBeVisible();
+  await expect(poker.getByRole("cell").nth(1)).not.toHaveText("0");
+  // Scrum poker has no sign-in, so there are no accounts to count.
+  await expect(poker.getByRole("cell").last()).toHaveText("–");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByRole("img", { name: /^Visitors per day/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "/poker/", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email address")).toBeVisible();
+});
+
+test("reading Kunludo and Vortoj signed in counts as using both", async ({ page, baseURL }) => {
+  test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
+
+  await signIn(page, "nombroj.owner@droch.dev");
+  await expect(page.getByRole("table")).toBeVisible();
+
+  // Opening the apps is enough; nothing is saved in them.
+  for (const app of ["kunludo", "vortoj"]) {
+    const answered = page.waitForResponse(
+      (response) => response.url().includes(`/api/${app}/`) && response.ok(),
+    );
+
+    await page.goto(`/${app}/`);
+    await answered;
+  }
+
+  await page.goto("/nombroj/");
+  await page.getByRole("link", { name: "Across apps" }).click();
+  await expect(page).toHaveURL(/\/nombroj\/across\/$/);
+
+  const kunludo = page.getByRole("button", { name: /^Kunludo .*also use Vortoj/ });
+  const vortoj = page.getByRole("button", { name: /^Vortoj .*also use Kunludo/ });
+
+  // Keyboard focus highlights like hovering.
+  await page.keyboard.press("Tab");
+  await kunludo.focus();
+  await expect(vortoj).toContainText("shared");
+  await page.keyboard.press("Enter");
+  await expect(kunludo).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Tab");
+
+  // A second tap releases an app, although it keeps the focus.
+  await kunludo.getByText("Kunludo").click();
+  await page.mouse.move(0, 0);
+  await expect(kunludo).toHaveAttribute("aria-pressed", "false");
+  await expect(vortoj).not.toContainText("shared");
+
+  await page.goBack();
+  await expect(page.getByRole("table")).toBeVisible();
+  await page.goto("/nombroj/across/");
+  await expect(page.getByRole("heading", { name: "Used together" })).toBeVisible();
+});
+
+test("other accounts cannot see the statistics", async ({ page, baseURL }) => {
+  test.skip(!localStackMode(baseURL ?? ""), "Signing in requires local test auth");
+
+  await signIn(page, `visitor-${randomUUID()}@example.test`);
+  await page.getByLabel("Account display name", { exact: true }).fill("Visitor");
+  await page.getByRole("button", { name: "Save name", exact: true }).click();
+
+  await expect(page.getByRole("alert")).toHaveText("This account cannot see the statistics.");
+  await expect(page.getByRole("table")).toHaveCount(0);
+});
