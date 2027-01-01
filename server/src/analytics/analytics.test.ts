@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { connectDatabase, migrateDatabase } from "@repo/shared/database";
 import { statisticsDays } from "@repo/nombroj/contracts";
 import { createUseRecorder, createVisitRecorder, type PageLoad } from "./index.ts";
-import { usage, visitors } from "./schema.ts";
+import { objections, usage, visitors } from "./schema.ts";
 import { createStatisticsStore } from "./store.ts";
 
 const cleanup: (() => void)[] = [];
@@ -146,6 +146,33 @@ describe("account use", () => {
       { apps: ["vortoj"], accounts: 1 },
     ]);
     expect(JSON.stringify(statistics)).not.toMatch(/ann|ben|cem|dora/);
+  });
+
+  it("forgets an account that objects, leaves it out of every total and can count it again", () => {
+    const db = database();
+    const store = createStatisticsStore(db, { now: () => Date.parse("2026-12-14T10:00:00Z") });
+    const tracked = [{ id: "vortoj", title: "Vortoj", accountIds: () => ["ann", "ben"] }];
+
+    store.recordUse("vortoj", "ann");
+    store.recordUse("vortoj", "ben");
+    store.setObjection("ann", true);
+    store.setObjection("ann", true);
+    store.recordUse("vortoj", "ann");
+
+    const without = store.statistics(tracked, 2);
+
+    expect(db.select().from(usage).all()).toEqual([
+      { app: "vortoj", userId: "ben", lastDay: "2026-12-14" },
+    ]);
+    expect(without.accounts).toEqual({ total: 1, active: 1 });
+    expect(without.apps[0]!.accounts).toEqual({ total: 1, active: 1 });
+    expect(without.combinations).toEqual([{ apps: ["vortoj"], accounts: 1 }]);
+
+    store.setObjection("ann", false);
+    store.recordUse("vortoj", "ann");
+
+    expect(db.select().from(objections).all()).toEqual([]);
+    expect(store.statistics(tracked, 2).accounts).toEqual({ total: 2, active: 2 });
   });
 
   it("retries after pending migrations or a failure and never throws", () => {

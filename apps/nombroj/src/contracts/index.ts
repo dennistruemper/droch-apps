@@ -1,4 +1,5 @@
 import * as v from "valibot";
+import { emailSchema } from "@repo/shared/contracts/auth";
 import { isoDateSchema } from "@repo/shared/validation";
 
 export const appDefinition = {
@@ -44,6 +45,9 @@ export const statisticsSchema = v.object({
   /** Accounts active within the period, by the exact set of apps they used. */
   combinations: v.array(v.object({ apps: v.array(v.string()), accounts: count })),
 });
+
+/** Whether the account with this address objects to the account statistics. */
+export const objectionSchema = v.object({ email: emailSchema, objects: v.boolean() });
 
 export type AppStatistics = v.InferOutput<typeof appStatisticsSchema>;
 

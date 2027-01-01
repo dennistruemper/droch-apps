@@ -22,6 +22,8 @@ The [root instructions](../../AGENTS.md) also apply. Read these for changes to
 - "Across apps" (`/nombroj/across/`) shows how many apps accounts use and which ones
   together. App colors appear only in its circle; everything else uses the two theme
   colors. A highlighted app's ribbons take the color of the app at their other end.
+- "Objections" (`/nombroj/objections/`) leaves an account out of the account statistics,
+  or counts it again, by typing its email address. Who objected is never listed.
 
 ## Privacy rules
 
@@ -38,7 +40,11 @@ updating the privacy page (`server/src/privacy/index.ts`) and the owner's agreem
 - Link accounts to apps only through the `usage` table: user ID, app and last day.
   The server returns totals only; never show single accounts or email addresses. Do
   not store what an account did, and keep visits unlinked from accounts.
-  Deleting an account must delete its `usage` rows once account deletion exists.
+  Deleting an account must delete its `usage` and `objections` rows once account
+  deletion exists.
+- An account that objects loses its `usage` rows and is not noted again. Keep only its
+  user ID in `objections` and leave it out of every account total. Past daily counters
+  name no account and stay.
 
 ## Implementation
 

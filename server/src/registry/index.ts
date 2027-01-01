@@ -103,4 +103,4 @@ export type ApplicationOptions = PokerOptions &
   Pick<VortojOptions, "resolveUser"> &
   Pick<ViglaOptions, "renewSession" | "weeklyMail"> &
   Pick<KunludoOptions, "joinSecret" | "sendMail" | "deliveryAddress"> &
-  Pick<NombrojOptions, "isAdmin" | "statistics">;
+  Pick<NombrojOptions, "isAdmin" | "statistics" | "setObjection">;

@@ -242,3 +242,7 @@ td > .nombroj-bars {
     font-size: 25px;
   }
 }
+
+.nombroj-actions {
+  margin-top: var(--space-sm);
+}

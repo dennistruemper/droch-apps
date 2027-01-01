@@ -162,6 +162,9 @@ test("Nombroj statistics", async ({ page }, info) => {
   await page.goto("/nombroj/across/");
   await expect(page.getByRole("button", { name: /^Kunludo \d/ })).toBeVisible();
   await scan(page, info, "across-apps");
+  await page.getByRole("link", { name: "Objections" }).click();
+  await expect(page.getByRole("button", { name: "Stop counting" })).toBeVisible();
+  await scan(page, info, "objections");
 });
 
 test("Poker room and shared settings", async ({ page }, info) => {

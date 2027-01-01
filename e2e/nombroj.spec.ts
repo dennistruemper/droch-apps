@@ -140,3 +140,46 @@ test("other accounts cannot see the statistics", async ({ page, baseURL }) => {
   expect(await (await answered).json()).toEqual({ allowed: false });
   await expect(page.getByRole("link", { name: "Nombroj" })).toBeHidden();
 });
+
+test("an administrator records an objection by email and takes it back", async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
+
+  const register = async (target: Page, email: string) => {
+    await signIn(target, email);
+    await target.getByLabel("Account display name", { exact: true }).fill("Objection");
+    await target.getByRole("button", { name: "Save name", exact: true }).click();
+  };
+
+  const email = `objecting-${randomUUID()}@example.test`;
+  const other = await browser.newContext();
+  const person = await other.newPage();
+
+  await register(person, email);
+  await expect(person.getByRole("alert")).toBeVisible();
+  await other.close();
+
+  await register(page, `nombroj.owner.${randomInt(1_000_000, 1_000_000_000)}@droch.dev`);
+  await page.getByRole("link", { name: "Objections" }).click();
+
+  const address = page.getByLabel("Email address");
+  const status = page.getByRole("status");
+
+  await address.fill(`unknown-${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Stop counting" }).click();
+  await expect(page.getByRole("alert")).toHaveText("No account has this email address.");
+
+  await address.fill(email.toUpperCase());
+  await page.getByRole("button", { name: "Stop counting" }).click();
+  await expect(status).toHaveText("The account is no longer counted.");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  // The address leaves the screen again; nobody who objected is listed.
+  await expect(address).toHaveValue("");
+
+  await address.fill(email);
+  await page.getByRole("button", { name: "Count again" }).click();
+  await expect(status).toHaveText("The account is counted again.");
+});

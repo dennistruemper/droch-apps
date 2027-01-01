@@ -2,7 +2,7 @@ import { and, desc, eq, gte, lt, min, ne, sql } from "drizzle-orm";
 import { createHmac, randomBytes } from "node:crypto";
 import type { connectDatabase } from "@repo/shared/database";
 import { statisticsDays, type Statistics } from "@repo/nombroj/contracts";
-import { counters, salts, usage, visitors } from "./schema.ts";
+import { counters, objections, salts, usage, visitors } from "./schema.ts";
 import { dayOf, daysEndingWith, type Visit } from "./visit.ts";
 
 type Database = ReturnType<typeof connectDatabase>["db"];
@@ -79,11 +79,26 @@ export function createStatisticsStore(
       });
     },
 
+    /**
+     * Leaves an account out of the account statistics, or counts it again. Objecting
+     * deletes what was noted about it; past daily totals name no account and stay.
+     */
+    setObjection(userId: string, objects: boolean) {
+      db.transaction(() => {
+        if (objects) {
+          db.insert(objections).values({ userId }).onConflictDoNothing().run();
+          db.delete(usage).where(eq(usage.userId, userId)).run();
+        } else db.delete(objections).where(eq(objections.userId, userId)).run();
+      });
+    },
+
     /** Notes that an account used an app today. Repeated calls change nothing. */
     recordUse(app: string, userId: string) {
       const day = dayOf(now());
 
       db.transaction(() => {
+        if (db.select().from(objections).where(eq(objections.userId, userId)).get()) return;
+
         const newToday =
           db
             .insert(usage)
@@ -118,6 +133,14 @@ export function createStatisticsStore(
           .limit(rankingSize)
           .all();
 
+      const objected = new Set(
+        db
+          .select()
+          .from(objections)
+          .all()
+          .map((row) => row.userId),
+      );
+
       const everUsed = db.select().from(usage).orderBy(usage.app).all();
       const uses = everUsed.filter((row) => row.lastDay >= first);
 
@@ -136,7 +159,7 @@ export function createStatisticsStore(
       }
 
       return {
-        accounts: { total: registered, active: appsByAccount.size },
+        accounts: { total: Math.max(0, registered - objected.size), active: appsByAccount.size },
         combinations: [...combinations.values()].toSorted((a, b) => b.accounts - a.accounts),
         apps: apps.map(({ id, title, accountIds }) => {
           const daily = new Map(
@@ -163,7 +186,7 @@ export function createStatisticsStore(
           const total =
             withData &&
             new Set([
-              ...withData,
+              ...withData.filter((userId) => !objected.has(userId)),
               ...everUsed.filter((row) => row.app === id).map((row) => row.userId),
             ]).size;
 
