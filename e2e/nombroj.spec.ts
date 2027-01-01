@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { test, expect, localStackMode } from "./fixtures.ts";
 
 // Headless browsers count as automated clients, so visits use an ordinary browser name.
@@ -16,6 +16,13 @@ async function signIn(page: Page, email: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+/** A new administrator each time: parallel tests would use up each other's sign-in codes. */
+async function signInAsAdministrator(page: Page) {
+  await signIn(page, `nombroj.owner.${randomInt(1_000_000, 1_000_000_000)}@droch.dev`);
+  await page.getByLabel("Account display name", { exact: true }).fill("Administrator");
+  await page.getByRole("button", { name: "Save name", exact: true }).click();
+}
+
 test("an administrator sees counted visits per app", async ({ page, baseURL }) => {
   test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
 
@@ -23,7 +30,7 @@ test("an administrator sees counted visits per app", async ({ page, baseURL }) =
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await expect(page.locator('a[href="/nombroj/"]')).toHaveCount(0);
 
-  await signIn(page, "nombroj.owner@droch.dev");
+  await signInAsAdministrator(page);
 
   const button = page.getByRole("button", { name: "Scrum poker" });
   const poker = page.getByRole("row").filter({ has: button });
@@ -45,7 +52,7 @@ test("an administrator sees counted visits per app", async ({ page, baseURL }) =
 test("reading Kunludo and Vortoj signed in counts as using both", async ({ page, baseURL }) => {
   test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
 
-  await signIn(page, "nombroj.owner@droch.dev");
+  await signInAsAdministrator(page);
   await expect(page.getByRole("table")).toBeVisible();
 
   // Opening the apps is enough; nothing is saved in them.
@@ -85,6 +92,38 @@ test("reading Kunludo and Vortoj signed in counts as using both", async ({ page,
   await expect(page.getByRole("heading", { name: "Used together" })).toBeVisible();
 });
 
+test("the app list shows Nombroj only while an administrator is signed in", async ({
+  page,
+  baseURL,
+}) => {
+  test.skip(!localStackMode(baseURL ?? ""), "The Nombroj test account requires local test auth");
+
+  const entry = page.getByRole("link", { name: "Nombroj" });
+
+  const openList = async () => {
+    const answered = page.waitForResponse("**/api/nombroj/access");
+
+    await page.goto("/");
+    await (await answered).finished();
+    await expect(page.getByRole("link", { name: "Kunludo" })).toBeVisible();
+  };
+
+  await openList();
+  await expect(entry).toBeHidden();
+
+  await signInAsAdministrator(page);
+  await expect(page.getByRole("table")).toBeVisible();
+  await openList();
+  await entry.click();
+  await expect(page.getByRole("table")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("Email address")).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("link", { name: "Kunludo" })).toBeVisible();
+  await expect(entry).toBeHidden();
+});
+
 test("other accounts cannot see the statistics", async ({ page, baseURL }) => {
   test.skip(!localStackMode(baseURL ?? ""), "Signing in requires local test auth");
 
@@ -94,4 +133,10 @@ test("other accounts cannot see the statistics", async ({ page, baseURL }) => {
 
   await expect(page.getByRole("alert")).toHaveText("This account cannot see the statistics.");
   await expect(page.getByRole("table")).toHaveCount(0);
+
+  const answered = page.waitForResponse("**/api/nombroj/access");
+
+  await page.goto("/");
+  expect(await (await answered).json()).toEqual({ allowed: false });
+  await expect(page.getByRole("link", { name: "Nombroj" })).toBeHidden();
 });

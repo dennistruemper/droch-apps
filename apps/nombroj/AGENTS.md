@@ -6,8 +6,8 @@ The [root instructions](../../AGENTS.md) also apply. Read these for changes to
 
 ## Product rules
 
-- `/nombroj/` shows visitor statistics for every listed app and the app list. It is
-  not linked from the app list. Only accounts in `ADMIN_EMAILS` may see the data;
+- `/nombroj/` shows visitor statistics for every listed app and the app list. The app
+  list shows its entry only while an account with access is signed in. Only accounts in `ADMIN_EMAILS` may see the data;
   on test stages the `nombroj.owner` scenario accounts may as well.
 - "Apps" (`/nombroj/`) is a table: visitors today, average visitors per day over 7 and
   30 days, signed-in share and accounts. A row opens a daily chart, top paths, referrer

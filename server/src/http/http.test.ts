@@ -128,7 +128,10 @@ describe("HTTP composition", () => {
       { app: homeId, path: "/", agent: "Browser" },
       { app: "vortoj", path: "/vortoj/room/1", agent: "Browser" },
     ]);
-    expect(await (await counted.request("/")).text()).not.toContain('href="/nombroj/"');
+    // In the app list its entry stays hidden until the account turns out to have access.
+    expect(await (await counted.request("/")).text()).toContain(
+      '<article hidden data-access="/api/nombroj/access"><h2><a href="/nombroj/">',
+    );
   });
 
   it("serves the privacy policy in German and links it from the app list", async () => {
@@ -206,7 +209,7 @@ describe("security headers", () => {
   it.each([
     ["/vigla/", `'self' ${scriptHash}`],
     ["/vortoj/room/abc", `'self' ${scriptHash}`],
-    ["/", "'self'"],
+    ["/datenschutz/", "'self'"],
   ])("gives the HTML document %s a policy for its own scripts only", async (path, scripts) => {
     const response = await (await serve())(path);
     const policy = response.headers.get("Content-Security-Policy") ?? "";
@@ -217,6 +220,16 @@ describe("security headers", () => {
     expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
     expect(response.headers.get("Referrer-Policy")).toBe("same-origin");
     expect(await response.text()).toContain("<!doctype html>");
+  });
+
+  it("allows the app list its one script", async () => {
+    const response = await (await serve())("/");
+    const script = /<script>([\s\S]*)<\/script>/u.exec(await response.text())![1]!;
+    const hash = createHash("sha256").update(script).digest("base64");
+
+    expect(response.headers.get("Content-Security-Policy")).toContain(
+      `script-src 'self' 'sha256-${hash}';`,
+    );
   });
 
   it("leaves API responses and event streams unchanged apart from common headers", async () => {

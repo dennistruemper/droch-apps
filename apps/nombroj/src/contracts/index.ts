@@ -6,7 +6,7 @@ export const appDefinition = {
   title: "Nombroj",
   description: "Visitor statistics for the apps.",
   themes: { light: "paper", dark: "ink" },
-  /** Reachable by URL only; the app list does not show it. */
+  /** Not counted itself; the app list shows it only to accounts that may open it. */
   unlisted: true,
 } as const;
 

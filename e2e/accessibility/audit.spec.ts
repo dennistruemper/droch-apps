@@ -1,7 +1,7 @@
 import { newFarm, readOn, writeSave } from "../../apps/fiber-empire/src/domain/index.ts";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test as base, type Page, type TestInfo } from "@playwright/test";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { contentSecurityPolicyFixtures, type CspViolations } from "../content-security-policy.ts";
@@ -137,10 +137,15 @@ test("Nombroj statistics", async ({ page }, info) => {
     "Requires disposable local auth with the Nombroj test account",
   );
   await page.goto("/nombroj/");
-  await page.getByLabel("Email address").fill("nombroj.owner@droch.dev");
+  // A new administrator each time: the profiles would use up each other's sign-in codes.
+  await page
+    .getByLabel("Email address")
+    .fill(`nombroj.owner.${randomInt(1_000_000, 1_000_000_000)}@droch.dev`);
   await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
   await page.getByLabel("Sign-in code").fill("9999");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("Account display name", { exact: true }).fill("Administrator");
+  await page.getByRole("button", { name: "Save name", exact: true }).click();
   await page.getByRole("button", { name: "All apps" }).click();
   await expect(page.getByRole("img", { name: /^Visitors / })).toBeVisible();
   await scan(page, info, "statistics");
