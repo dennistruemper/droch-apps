@@ -8,8 +8,36 @@ import { contentSecurityPolicyFixtures, type CspViolations } from "../content-se
 
 const test = base.extend<{ cspViolations: CspViolations }>(contentSecurityPolicyFixtures);
 
+/** Labels of neighbouring buttons that touch although no layout joined them on purpose. */
+function touchingButtons(page: Page) {
+  return page.evaluate(() => {
+    const button =
+      "button, [type='submit'], [type='button'], [type='reset'], [role='button']:not(svg *)";
+
+    return [...document.querySelectorAll<HTMLElement>(button)].flatMap((first) => {
+      const second = first.nextElementSibling;
+
+      if (!(second instanceof HTMLElement) || !second.matches(button)) return [];
+
+      if (!first.checkVisibility() || !second.checkVisibility()) return [];
+
+      // Boards, tabs and segmented controls choose a grid or flex layout themselves.
+      if (getComputedStyle(first.parentElement!).display !== "block") return [];
+
+      const a = first.getBoundingClientRect();
+      const b = second.getBoundingClientRect();
+      const sameLine = b.top < a.bottom && a.top < b.bottom;
+
+      return sameLine && b.left - a.right < 4
+        ? [`${first.textContent.trim()} | ${second.textContent.trim()}`]
+        : [];
+    });
+  });
+}
+
 async function scan(page: Page, info: TestInfo, state: string) {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  expect.soft(await touchingButtons(page), `${state}: touching buttons`).toEqual([]);
 
   const result = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
@@ -57,6 +85,14 @@ for (const route of [
     await scan(page, info, "entry");
   });
 }
+
+test("shared sign-in form asking for the code", async ({ page }, info) => {
+  await page.goto("/nombroj/");
+  await page.getByLabel("Email address", { exact: true }).fill(`${randomUUID()}@example.test`);
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Change email", exact: true })).toBeVisible();
+  await scan(page, info, "sign-in-code");
+});
 
 test("Avantaĝo calculated plan, invalid rating and expanded rules", async ({ page }, info) => {
   await page.goto("/avantago/");

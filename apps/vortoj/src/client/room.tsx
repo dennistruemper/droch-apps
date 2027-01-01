@@ -753,26 +753,28 @@ export function Room(props: { id: string; user: User }) {
               ×
             </button>
           </div>
-          <button
-            type="button"
-            disabled={busy() || !turn() || draft().length > 0}
-            onClick={() => {
-              actionsDialog?.close();
-              void command({ kind: "pass" });
-            }}
-          >
-            Pass
-          </button>
-          <button
-            type="button"
-            disabled={busy() || !turn() || draft().length > 0 || current().bagCount < 7}
-            onClick={() => {
-              actionsDialog?.close();
-              void dispatch({ kind: "exchange" });
-            }}
-          >
-            Exchange tiles
-          </button>
+          <div class="dialog-actions">
+            <button
+              type="button"
+              disabled={busy() || !turn() || draft().length > 0}
+              onClick={() => {
+                actionsDialog?.close();
+                void command({ kind: "pass" });
+              }}
+            >
+              Pass
+            </button>
+            <button
+              type="button"
+              disabled={busy() || !turn() || draft().length > 0 || current().bagCount < 7}
+              onClick={() => {
+                actionsDialog?.close();
+                void dispatch({ kind: "exchange" });
+              }}
+            >
+              Exchange tiles
+            </button>
+          </div>
           <p>At least seven tiles must remain in the bag to exchange.</p>
         </dialog>
         <dialog
@@ -864,30 +866,32 @@ export function Room(props: { id: string; user: User }) {
                             </p>
                           }
                         >
-                          <button
-                            type="button"
-                            disabled={busy()}
-                            onClick={() =>
-                              void command({
-                                kind: "vote",
-                                votes: [{ wordId: word.id, approve: true }],
-                              })
-                            }
-                          >
-                            Accept {word.text}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={busy()}
-                            onClick={() =>
-                              void command({
-                                kind: "vote",
-                                votes: [{ wordId: word.id, approve: false }],
-                              })
-                            }
-                          >
-                            Reject {word.text}
-                          </button>
+                          <div class="dialog-actions">
+                            <button
+                              type="button"
+                              disabled={busy()}
+                              onClick={() =>
+                                void command({
+                                  kind: "vote",
+                                  votes: [{ wordId: word.id, approve: true }],
+                                })
+                              }
+                            >
+                              Accept {word.text}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy()}
+                              onClick={() =>
+                                void command({
+                                  kind: "vote",
+                                  votes: [{ wordId: word.id, approve: false }],
+                                })
+                              }
+                            >
+                              Reject {word.text}
+                            </button>
+                          </div>
                         </Show>
                       </Show>
                     </article>

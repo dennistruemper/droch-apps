@@ -41,7 +41,7 @@ export function TileEditor(props: { sets: SavedSet[]; saved: () => Promise<void>
       <div class="tile-editor-actions">
         <For each={props.sets}>
           {(set) => (
-            <span>
+            <div>
               <button
                 type="button"
                 disabled={busy()}
@@ -60,7 +60,7 @@ export function TileEditor(props: { sets: SavedSet[]; saved: () => Promise<void>
                   Remove {set.name}
                 </button>
               </Show>
-            </span>
+            </div>
           )}
         </For>
         <button type="button" disabled={busy()} onClick={() => void dispatch({ kind: "new" })}>
@@ -161,20 +161,22 @@ export function TileEditor(props: { sets: SavedSet[]; saved: () => Promise<void>
             )}
           </For>
         </div>
-        <button
-          type="button"
-          disabled={busy()}
-          onClick={() => void dispatch({ kind: "add-row", id: crypto.randomUUID() })}
-        >
-          Add letter
-        </button>
-        <button disabled={busy()}>
-          {busy()
-            ? model().pending?.kind === "remove"
-              ? "Removing…"
-              : "Saving…"
-            : "Save tile set"}
-        </button>
+        <div>
+          <button
+            type="button"
+            disabled={busy()}
+            onClick={() => void dispatch({ kind: "add-row", id: crypto.randomUUID() })}
+          >
+            Add letter
+          </button>
+          <button disabled={busy()}>
+            {busy()
+              ? model().pending?.kind === "remove"
+                ? "Removing…"
+                : "Saving…"
+              : "Save tile set"}
+          </button>
+        </div>
         <Show when={error()}>
           <p role="alert">{error()}</p>
         </Show>
