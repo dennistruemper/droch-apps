@@ -19,6 +19,8 @@ import { createVortojService, VortojError } from "./service.ts";
 
 export { appDefinition };
 
+export { accountIds } from "./accounts.ts";
+
 export type VortojOptions = {
   db: ReturnType<typeof connectDatabase>["db"];
   origin: string;

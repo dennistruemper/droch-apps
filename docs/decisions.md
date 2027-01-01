@@ -50,6 +50,32 @@ This replaces the earlier "pnpm and Node 24 LTS, not Bun" choice. The
     dev server is the fallback until a better solution exists.
   - Playwright runs under Bun; Vite and drizzle-kit stay as libraries.
 
+## Self-hosted visitor statistics — 2026-12-14
+
+Count visits on the server instead of using a third-party or client-side tracker.
+The backend records each served app document and the app list in its own `analytics`
+database, separate from the app Nombroj ("numbers") that shows them at `/nombroj/` to
+accounts listed in `ADMIN_EMAILS`, so other data and screens can be added to either.
+Unique visitors use a hash of IP address, browser and app with a salt that rotates
+daily; salts and hashes are deleted after the day, so nothing is stored on devices
+and no consent banner is needed. Browsers that send Global Privacy Control or Do Not
+Track are not counted; there is no opt-out cookie. Daily counters are kept without
+limit. Previews count too: they have their own database, and a test stage's
+`nombroj.owner` scenario account can open the dashboard. Screen changes within an app
+and Vigla's offline starts are not counted.
+
+**Accounts (2027-01-01):** the owner also wants to see how many accounts use each app
+and which apps are used together, including reading without writing. Individual
+accounts and email addresses are never shown; the server only returns totals. The
+session lookup handed to each app notes the last day per account and app, with plain
+user IDs: they are random UUIDs, and a keyed hash could be reversed by anyone holding
+the auth database. Apps report which accounts have data in them. GPC and DNT do not
+apply here; the privacy page offers objection by email. Comparing visitors with
+signed-in accounts gives a rough idea of how much traffic is unrecognized bots.
+
+**Colors (2027-01-01):** the circle of apps used together gives each app its own color,
+an owner-approved exception to the two-color themes.
+
 ## Privacy policy — 2026-12-14
 
 Publish one German privacy policy for all apps at `/datenschutz/`, served by the

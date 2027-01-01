@@ -3,7 +3,13 @@ import type { ViteDevServer } from "vite";
 import { createAuthService, createAuthRoutes, testAccountDomain } from "@repo/shared/auth";
 import { createMailSender, createTestMailSender, skipDomains } from "@repo/shared/mail";
 import { connectDatabase } from "@repo/shared/database";
-import { createApplication } from "./http/index.ts";
+import { testAdministrator } from "@repo/nombroj/server";
+import {
+  createStatisticsStore,
+  createUseRecorder,
+  createVisitRecorder,
+} from "./analytics/index.ts";
+import { createApplication, homeId } from "./http/index.ts";
 import { readConfiguration, accountPolicy } from "./config/index.ts";
 import { createFrontendReader } from "./frontend/index.ts";
 import { startTestAccounts } from "./test-accounts/index.ts";
@@ -73,6 +79,18 @@ const readFrontend = createFrontendReader({
     : {}),
 });
 
+const analyticsDatabase = databases.find((database) => database.id === "analytics")!;
+
+const databaseOf = (appId: string) => {
+  // Nombroj has no storage of its own; it shows the analytics database.
+  const database =
+    appId === "nombroj" ? analyticsDatabase : databases.find(({ id }) => id === appId);
+
+  if (!database) throw new Error(`Missing database for ${appId}`);
+
+  return database;
+};
+
 const authDatabase = databases.find((database) => database.id === "auth")!;
 const policy = accountPolicy(configuration);
 
@@ -107,24 +125,72 @@ const testAccountRoutes =
         auth,
         origin: configuration.APP_ORIGIN,
         ...(configuration.AUTH_SECRET ? { secret: configuration.AUTH_SECRET } : {}),
-        databaseFor: (appId) => databases.find((database) => database.id === appId)!.connection.db,
+        databaseFor: (appId) => databaseOf(appId).connection.db,
         ready: () =>
           databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
       })
     : null;
 
-const applicationOptions = (id: string): ApplicationOptions => {
-  const database = databases.find((entry) => entry.id === id);
+const analyticsReady = () => analyticsDatabase.connection.ready(analyticsDatabase.migrationsFolder);
 
-  if (!database) throw new Error(`Missing database for ${id}`);
+const recordVisit = createVisitRecorder({
+  db: analyticsDatabase.connection.db,
+  origin: configuration.APP_ORIGIN,
+  ready: analyticsReady,
+});
+
+const recordUse = createUseRecorder({ db: analyticsDatabase.connection.db, ready: analyticsReady });
+
+const statistics = createStatisticsStore(analyticsDatabase.connection.db);
+
+const allReady = () =>
+  databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder));
+
+// Accounts listed in ADMIN_EMAILS; on test stages also the nombroj.owner scenario accounts.
+const isAdmin = (userId: string) => {
+  const email = auth?.deliveryAddress(userId);
+
+  if (!email) return false;
+
+  return (
+    configuration.ADMIN_EMAILS.includes(email) ||
+    (policy.testMode && testAdministrator.test(email) && email.endsWith(`@${testAccountDomain}`))
+  );
+};
+
+const trackedApps = [
+  { id: homeId, title: "App list" },
+  ...applications
+    .filter((application) => !("unlisted" in application))
+    .map((application) => ({
+      id: application.id,
+      title: application.title,
+      ...("accountIds" in application
+        ? {
+            accountIds: () => application.accountIds(databaseOf(application.id).connection.db),
+          }
+        : {}),
+    })),
+];
+
+const applicationOptions = (id: string): ApplicationOptions => {
+  const database = databaseOf(id);
+
+  // Every signed-in request of an app passes here, so reading alone counts as using it.
+  const noteUse = <Session>(session: Session | null, userId: (session: Session) => string) => {
+    if (session && id !== "nombroj") recordUse(id, userId(session));
+
+    return session;
+  };
 
   return {
     db: database.connection.db,
     ...(configuration.AUTH_SECRET ? { joinSecret: configuration.AUTH_SECRET } : {}),
-    resolveUser: (token) => auth?.lookup(token) ?? null,
+    resolveUser: (token) => noteUse(auth?.lookup(token) ?? null, (user) => user.id),
     ...(id === "vigla"
       ? {
-          renewSession: (token: string | undefined) => auth?.renew(token) ?? null,
+          renewSession: (token: string | undefined) =>
+            noteUse(auth?.renew(token) ?? null, (session) => session.user.id),
           ...(auth && configuration.AUTH_SECRET
             ? {
                 weeklyMail: {
@@ -136,10 +202,17 @@ const applicationOptions = (id: string): ApplicationOptions => {
             : {}),
         }
       : {}),
+    ...(id === "nombroj"
+      ? {
+          isAdmin,
+          statistics: () => statistics.statistics(trackedApps, auth?.countAccounts() ?? 0),
+        }
+      : {}),
     ...(id === "kunludo"
       ? { sendMail, deliveryAddress: (userId: string) => auth?.deliveryAddress(userId) ?? null }
       : {}),
-    ready: () => database.connection.ready(database.migrationsFolder),
+    // The dashboard also reads account counts from the other databases.
+    ready: id === "nombroj" ? allReady : () => database.connection.ready(database.migrationsFolder),
     origin: configuration.APP_ORIGIN,
     cookieName: configuration.SESSION_COOKIE_NAME,
     secureCookies: configuration.NODE_ENV === "production",
@@ -157,10 +230,10 @@ const app = createApplication({
     secure: configuration.NODE_ENV === "production",
     ready: () => authDatabase.connection.ready(authDatabase.migrationsFolder),
   }),
-  ready: async () =>
-    databases.every(({ connection, migrationsFolder }) => connection.ready(migrationsFolder)),
+  ready: async () => allReady(),
   readFrontend,
   applicationOptions,
+  recordVisit,
   ...(testAccountRoutes ? { testAccountRoutes } : {}),
   contentSecurityPolicy: !development,
 });

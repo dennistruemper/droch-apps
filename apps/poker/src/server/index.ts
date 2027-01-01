@@ -20,6 +20,9 @@ import { createPokerService, PokerError, inactivityPeriod } from "./service.ts";
 
 export { appDefinition };
 
+/** Scrum poker has no accounts. */
+export const accountIds = () => null;
+
 export type PokerOptions = {
   db: ReturnType<typeof connectDatabase>["db"];
   origin: string;

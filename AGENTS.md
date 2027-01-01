@@ -79,6 +79,7 @@ migrations, external tests, or shared integrations:
 - [Kunludo](apps/kunludo/AGENTS.md)
 - [Avantaĝo](apps/avantago/AGENTS.md)
 - [Fiber Empire](apps/fiber-empire/AGENTS.md)
+- [Nombroj](apps/nombroj/AGENTS.md)
 
 App product rules, implementation details, decisions and verification history live
 in each app directory. Do not load every app's docs for unrelated work. For new apps,

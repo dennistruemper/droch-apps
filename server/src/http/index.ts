@@ -2,6 +2,10 @@ import { Hono } from "hono";
 import { applications, validateApplications, type ApplicationOptions } from "../registry/index.ts";
 import { contentSecurityPolicy, securityHeaders } from "./security.ts";
 import { privacyPath, privacyRoutes } from "../privacy/index.ts";
+import type { PageLoad } from "../analytics/index.ts";
+
+/** The app list at `/`, counted like an app in the visitor statistics. */
+export const homeId = "home";
 
 export type FrontendResponse = { body: Uint8Array | string; contentType: string };
 
@@ -14,11 +18,22 @@ export function createApplication(options: {
   applicationOptions?: (id: string) => ApplicationOptions;
   /** Test stages only: the test accounts page, also linked from the app list. */
   testAccountRoutes?: Hono;
+  /** Counts a served page for the visitor statistics. */
+  recordVisit?: (load: PageLoad) => void;
   /** Off only for the Vite development server, whose injected client needs inline code. */
   contentSecurityPolicy?: boolean;
 }) {
   validateApplications(applications);
   const app = new Hono();
+
+  const record = (app: string, request: Request) => {
+    options.recordVisit?.({
+      app,
+      path: new URL(request.url).pathname,
+      header: (name) => request.headers.get(name) ?? undefined,
+    });
+  };
+
   app.use(async (context, next) => {
     await next();
 
@@ -80,6 +95,9 @@ export function createApplication(options: {
       const frontend = await options.readFrontend(application.id, context.req.path);
 
       if (!frontend) return context.notFound();
+
+      if (frontend.contentType.startsWith("text/html") && !("unlisted" in application))
+        record(application.id, context.req.raw);
       context.header("Content-Type", frontend.contentType);
       context.header(
         "Cache-Control",
@@ -93,12 +111,22 @@ export function createApplication(options: {
     });
   }
 
-  app.get("/", (context) =>
-    context.html(`<!doctype html>
+  app.get("/", (context) => {
+    record(homeId, context.req.raw);
+
+    return context.html(`<!doctype html>
 <html lang="en" data-theme="paper"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Droch apps</title><link rel="icon" type="image/svg+xml" href="/styles/favicon.svg"><link rel="stylesheet" href="/styles/index.css"></head>
 <body><header><strong>Droch apps</strong><small>A little collection of hobby apps</small></header>
-<main><h1>Explore the apps.</h1>${applications.map((application) => `<article><h2><a href="/${application.id}/">${application.title}</a></h2><p>${application.description}</p></article>`).join("")}${options.testAccountRoutes ? `<article><h2><a href="/test-accounts/">Test accounts</a></h2></article>` : ""}</main><footer><a href="${privacyPath}" lang="de">Datenschutz</a></footer></body></html>`),
-  );
+<main><h1>Explore the apps.</h1>${applications
+      .filter((application) => !("unlisted" in application))
+      .map(
+        (application) =>
+          `<article><h2><a href="/${application.id}/">${application.title}</a></h2><p>${application.description}</p></article>`,
+      )
+      .join(
+        "",
+      )}${options.testAccountRoutes ? `<article><h2><a href="/test-accounts/">Test accounts</a></h2></article>` : ""}</main><footer><a href="${privacyPath}" lang="de">Datenschutz</a></footer></body></html>`);
+  });
   app.get("/styles/*", async (context) => {
     const stylesheet = await options.readFrontend("styles", context.req.path);
 

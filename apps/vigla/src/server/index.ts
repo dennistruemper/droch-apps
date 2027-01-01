@@ -24,6 +24,8 @@ import { escapeHtml } from "./weekly-mail-content.ts";
 
 export { appDefinition };
 
+export { accountIds } from "./accounts.ts";
+
 export { testAccounts, testScenarios, createTestSeeder, type TestScenarioId } from "./seed.ts";
 
 export type ViglaOptions = {

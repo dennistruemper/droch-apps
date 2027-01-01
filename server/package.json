@@ -12,11 +12,13 @@
     "@repo/enigmo": "workspace:*",
     "@repo/fiber-empire": "workspace:*",
     "@repo/kunludo": "workspace:*",
+    "@repo/nombroj": "workspace:*",
     "@repo/poker": "workspace:*",
     "@repo/schlezaz": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/vigla": "workspace:*",
     "@repo/vortoj": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "hono": "5.0.6",
     "valibot": "1.6.0"
   }

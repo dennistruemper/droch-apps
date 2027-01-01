@@ -16,7 +16,17 @@ describe("configuration fields", () => {
       PORT: 3000,
       NODE_ENV: "production",
       SESSION_COOKIE_NAME: "droch_session",
+      ADMIN_EMAILS: [],
     });
+  });
+
+  it("reads administrator addresses as a lowercase list", () => {
+    expect(
+      read({ ADMIN_EMAILS: " Owner@Example.test, ,second@example.test" }).ADMIN_EMAILS,
+    ).toEqual(["owner@example.test", "second@example.test"]);
+    expect(() => read({ ADMIN_EMAILS: "owner@example.test,not-an-address" })).toThrow(
+      "ADMIN_EMAILS",
+    );
   });
 
   it.each([

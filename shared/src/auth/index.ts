@@ -10,7 +10,7 @@ import {
   randomUUID,
   timingSafeEqual,
 } from "node:crypto";
-import { and, desc, eq, lt, gte, like } from "drizzle-orm";
+import { and, count, desc, eq, lt, gte, like } from "drizzle-orm";
 import type { connectDatabase } from "../database/index.ts";
 import type { SendMail } from "../mail/index.ts";
 import { requestCodeSchema, verifyCodeSchema, type User } from "../contracts/auth/index.ts";
@@ -257,6 +257,10 @@ export function createAuthService(options: {
         db.select({ email: users.email }).from(users).where(eq(users.id, userId)).get()?.email ??
         null
       );
+    },
+    /** Every registered account. */
+    countAccounts(): number {
+      return db.select({ total: count() }).from(users).get()!.total;
     },
     /** Test stages only: every account at the test domain, newest first. */
     testAccounts(): TestAccount[] {

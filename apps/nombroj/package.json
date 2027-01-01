@@ -1,0 +1,17 @@
+{
+  "name": "@repo/nombroj",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./contracts": "./src/contracts/index.ts",
+    "./server": "./src/server/index.ts"
+  },
+  "dependencies": {
+    "@repo/shared": "workspace:*",
+    "@solidjs/router": "2.0.1",
+    "@solidjs/web": "2.0.6",
+    "hono": "5.0.6",
+    "solid-js": "2.0.6",
+    "valibot": "1.6.0"
+  }
+}

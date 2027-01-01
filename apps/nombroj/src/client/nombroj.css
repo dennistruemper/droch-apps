@@ -1,0 +1,244 @@
+/* App colors, used only in the circle of apps used together. Checked for contrast and
+   color blindness in this order on both default themes. */
+:root {
+  --nombroj-0: #2f6fb5;
+  --nombroj-1: #c8622b;
+  --nombroj-2: #2a9a86;
+  --nombroj-3: #b98a12;
+  --nombroj-4: #b8557f;
+  --nombroj-5: #4f8a3a;
+  --nombroj-6: #6b57b0;
+}
+
+[data-theme="ink"] {
+  --nombroj-0: #5b9be0;
+  --nombroj-1: #d9743c;
+  --nombroj-2: #2fa592;
+  --nombroj-3: #c0922a;
+  --nombroj-4: #d0699a;
+  --nombroj-5: #5fa04a;
+  --nombroj-6: #9180dc;
+}
+
+.nombroj-color-0 {
+  --app-color: var(--nombroj-0);
+}
+
+.nombroj-color-1 {
+  --app-color: var(--nombroj-1);
+}
+
+.nombroj-color-2 {
+  --app-color: var(--nombroj-2);
+}
+
+.nombroj-color-3 {
+  --app-color: var(--nombroj-3);
+}
+
+.nombroj-color-4 {
+  --app-color: var(--nombroj-4);
+}
+
+.nombroj-color-5 {
+  --app-color: var(--nombroj-5);
+}
+
+.nombroj-color-6 {
+  --app-color: var(--nombroj-6);
+}
+
+#app > .nombroj-header,
+#app > .nombroj-main {
+  max-width: 60rem;
+}
+
+.nombroj-main {
+  --line: color-mix(in srgb, var(--color-fg) 22%, var(--color-bg));
+  --soft: color-mix(in srgb, var(--color-fg) 6%, var(--color-bg));
+}
+
+.nombroj-main :is(th, td) {
+  padding: var(--space-sm);
+  border: 0;
+  border-bottom: var(--border-width) solid var(--line);
+}
+
+.nombroj-main td:last-child,
+.nombroj-overview > * > tr > :is(th, td):not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.nombroj-overview thead th {
+  vertical-align: bottom;
+  font-weight: 500;
+}
+
+.nombroj-overview th button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.nombroj-open > * {
+  background: var(--soft);
+}
+
+.nombroj-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding-block: var(--space-sm);
+  text-align: left;
+}
+
+.nombroj-details figure {
+  margin: 0;
+}
+
+.nombroj-details figcaption {
+  display: flex;
+  justify-content: space-between;
+}
+
+.nombroj-bars {
+  display: block;
+  width: 100%;
+  height: 8rem;
+  fill: currentColor;
+}
+
+td > .nombroj-bars {
+  width: 9rem;
+  height: 1.75rem;
+  margin-left: auto;
+}
+
+.nombroj-hit {
+  fill: transparent;
+}
+
+.nombroj-visitors {
+  opacity: 0.3;
+}
+
+.nombroj-legend svg {
+  width: 0.75em;
+  height: 0.75em;
+  margin-right: 0.35em;
+  fill: currentColor;
+}
+
+.nombroj-legend svg:not(:first-child) {
+  margin-left: 1em;
+}
+
+.nombroj-rankings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+  gap: var(--space-lg);
+}
+
+.nombroj-rankings td:first-child {
+  overflow-wrap: anywhere;
+}
+
+.nombroj-shares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  text-align: center;
+}
+
+.nombroj-shares svg {
+  display: block;
+  width: 1.5rem;
+  height: 5.5rem;
+  margin: 0.25rem auto;
+  fill: currentColor;
+}
+
+.nombroj-circle {
+  display: block;
+  width: 100%;
+  max-width: 44rem;
+  margin-inline: auto;
+  font-size: 15px;
+}
+
+.nombroj-ribbon {
+  fill: var(--app-color, currentColor);
+  fill-opacity: 0.62;
+  stroke: var(--color-bg);
+  transition:
+    fill 150ms,
+    fill-opacity 150ms;
+}
+
+.nombroj-ribbon.nombroj-highlighted {
+  fill-opacity: 0.9;
+}
+
+.nombroj-ribbon.nombroj-faded {
+  fill-opacity: 0.07;
+}
+
+.nombroj-app {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  /* Undo the shared button look, which also applies to role="button". */
+  transform: none !important;
+  transition: opacity 150ms;
+}
+
+.nombroj-app > path {
+  fill: var(--app-color, currentColor);
+}
+
+.nombroj-app > text {
+  fill: currentColor;
+  color: var(--color-fg);
+  font-weight: 600;
+}
+
+.nombroj-app .nombroj-count {
+  font-size: 0.87em;
+  font-weight: 400;
+}
+
+.nombroj-app.nombroj-faded {
+  opacity: 0.3;
+}
+
+.nombroj-app:is(:focus, :focus-visible) {
+  outline: none;
+}
+
+.nombroj-app:focus-visible > path {
+  stroke: var(--color-fg);
+  stroke-width: 3;
+}
+
+@media (max-width: 40rem) {
+  .nombroj-wide {
+    display: none;
+  }
+
+  .nombroj-main :is(th, td) {
+    padding-inline: 0.3rem;
+  }
+
+  /* The drawing shrinks to the screen, so its text grows to stay readable. */
+  .nombroj-circle {
+    font-size: 25px;
+  }
+}

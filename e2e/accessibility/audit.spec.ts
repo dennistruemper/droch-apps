@@ -49,6 +49,7 @@ for (const route of [
   "/vigla/",
   "/fiber-empire/",
   "/datenschutz/",
+  "/nombroj/",
 ]) {
   test(`entry ${route}`, async ({ page }, info) => {
     await page.goto(route);
@@ -92,6 +93,34 @@ test("Fiber Empire sections and settings", async ({ page }, info) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeVisible();
   await scan(page, info, "fiber-empire-settings");
+});
+
+test("Nombroj statistics", async ({ page }, info) => {
+  test.skip(
+    process.env.TEST_AUTH_MODE !== "local",
+    "Requires disposable local auth with the Nombroj test account",
+  );
+  await page.goto("/nombroj/");
+  await page.getByLabel("Email address").fill("nombroj.owner@droch.dev");
+  await page.getByRole("button", { name: "Send sign-in code", exact: true }).click();
+  await page.getByLabel("Sign-in code").fill("9999");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "All apps" }).click();
+  await expect(page.getByRole("img", { name: /^Visitors / })).toBeVisible();
+  await scan(page, info, "statistics");
+
+  for (const app of ["kunludo", "vortoj"]) {
+    const answered = page.waitForResponse(
+      (response) => response.url().includes(`/api/${app}/`) && response.ok(),
+    );
+
+    await page.goto(`/${app}/`);
+    await answered;
+  }
+
+  await page.goto("/nombroj/across/");
+  await expect(page.getByRole("button", { name: /^Kunludo \d/ })).toBeVisible();
+  await scan(page, info, "across-apps");
 });
 
 test("Poker room and shared settings", async ({ page }, info) => {

@@ -232,14 +232,16 @@ explains this test mode. Codes still expire after ten minutes and can be used on
 
 Set these **runtime** environment variables in Coolify:
 
-| Variable              | Production                            | Preview / test deployment                      |
-| --------------------- | ------------------------------------- | ---------------------------------------------- |
-| `AUTH_MODE`           | `production` (default)                | `test`                                         |
-| `AUTH_SECRET`         | Random secret, at least 32 characters | Separate random secret, at least 32 characters |
-| `MAILTRAP_TOKEN`      | Your sending API token                | Your sending API token, or a Sandbox token     |
-| `MAIL_FROM`           | Verified sender email address         | Verified sender, or the Sandbox sender         |
-| `MAILTRAP_SANDBOX_ID` | Leave unset                           | Optional numeric inbox ID when using Sandbox   |
+| Variable              | Production                            | Preview / test deployment                        |
+| --------------------- | ------------------------------------- | ------------------------------------------------ |
+| `AUTH_MODE`           | `production` (default)                | `test`                                           |
+| `AUTH_SECRET`         | Random secret, at least 32 characters | Separate random secret, at least 32 characters   |
+| `MAILTRAP_TOKEN`      | Your sending API token                | Your sending API token, or a Sandbox token       |
+| `MAIL_FROM`           | Verified sender email address         | Verified sender, or the Sandbox sender           |
+| `MAILTRAP_SANDBOX_ID` | Leave unset                           | Optional numeric inbox ID when using Sandbox     |
+| `ADMIN_EMAILS`        | Comma-separated admin addresses       | Optional; `nombroj.owner@droch.dev` always works |
 
+`ADMIN_EMAILS` lists the accounts that may open the visitor statistics at `/nombroj/`.
 Generate a secret with `openssl rand -hex 32`. Keep secrets in Coolify, never in Git.
 Production sends random six-digit codes through Mailtrap. With `AUTH_MODE=test`, the
 code is always **9999**; with a token it is still sent through Mailtrap. Without a token,

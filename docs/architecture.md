@@ -453,6 +453,16 @@ prints its URL. Local runtime settings are ignored, never committed.
 Use the same migrations and database conventions locally and in production. The
 development Compose override adds source mounts and hot reload.
 
+## Visitor statistics
+
+The backend's `server/src/analytics/` module owns `analytics.sqlite`. It counts each
+served app document and the app list, and notes which signed-in accounts use which app
+when an app resolves their session. Every listed app with server routes also provides
+`accountIds` in its registry entry. The unlisted `nombroj` app has no database; it
+shows what the backend hands it. There is no client script, cookie or browser
+storage. Details and privacy rules are in
+[Nombroj](../apps/nombroj/AGENTS.md).
+
 ## Avantaĝo
 
 [Avantaĝo](../apps/avantago/docs/architecture.md) is a browser-only table-tennis
